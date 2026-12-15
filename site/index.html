@@ -6,17 +6,18 @@
   <title>Tentey: every meeting, under one tent</title>
   <meta name="description" content="Record meetings with your phone in your pocket, get the action items, send the follow-up in one tap, and talk it through with your team and AI agents. Free and open source." />
   <meta name="theme-color" content="#f4f2ee" />
-  <link rel="icon" href="/favicon.png" />
-  <link rel="apple-touch-icon" href="/icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" href="/favicon.png?v=2" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <meta property="og:title" content="Tentey: every meeting, under one tent" />
   <meta property="og:description" content="Record every meeting, share the notes, and talk them through with your team and AI agents. Free and open source." />
-  <meta property="og:image" content="https://tentey.com/icon.png" />
+  <meta property="og:image" content="https://tentey.com/icon.png?v=2" />
   <meta property="og:url" content="https://tentey.com" />
   <meta name="twitter:card" content="summary" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=18" />
+  <link rel="stylesheet" href="/style.css?v=19" />
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -45,7 +46,7 @@
   </svg>
 
   <header class="nav" id="nav">
-    <a class="brand" href="/"><svg viewBox="-1 -1 102 82"><use href="#tent" /></svg>Tentey</a>
+    <a class="brand" href="/"><span class="brand-mark"><svg viewBox="-1 -1 102 82"><use href="#tent" /></svg></span>Tentey</a>
     <nav class="nav-links">
       <a href="#how">How it works</a>
       <a href="#agents">Agents</a>
@@ -88,7 +89,7 @@
 
       <div class="hero-foot">
         <div class="hf-left reveal">
-          <p class="sub">Records the meeting in your pocket, hands you the action items, and sends the follow-up.</p>
+          <p class="sub">Records the meeting in your pocket, hands you the to-dos, and sends the follow-up.</p>
           <div class="cta">
             <a class="pill pill-ink pill-lg" href="#get">Get Tentey free<svg viewBox="0 0 24 24"><use href="#i-arrow" /></svg></a>
             <a class="pill pill-ghost pill-lg" href="https://github.com/roccotvon/tentey" target="_blank" rel="noopener"><span class="dot-ink"><svg viewBox="0 0 24 24"><use href="#i-github" /></svg></span>Star on GitHub<span class="stars" data-stars hidden></span></a>
@@ -121,13 +122,44 @@
       <div class="wrap">
         <div class="head reveal">
           <h2>A meeting,<br /><em>start to finish.</em></h2>
-          <p>Tap once when the meeting starts. Tentey handles the rest, from the first word to the follow-up in their inbox.</p>
+          <p>Tap once. Tentey does the rest.</p>
         </div>
-        <div class="cards4">
-          <article class="card reveal"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-mic" /></svg></span><span class="n">01</span><h3>Record</h3><p>Tap once and put your phone away. Tentey keeps listening <b>locked, in your pocket, or in another app</b>, and knows who said what.</p></article>
-          <article class="card reveal"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-check" /></svg></span><span class="n">02</span><h3>Act</h3><p>The moment it ends, the <b>action items</b> are waiting on your Home screen: who owes what, by when.</p></article>
-          <article class="card reveal"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-send" /></svg></span><span class="n">03</span><h3>Send</h3><p>One tap writes the follow-up and sends it from <b>your own Gmail or Outlook</b>, with a calendar invite for the next meeting.</p></article>
-          <article class="card reveal"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-chat" /></svg></span><span class="n">04</span><h3>Discuss</h3><p>Drop the note into your team's chat and talk it through. <b>Call an agent</b> when you need one.</p></article>
+        <div class="cards4 steps">
+          <article class="card step reveal">
+            <div class="viz viz-rec" aria-hidden="true">
+              <span class="rec-pill"><i></i><span data-clock>18:38</span></span>
+              <span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="viz-cap"><svg viewBox="0 0 24 24"><use href="#i-lock" /></svg>Phone locked</span>
+            </div>
+            <span class="n">01</span><h3>Tap to record</h3><p>Then put your phone away.</p>
+          </article>
+          <article class="card step reveal">
+            <div class="viz viz-act" aria-hidden="true">
+              <span class="todo"><b class="box"></b><span>Send the quote</span><em>Maya</em></span>
+              <span class="todo"><b class="box"></b><span>Book security</span><em>Jon</em></span>
+              <span class="todo"><b class="box"></b><span>Loop in legal</span><em>You</em></span>
+            </div>
+            <span class="n">02</span><h3>Get the to-dos</h3><p>Who owes what, by when.</p>
+          </article>
+          <article class="card step reveal">
+            <div class="viz viz-send" aria-hidden="true">
+              <span class="mail2">
+                <span class="m-to">To <b>maya@atlas.co</b></span>
+                <b class="m-sub">Re: Atlas pricing</b>
+                <span class="m-line"></span><span class="m-line s"></span>
+                <span class="m-btn"><span class="m-a">Send</span><span class="m-b">Sent</span></span>
+              </span>
+              <span class="sent-toast"><svg viewBox="0 0 24 24"><use href="#i-check" /></svg>Sent from your Gmail</span>
+            </div>
+            <span class="n">03</span><h3>Send the follow-up</h3><p>One tap, from your own inbox.</p>
+          </article>
+          <article class="card step reveal">
+            <div class="viz viz-chat" aria-hidden="true">
+              <span class="cb">what's still open?</span>
+              <span class="cb agent"><b>@recap</b><span class="dots"><i></i><i></i><i></i></span><span class="ans">Security review and Maya's quote.</span></span>
+            </div>
+            <span class="n">04</span><h3>Talk it through</h3><p>With your team and agents.</p>
+          </article>
         </div>
       </div>
     </section>
@@ -137,20 +169,32 @@
       <div class="wrap">
         <div class="head reveal">
           <h2>Agents you call<br /><em>into the chat.</em></h2>
-          <p>Every agent reads the thread and every note shared into it. Type @ and pick one.</p>
+          <p>Type @ and pick one.</p>
         </div>
         <div class="agents">
-          <div class="agent-card reveal">
-            <div class="ac-art"><span class="bubble">what did Atlas say about pricing?</span><span class="bubble me">They want annual, 12% off.</span></div>
-            <span class="handle">@tentey</span><p>Answers anything from the team's shared notes, and says so when they don't cover it.</p>
+          <div class="agent-card ag-ask reveal">
+            <div class="ac-art" aria-hidden="true">
+              <span class="bubble">what did Atlas say about pricing?</span>
+              <span class="ag-reply"><span class="ag-av"><svg viewBox="-1 -1 102 82"><use href="#tent" /></svg></span><span class="bubble me"><span class="dots"><i></i><i></i><i></i></span><span class="typed" data-type="Annual plan, 12% off. Maya sends the quote Friday."></span></span></span>
+              <span class="ag-src"><svg viewBox="0 0 24 24"><use href="#i-note" /></svg>From Atlas pricing call</span>
+            </div>
+            <span class="handle">@tentey</span><p>Answers from your team's notes.</p>
           </div>
-          <div class="agent-card reveal">
-            <div class="ac-art"><span class="row"><i></i>Decided: annual plan</span><span class="row"><i></i>Open: security review</span><span class="row"><i></i>Maya owes the quote</span></div>
-            <span class="handle">@recap</span><p>Catches everyone up: what was decided, what's still open, who owes what.</p>
+          <div class="agent-card ag-recap reveal">
+            <div class="ac-art" aria-hidden="true">
+              <span class="row"><i></i><b>Decided</b>Annual plan</span>
+              <span class="row"><i class="o"></i><b>Open</b>Security review</span>
+              <span class="row"><i></i><b>Maya</b>Sends the quote</span>
+              <span class="row"><i class="o"></i><b>Next</b>Tue 2:00</span>
+            </div>
+            <span class="handle">@recap</span><p>Catches everyone up.</p>
           </div>
-          <div class="agent-card reveal">
-            <div class="ac-art"><span class="mail"><b>Re: Atlas pricing</b>Thanks for today. Confirming Friday at 10...</span><span class="sendchip">Send</span></div>
-            <span class="handle">@draft</span><p>Writes the follow-up email from the notes. Tap once to send it from your inbox.</p>
+          <div class="agent-card ag-draft reveal">
+            <div class="ac-art" aria-hidden="true">
+              <span class="mail"><span class="m-to">To <b>maya@atlas.co</b></span><b>Re: Atlas pricing</b><span class="m-line"></span><span class="m-line"></span><span class="m-line s"></span></span>
+              <span class="sendchip"><svg viewBox="0 0 24 24"><use href="#i-send" /></svg>Send</span>
+            </div>
+            <span class="handle">@draft</span><p>Writes the follow-up for you.</p>
           </div>
         </div>
       </div>
@@ -195,11 +239,11 @@
         <div>
           <span class="chip reveal"><i></i>Teams</span>
           <h2 class="reveal">Your whole company,<br /><em>in one place.</em></h2>
-          <p class="lead reveal">Make a team, share a tentey.com link, and everyone's in. Notes land in the chat as docs anyone can open.</p>
-          <ul class="features">
-            <li class="reveal"><svg viewBox="0 0 24 24"><use href="#i-pin" /></svg><div><b>Pin and thread</b><span>Pin what matters to the top and keep talking in its thread.</span></div></li>
-            <li class="reveal"><svg viewBox="0 0 24 24"><use href="#i-merge" /></svg><div><b>Two recordings, one meeting</b><span>When teammates record the same meeting, Tentey combines them and flags where they differ.</span></div></li>
-            <li class="reveal"><svg viewBox="0 0 24 24"><use href="#i-cal" /></svg><div><b>The right calendar</b><span>Reads every calendar you have and puts each invite on the one it belongs to.</span></div></li>
+          <p class="lead reveal">Share a link. Everyone's in.</p>
+          <ul class="features short">
+            <li class="reveal"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-pin" /></svg></span><b>Pin what matters</b></li>
+            <li class="reveal"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-merge" /></svg></span><b>Two recordings, one note</b></li>
+            <li class="reveal"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-cal" /></svg></span><b>Invites on the right calendar</b></li>
           </ul>
         </div>
       </div>
@@ -210,7 +254,7 @@
       <div class="wrap">
         <div class="head reveal">
           <h2>Wherever<br /><em>you meet.</em></h2>
-          <p>One account and the same notes on every device. iPhone is first; the rest follow.</p>
+          <p>Same account, same notes, every device.</p>
         </div>
 
         <div class="devices">
@@ -233,7 +277,7 @@
                 </div>
               </div>
             </div>
-            <div class="dev-copy"><h3>Tentey for iPhone</h3><span class="tag">Beta</span><p>Record with the phone in your pocket, act on the notes, and send the follow-up from your inbox.</p></div>
+            <div class="dev-copy"><h3>Tentey for iPhone</h3><span class="tag">Beta</span><p>Record in your pocket. Follow up in one tap.</p></div>
           </article>
 
           <article class="dev dev-watch reveal">
@@ -248,7 +292,7 @@
                 </div>
               </div>
             </div>
-            <div class="dev-copy"><h3>Tentey for Apple Watch</h3><span class="tag soft">Soon</span><p>Start and stop a recording from your wrist, without reaching for your phone.</p></div>
+            <div class="dev-copy"><h3>Tentey for Apple Watch</h3><span class="tag soft">Soon</span><p>Start and stop from your wrist.</p></div>
           </article>
 
           <article class="dev dev-mac reveal">
@@ -269,7 +313,7 @@
                 <div class="mac-base"></div>
               </div>
             </div>
-            <div class="dev-copy"><h3>Tentey for Mac</h3><span class="tag soft">Next</span><p>Records your online meetings from the menu bar. No bot joins the call.</p></div>
+            <div class="dev-copy"><h3>Tentey for Mac</h3><span class="tag soft">Next</span><p>Records calls from the menu bar. No bot joins.</p></div>
           </article>
 
           <article class="dev dev-win reveal">
@@ -291,7 +335,7 @@
                 <div class="mac-base"></div>
               </div>
             </div>
-            <div class="dev-copy"><h3>Tentey for Windows</h3><span class="tag soft">Later</span><p>The same app on every Windows desk, with the same account and notes.</p></div>
+            <div class="dev-copy"><h3>Tentey for Windows</h3><span class="tag soft">Later</span><p>The same app, on every Windows desk.</p></div>
           </article>
         </div>
       </div>
@@ -304,7 +348,7 @@
           <div class="oss-copy">
             <a class="oss-repo" href="https://github.com/roccotvon/tentey" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><use href="#i-github" /></svg>roccotvon/tentey</a>
             <h2>Free, open,<br /><em>and yours.</em></h2>
-            <p>Every line of Tentey is on GitHub under the MIT license. Use ours for free, or run your own in three commands.</p>
+            <p>Every line is on GitHub. Use ours free, or run your own.</p>
             <div class="cta left">
               <a class="pill pill-ink pill-lg" href="https://github.com/roccotvon/tentey" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><use href="#i-github" /></svg>Star on GitHub<span class="stars" data-stars hidden></span></a>
               <a class="pill pill-ghost pill-lg" href="https://github.com/roccotvon/tentey#readme" target="_blank" rel="noopener">Read the guide<svg viewBox="0 0 24 24"><use href="#i-arrow" /></svg></a>
@@ -317,9 +361,9 @@
           </div>
 
           <ul class="oss-points">
-            <li><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-code" /></svg></span><b>MIT licensed</b><span>Read it, fork it, ship it. No seats, no trial, no paid tier.</span></li>
-            <li><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-server" /></svg></span><b>Run your own</b><span>Point it at your own Supabase project and AI keys.</span></li>
-            <li><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-shield" /></svg></span><b>Private by default</b><span>Send-only email access. Audio is deleted once the note is written.</span></li>
+            <li><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-code" /></svg></span><b>MIT licensed</b><span>Fork it and ship it.</span></li>
+            <li><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-server" /></svg></span><b>Run your own</b><span>Your Supabase, your keys.</span></li>
+            <li><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-shield" /></svg></span><b>Private by default</b><span>Send-only email. Audio deleted.</span></li>
           </ul>
         </div>
       </div>
@@ -329,10 +373,10 @@
     <section>
       <div class="wrap narrow">
         <h2 class="reveal center">Good <em>questions.</em></h2>
-        <details class="reveal"><summary>Is it really free?</summary><p>Yes. No plans, no seats, no trial. The code is MIT licensed, so you can run your own copy too.</p></details>
-        <details class="reveal"><summary>Does it keep recording if I lock my phone or open another app?</summary><p>Yes. Start it once and it keeps going in your pocket, with the recording indicator on so you always know. Every conversation becomes its own note.</p></details>
-        <details class="reveal"><summary>Can Tentey read my email?</summary><p>No. It asks Google and Microsoft for permission to send only. Your sign-in stays on your iPhone and mail goes straight from your phone to Gmail or Outlook.</p></details>
-        <details class="reveal"><summary>Who can see my notes?</summary><p>Only you, until you share one into a team. Audio is deleted once the note is written. Read the <a href="/privacy">privacy policy</a>.</p></details>
+        <details class="reveal"><summary>Is it really free?</summary><p>Yes. No plans, no seats, no trial. The code is MIT licensed.</p></details>
+        <details class="reveal"><summary>Does it record with my phone locked?</summary><p>Yes. Start it once and put your phone away.</p></details>
+        <details class="reveal"><summary>Can Tentey read my email?</summary><p>No. It can only send, and only when you tap Send.</p></details>
+        <details class="reveal"><summary>Who can see my notes?</summary><p>Only you, until you share one. Audio is deleted once the note is written. <a href="/privacy">Privacy policy</a>.</p></details>
       </div>
     </section>
 
@@ -350,7 +394,7 @@
             <input id="join-email" name="email" type="email" required autocomplete="email" placeholder="Your work email" />
             <button class="pill pill-ink" type="submit"><svg viewBox="0 0 24 24"><use href="#i-send" /></svg>Join the beta</button>
           </form>
-          <p class="join-note"><svg viewBox="0 0 24 24"><use href="#i-users" /></svg>iPhone beta on TestFlight. Free, like the rest of it.</p>
+          <p class="join-note"><svg viewBox="0 0 24 24"><use href="#i-users" /></svg>iPhone beta on TestFlight. Free.</p>
         </div>
       </div>
     </section>
@@ -378,6 +422,6 @@
   </footer>
 
   <script src="/head.js?v=6" defer></script>
-  <script src="/site.js?v=13" defer></script>
+  <script src="/site.js?v=14" defer></script>
 </body>
 </html>

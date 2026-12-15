@@ -20,3 +20,4 @@ export * from './HoldButton';
 export * from './EdgeFade';
 export * from './PageHeader';
 export * from './Screen';
+export * from './Skeleton';

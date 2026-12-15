@@ -1,6 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type Session as AuthSession, type User } from '@supabase/supabase-js';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import { AuthRequest, exchangeCodeAsync } from 'expo-auth-session';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -9,6 +9,7 @@ import { AppState, Platform } from 'react-native';
 
 import { identify, resetAnalytics, track } from '@/lib/analytics';
 import { config } from '@/lib/config';
+import { sessionStorage } from '@/lib/secureSession';
 import { useSettings } from '@/state/settings';
 
 /**
@@ -18,7 +19,8 @@ import { useSettings } from '@/state/settings';
 
 export const supabase = createClient(config.supabaseUrl || 'https://invalid.supabase.co', config.supabaseKey || 'missing', {
   auth: {
-    storage: AsyncStorage,
+    // Tokens live in the Keychain, not in plain app storage.
+    storage: sessionStorage,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
@@ -112,7 +114,42 @@ async function signInWithOAuth(provider: 'google' | 'github'): Promise<User | nu
   return ex.data.user;
 }
 
-export const signInWithGoogle = () => signInWithOAuth('google');
+/**
+ * Google on iPhone: the app's own iOS OAuth client (PKCE, no client secret), then Supabase checks
+ * Google's ID token. The nonce Google signs is the SHA-256 of one only this request knows.
+ * Web and other platforms fall back to Supabase's hosted OAuth.
+ */
+async function signInWithGoogleNative(): Promise<User | null> {
+  const clientId = config.mail.googleClientId;
+  if (Platform.OS !== 'ios' || !clientId) return signInWithOAuth('google');
+  const discovery = { authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth', tokenEndpoint: 'https://oauth2.googleapis.com/token' };
+  const redirectUri = `com.googleusercontent.apps.${clientId.replace(/\.apps\.googleusercontent\.com$/, '')}:/oauthredirect`;
+  const rawNonce = Crypto.randomUUID();
+  const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
+  const request = new AuthRequest({
+    clientId,
+    redirectUri,
+    scopes: ['openid', 'email', 'profile'],
+    usePKCE: true,
+    extraParams: { nonce: hashedNonce, prompt: 'select_account' },
+  });
+  const result = await request.promptAsync(discovery);
+  if (result.type !== 'success') {
+    if (result.type === 'error') throw new Error(result.error?.message || 'Google sign-in failed. Try again.');
+    throw Object.assign(new Error('cancelled'), { code: 'ERR_REQUEST_CANCELED' });
+  }
+  const tokens = await exchangeCodeAsync(
+    { clientId, code: result.params.code, redirectUri, extraParams: { code_verifier: request.codeVerifier ?? '' } },
+    discovery,
+  );
+  if (!tokens.idToken) throw new Error('Google did not return an ID token.');
+  const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: tokens.idToken, nonce: rawNonce });
+  if (error) throw error;
+  if (data.user) await afterSignIn(data.user);
+  return data.user;
+}
+
+export const signInWithGoogle = signInWithGoogleNative;
 export const signInWithGitHub = () => signInWithOAuth('github');
 
 export async function sendEmailCode(email: string): Promise<void> {
@@ -146,6 +183,8 @@ async function afterSignIn(user: User, nameHint?: string | null) {
 }
 
 export async function signOut() {
+  // Before the session goes: the delete runs as this user.
+  await import('@/services/push').then((m) => m.unregisterPush()).catch(() => {});
   await supabase.auth.signOut();
   resetAnalytics();
 }

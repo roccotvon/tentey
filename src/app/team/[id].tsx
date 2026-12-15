@@ -16,7 +16,7 @@ export default function TeamThread() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { messages, loading, pin } = useThread(id);
+  const { messages, loading, pin, reactions, react } = useThread(id);
   const team = useTeams((s) => s.teams.find((t) => t.id === id));
 
   const { main, replyCounts, pinned } = useMemo(() => {
@@ -75,6 +75,8 @@ export default function TeamThread() {
           replyCounts={replyCounts}
           loading={loading}
           onPin={pin}
+        reactions={reactions}
+        onReact={react}
           empty={
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
               <T variant="serifSmall">Nothing here yet</T>

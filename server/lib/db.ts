@@ -132,6 +132,33 @@ export async function displayNames(ids: string[]): Promise<Record<string, string
   return Object.fromEntries((rows ?? []).map((p) => [p.id, p.name || `@${p.username}`]));
 }
 
+/** An agent's emoji reaction on a message (the database files it under the message's own team). */
+export async function postAgentReaction(messageId: string, agent: string, emoji: string): Promise<void> {
+  await rest('team_reactions', { method: 'POST', body: JSON.stringify({ message_id: messageId, agent, emoji }), headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' } });
+}
+
 export async function postAgentMessage(teamId: string, agent: string, body: string, note: unknown = null, replyTo: string | null = null): Promise<void> {
   await rest('team_messages', { method: 'POST', body: JSON.stringify({ team_id: teamId, author: null, agent, body, note, reply_to: replyTo }), headers: { Prefer: 'return=minimal' } });
+}
+
+/** Push tokens of everyone in a team but one person (the author, who doesn't need telling). */
+export async function memberPushTokens(teamId: string, exceptUser: string | null): Promise<string[]> {
+  const members = await rest<{ user_id: string }[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&select=user_id`);
+  const ids = (members ?? []).map((m) => m.user_id).filter((id) => id !== exceptUser);
+  if (!ids.length) return [];
+  const rows = await rest<{ token: string }[]>(`push_tokens?user_id=in.(${ids.map(encodeURIComponent).join(',')})&select=token`);
+  return [...new Set((rows ?? []).map((r) => r.token))];
+}
+
+export async function dropPushTokens(tokens: string[]): Promise<void> {
+  if (!tokens.length) return;
+  await rest(`push_tokens?token=in.(${tokens.map((t) => `"${encodeURIComponent(t)}"`).join(',')})`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+}
+
+/** One message, to check who wrote it before telling the team about it. */
+export async function teamMessage(teamId: string, id: string): Promise<ThreadRow | null> {
+  const rows = await rest<ThreadRow[]>(
+    `team_messages?team_id=eq.${encodeURIComponent(teamId)}&id=eq.${encodeURIComponent(id)}&select=id,author,agent,body,note,created_at,reply_to&limit=1`,
+  );
+  return rows?.[0] ?? null;
 }

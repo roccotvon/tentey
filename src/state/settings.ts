@@ -32,6 +32,8 @@ type Settings = {
   vocabulary: string[];
   /** Open Tentey with Face ID, and lock it again after a minute away. */
   appLock: boolean;
+  /** Onboarding answers: where they heard of Tentey and what their team is like. Agents read `team` as context. */
+  about: { source: string; size: string; role: string; team: string };
   set: (patch: Partial<Omit<Settings, 'set' | 'reset'>>) => void;
   reset: () => void;
 };
@@ -52,6 +54,7 @@ const initial = {
   textRecaps: false,
   vocabulary: [] as string[],
   appLock: false,
+  about: { source: '', size: '', role: '', team: '' },
 };
 
 export const useSettings = create<Settings>()(

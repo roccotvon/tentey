@@ -1,30 +1,101 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { ActionSheetIOS, Alert, FlatList, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
-import { IconButton, PressableScale, T } from '@/components/ui';
+import { IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
 import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Sparkles } from '@/components/ui/icons';
+import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
 import { callAgent, explain } from '@/services/cloud';
-import { AGENTS, calledAgent, people, postMessage, type AgentId, type TeamMessage } from '@/services/social';
+import { AGENTS, calledAgent, people, postMessage, QUICK_REACTIONS, type AgentId, type Reaction, type TeamMessage } from '@/services/social';
+import { useSettings } from '@/state/settings';
 import { useUI, toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space, type as typeScale } from '@/theme/tokens';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-type MessageProps = { m: TeamMessage; mine: boolean; showAuthor: boolean; replies?: number; onActions?: (m: TeamMessage) => void; onOpenReplies?: (m: TeamMessage) => void };
+type MessageProps = {
+  m: TeamMessage;
+  mine: boolean;
+  showAuthor: boolean;
+  replies?: number;
+  reactions?: Reaction[];
+  me?: string;
+  onReact?: (m: TeamMessage, emoji: string) => void;
+  onActions?: (m: TeamMessage) => void;
+  onOpenReplies?: (m: TeamMessage) => void;
+};
+
+/** Reaction pills under a message: one per emoji with its count; yours are filled. Tap to toggle. */
+function Reactions({ m, list, me, align, onReact }: { m: TeamMessage; list: Reaction[]; me?: string; align: 'flex-start' | 'flex-end'; onReact?: (m: TeamMessage, emoji: string) => void }) {
+  const { colors } = useTheme();
+  const groups = useMemo(() => {
+    const by = new Map<string, { emoji: string; count: number; mine: boolean; agent: boolean }>();
+    for (const r of [...list].reverse()) {
+      const g = by.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false, agent: false };
+      g.count += 1;
+      g.mine ||= Boolean(me && r.user_id === me);
+      g.agent ||= Boolean(r.agent);
+      by.set(r.emoji, g);
+    }
+    return [...by.values()];
+  }, [list, me]);
+  if (!groups.length) return null;
+  return (
+    <View style={[styles.reactions, { alignSelf: align }]}>
+      {groups.map((g) => (
+        <Animated.View key={g.emoji} entering={ZoomIn.springify().damping(14)}>
+          <PressableScale
+            haptic="tick"
+            scaleTo={0.9}
+            onPress={onReact ? () => onReact(m, g.emoji) : undefined}
+            accessibilityLabel={`${g.emoji} ${g.count}${g.mine ? ', including you' : ''}`}
+            style={[styles.reaction, { backgroundColor: g.mine ? colors.accent : colors.surface, borderColor: g.mine ? colors.accentEdge : colors.border }]}
+          >
+            <T variant="footnote">{g.emoji}</T>
+            {g.count > 1 ? (
+              <T variant="caption" weight="600" style={{ color: g.mine ? colors.onAccent : colors.textSecondary }}>
+                {g.count}
+              </T>
+            ) : g.agent ? (
+              <TentTile size={12} />
+            ) : null}
+          </PressableScale>
+        </Animated.View>
+      ))}
+    </View>
+  );
+}
 
 function Message(props: MessageProps) {
-  const { m, mine, replies, onActions, onOpenReplies } = props;
+  const { m, mine, replies, reactions, me, onReact, onActions, onOpenReplies } = props;
   const { colors } = useTheme();
   const align = m.agent ? 'flex-start' : mine ? 'flex-end' : 'flex-start';
+  const lastTap = useRef(0);
+  // Double-tap a message to heart it, the way people expect from texting.
+  const tap = () => {
+    const now = Date.now();
+    if (now - lastTap.current < 280 && onReact) {
+      lastTap.current = 0;
+      haptics.success();
+      onReact(m, '❤️');
+    } else lastTap.current = now;
+  };
   return (
-    <PressableScale scaleTo={0.99} onLongPress={onActions ? () => onActions(m) : undefined} delayLongPress={320} accessibilityHint="Long press to pin or reply" style={{ gap: 4 }}>
+    <PressableScale
+      scaleTo={0.99}
+      onPress={onReact ? tap : undefined}
+      onLongPress={onActions ? () => onActions(m) : undefined}
+      delayLongPress={320}
+      accessibilityHint="Double tap to heart. Long press to react, pin or reply"
+      style={{ gap: 4 }}
+    >
       {m.pinned_at && !m.reply_to ? (
         <View style={[styles.pinnedTag, { alignSelf: align }]}>
           <Pin size={11} color={colors.textTertiary} strokeWidth={2} />
@@ -34,6 +105,7 @@ function Message(props: MessageProps) {
         </View>
       ) : null}
       <MessageBody {...props} />
+      {reactions?.length ? <Reactions m={m} list={reactions} me={me} align={align} onReact={onReact} /> : null}
       {replies && onOpenReplies ? (
         <PressableScale haptic="tick" onPress={() => onOpenReplies(m)} style={[styles.repliesChip, { alignSelf: align, backgroundColor: colors.surface }]} accessibilityLabel={`${replies} replies`}>
           <MessageSquareText size={13} color={colors.text} strokeWidth={1.8} />
@@ -166,6 +238,8 @@ export function Conversation({
   header,
   empty,
   onPin,
+  reactions,
+  onReact,
 }: {
   teamId: string;
   items: TeamMessage[];
@@ -176,12 +250,24 @@ export function Conversation({
   header?: ReactElement;
   empty?: ReactElement;
   onPin: (messageId: string, on: boolean) => Promise<void>;
+  reactions?: Reaction[];
+  onReact?: (messageId: string, emoji: string) => Promise<void>;
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const [draft, setDraft] = useState('');
   const [thinking, setThinking] = useState<AgentId | null>(null);
+  const [menuFor, setMenuFor] = useState<TeamMessage | null>(null);
+  const about = useSettings((st) => st.about.team);
+  const byMessage = useMemo(() => {
+    const out: Record<string, Reaction[]> = {};
+    for (const r of reactions ?? []) (out[r.message_id] ??= []).push(r);
+    return out;
+  }, [reactions]);
+  const react = (m: TeamMessage, emoji: string) => {
+    void onReact?.(m.id, emoji).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t react', { tone: 'warn' }));
+  };
   const list = useRef<FlatList<TeamMessage>>(null);
   // Typing "@" (or "@re…") offers the agents that match.
   const mention = draft.match(/(?:^|\s)@(\w*)$/)?.[1]?.toLowerCase();
@@ -210,7 +296,7 @@ export function Conversation({
     if (!agent) return;
     setThinking(agent);
     try {
-      await callAgent(teamId, messageId);
+      await callAgent(teamId, messageId, about);
     } catch (e) {
       setThinking(null);
       toast(`${AGENTS.find((a) => a.id === agent)?.name} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
@@ -219,17 +305,11 @@ export function Conversation({
 
   const openReplies = (m: TeamMessage) => router.push({ pathname: '/team/thread', params: { id: teamId, msg: m.id } });
   const actions = (m: TeamMessage) => {
-    if (m.reply_to) return;
-    const pinned = Boolean(m.pinned_at);
-    const pin = () => void onPin(m.id, !pinned).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t do that', { tone: 'warn' }));
-    const labels = [pinned ? 'Unpin' : 'Pin to the top', replyTo ? null : 'Reply', 'Cancel'].filter(Boolean) as string[];
-    const run = (i: number) => {
-      if (labels[i] === 'Reply') openReplies(m);
-      else if (labels[i] !== 'Cancel') pin();
-    };
-    if (Platform.OS === 'ios') ActionSheetIOS.showActionSheetWithOptions({ options: labels, cancelButtonIndex: labels.length - 1 }, run);
-    else Alert.alert('Message', undefined, labels.map((text, i) => ({ text, style: text === 'Cancel' ? 'cancel' : 'default', onPress: () => run(i) })));
+    haptics.tick();
+    setMenuFor(m);
   };
+  const pin = (m: TeamMessage) =>
+    void onPin(m.id, !m.pinned_at).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t do that', { tone: 'warn' }));
 
   return (
     <>
@@ -248,7 +328,10 @@ export function Conversation({
               mine={!!user && item.author === user.id}
               showAuthor={showAuthor}
               replies={replyCounts?.[item.id]}
-              onActions={replyTo ? undefined : actions}
+              reactions={byMessage[item.id]}
+              me={user?.id}
+              onReact={onReact ? react : undefined}
+              onActions={actions}
               onOpenReplies={replyTo ? undefined : openReplies}
             />
           );
@@ -263,8 +346,50 @@ export function Conversation({
             </View>
           ) : undefined
         }
-        ListEmptyComponent={loading ? undefined : empty}
+        ListEmptyComponent={loading ? <SkeletonChat /> : empty}
       />
+      <Modal visible={Boolean(menuFor)} transparent animationType="none" onRequestClose={() => setMenuFor(null)}>
+        {menuFor ? (
+          <Pressable style={styles.scrim} onPress={() => setMenuFor(null)} accessibilityLabel="Close">
+            <Animated.View entering={FadeIn.duration(140)} exiting={FadeOut.duration(120)} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.18)' }]} />
+            <Animated.View entering={ZoomIn.springify().damping(16)} style={[styles.menu, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+              {onReact ? (
+                <View style={styles.emojiRow}>
+                  {QUICK_REACTIONS.map((e) => (
+                    <PressableScale
+                      key={e}
+                      haptic="tick"
+                      scaleTo={0.8}
+                      onPress={() => {
+                        react(menuFor, e);
+                        setMenuFor(null);
+                      }}
+                      accessibilityLabel={`React ${e}`}
+                      style={styles.emoji}
+                    >
+                      <T style={{ fontSize: 28 }}>{e}</T>
+                    </PressableScale>
+                  ))}
+                </View>
+              ) : null}
+              {menuFor.reply_to ? null : (
+                <View style={[styles.menuActions, { borderTopColor: colors.border }]}>
+                  <PressableScale haptic="tick" onPress={() => (pin(menuFor), setMenuFor(null))} style={styles.menuItem} accessibilityLabel={menuFor.pinned_at ? 'Unpin' : 'Pin to the top'}>
+                    <Pin size={17} color={colors.text} strokeWidth={1.8} />
+                    <T variant="callout">{menuFor.pinned_at ? 'Unpin' : 'Pin to the top'}</T>
+                  </PressableScale>
+                  {replyTo ? null : (
+                    <PressableScale haptic="tick" onPress={() => (openReplies(menuFor), setMenuFor(null))} style={styles.menuItem} accessibilityLabel="Reply">
+                      <MessageSquareText size={17} color={colors.text} strokeWidth={1.8} />
+                      <T variant="callout">Reply</T>
+                    </PressableScale>
+                  )}
+                </View>
+              )}
+            </Animated.View>
+          </Pressable>
+        ) : null}
+      </Modal>
       {suggestions.length ? (
         <View style={[styles.suggest, { borderTopColor: colors.border }]}>
           {suggestions.map((a) => (
@@ -313,4 +438,12 @@ const styles = StyleSheet.create({
   agentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 8 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
   field: { flex: 1, borderRadius: 20, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center' },
+  reactions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -2, paddingHorizontal: 4 },
+  reaction: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 9, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  menu: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', minWidth: 300 },
+  emojiRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10 },
+  emoji: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  menuActions: { borderTopWidth: StyleSheet.hairlineWidth },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 14 },
 });

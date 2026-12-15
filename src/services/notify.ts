@@ -18,19 +18,30 @@ import { toast } from '@/state/ui';
  *   todo:<block>   at an action item's due time (9am on the day when only a day was said)
  *   digest         6pm: how many notes today and what's still open
  *
- * Every one carries the screen it opens in data.url.
+ *
+ * Team messages and agent replies arrive as remote pushes from Tentey's server (see push.ts) and
+ * carry data.url too. Every one carries the screen it opens in data.url.
  */
 
 const web = Platform.OS === 'web';
-type Kind = 'meeting' | 'note' | 'todo' | 'digest';
+
+/** The screen on top right now, kept by the root layout so a push for the open chat stays quiet. */
+let path = '';
+export const setCurrentPath = (p: string) => {
+  path = p;
+};
+const currentPath = () => path;
+type Kind = 'meeting' | 'note' | 'todo' | 'digest' | 'team';
 
 if (!web) {
   Notifications.setNotificationHandler({
     handleNotification: async (n) => {
       // In the app, a finished note shows as a toast (see noteReady); everything else still banners.
-      const kind = (n.request.content.data as { kind?: Kind } | undefined)?.kind;
-      const show = kind !== 'note';
-      return { shouldShowBanner: show, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false };
+      const data = n.request.content.data as { kind?: Kind; url?: string } | undefined;
+      // A team message for the chat that's already open shows up in the chat itself, not as a banner.
+      const inThatChat = data?.kind === 'team' && Boolean(data.url) && currentPath() === data.url;
+      const show = data?.kind !== 'note' && !inThatChat;
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: data?.kind === 'team' && show, shouldSetBadge: false };
     },
   });
 }

@@ -1,14 +1,18 @@
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, ThemeProvider as NavThemeProvider, Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider as NavThemeProvider, Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 
+import { SplashOverlay } from '@/components/brand/SplashOverlay';
 import { RecordingPill } from '@/components/listen/RecordingPill';
 import { Toast } from '@/components/ui';
 import { ListenerHost } from '@/features/listen/listener';
-import { useNotificationRouting } from '@/services/notify';
+import { setCurrentPath, useNotificationRouting } from '@/services/notify';
+import { registerPush } from '@/services/push';
+import { supabase } from '@/services/auth';
 import { AppLock } from '@/features/lock/AppLock';
 import { checkCalendars } from '@/services/calendar';
 import { startSync } from '@/services/sync';
@@ -28,6 +32,17 @@ const sheet = {
 function Navigator() {
   const { colors, isDark } = useTheme();
   useNotificationRouting();
+  const pathname = usePathname();
+  useEffect(() => {
+    setCurrentPath(pathname);
+  }, [pathname]);
+  useEffect(() => {
+    void registerPush();
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN') void registerPush();
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
   const base = isDark ? DarkTheme : DefaultTheme;
   const navTheme = { ...base, colors: { ...base.colors, background: colors.bg, card: colors.bg, text: colors.text, primary: colors.text } };
   return (
@@ -59,6 +74,7 @@ function Navigator() {
       <RecordingPill />
       <Toast />
       <AppLock />
+      <SplashOverlay />
     </NavThemeProvider>
   );
 }
@@ -76,9 +92,11 @@ export default function RootLayout() {
   if (!ready) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
-      <ThemeProvider>
-        <Navigator />
-      </ThemeProvider>
+      <KeyboardProvider>
+        <ThemeProvider>
+          <Navigator />
+        </ThemeProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }

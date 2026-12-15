@@ -8,7 +8,7 @@ import { config } from '@/lib/config';
 import { useSettings } from '@/state/settings';
 
 import { supabase } from './auth';
-import { mergeIfSame } from './cloud';
+import { mergeIfSame, notifyTeam } from './cloud';
 
 /**
  * People and Teams. Everyone has an @username; a Team is a group of people who share notes and
@@ -39,6 +39,12 @@ export type TeamMessage = {
   /** A reply under a pinned or replied-to message. */
   reply_to: string | null;
 };
+
+/** An emoji reaction on a message, from a teammate (user_id) or an agent (agent). */
+export type Reaction = { id: string; message_id: string; user_id: string | null; agent: AgentId | null; emoji: string };
+
+/** The quick-pick row on long-press. Any emoji works; these are the ones people reach for. */
+export const QUICK_REACTIONS = ['❤️', '👍', '😂', '🔥', '🎉', '👀'] as const;
 
 /** Agents a team can call into its thread with @name. The server does the work (server/lib/agents.ts). */
 export const AGENTS = [
@@ -129,7 +135,11 @@ export async function loadTeams(): Promise<Team[]> {
     .from('team_members')
     .select('role, teams ( id, name, created_by, created_at )')
     .eq('user_id', id);
-  if (error) fail(error, 'Couldn’t load your teams.');
+  if (error) {
+    // Stop the placeholders: the list shows what it has and pull-to-refresh tries again.
+    useTeams.setState({ loaded: true });
+    fail(error, 'Couldn’t load your teams.');
+  }
   type Row = { role: 'owner' | 'member'; teams: Omit<Team, 'role'> | Omit<Team, 'role'>[] | null };
   const teams = ((data ?? []) as Row[])
     .map((r) => {
@@ -264,6 +274,7 @@ export async function postMessage(teamId: string, body: string, note?: Note, rep
     : null;
   const { data, error } = await supabase.from('team_messages').insert({ team_id: teamId, body: body.trim(), note: snapshot, reply_to: replyTo ?? null }).select('id').single();
   if (error || !data) return fail(error, 'Couldn’t send that.');
+  notifyTeam(teamId, data.id as string);
   if (note) {
     track('note_shared_team');
     // A teammate may have recorded the same meeting: Tentey checks and, if so, posts one combined note.
@@ -314,7 +325,64 @@ export function useThread(teamId: string | undefined) {
       fail(error, on ? 'Couldn’t pin that.' : 'Couldn’t unpin that.');
     }
   };
-  return { messages, loading, pin };
+  const reactions = useReactions(teamId);
+  return { messages, loading, pin, ...reactions };
+}
+
+/** Reactions in a team's thread, live, and toggling your own (shown at once, then confirmed). */
+function useReactions(teamId: string | undefined) {
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  useEffect(() => {
+    if (!teamId) return;
+    let alive = true;
+    void supabase
+      .from('team_reactions')
+      .select('id, message_id, user_id, agent, emoji')
+      .eq('team_id', teamId)
+      .order('created_at', { ascending: false })
+      .limit(2000)
+      .then(({ data }) => alive && data && setReactions(data as Reaction[]));
+    const channel = supabase
+      .channel(`reactions:${teamId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_reactions', filter: `team_id=eq.${teamId}` }, (p) => {
+        const r = p.new as Reaction;
+        if (alive) setReactions((cur) => [r, ...cur.filter((x) => x.id !== r.id && !(x.id.startsWith('local-') && x.message_id === r.message_id && x.emoji === r.emoji && x.user_id === r.user_id))]);
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'team_reactions', filter: `team_id=eq.${teamId}` }, (p) => {
+        const id = (p.old as { id?: string }).id;
+        if (alive && id) setReactions((cur) => cur.filter((x) => x.id !== id));
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [teamId]);
+
+  const react = async (messageId: string, emoji: string) => {
+    const { data } = await supabase.auth.getSession();
+    const me = data.session?.user.id;
+    if (!me) return;
+    const mine = reactions.find((r) => r.message_id === messageId && r.user_id === me && r.emoji === emoji);
+    if (mine) {
+      setReactions((cur) => cur.filter((r) => r !== mine));
+      const { error } = mine.id.startsWith('local-')
+        ? await supabase.from('team_reactions').delete().match({ message_id: messageId, user_id: me, emoji })
+        : await supabase.from('team_reactions').delete().eq('id', mine.id);
+      if (error) setReactions((cur) => [mine, ...cur]);
+      return;
+    }
+    const local: Reaction = { id: `local-${Date.now()}`, message_id: messageId, user_id: me, agent: null, emoji };
+    setReactions((cur) => [local, ...cur]);
+    const { error } = await supabase.from('team_reactions').insert({ message_id: messageId, emoji });
+    if (error) {
+      setReactions((cur) => cur.filter((r) => r !== local));
+      fail(error, 'Couldn’t react to that.');
+    }
+    track('message_reacted');
+  };
+
+  return { reactions, react };
 }
 
 /** A shared note as plain text (for copying it out of a thread). */

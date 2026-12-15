@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 
-import { Button, IconButton, PageHeader, PressableScale, Reveal, SectionLabel, T, TabScreen } from '@/components/ui';
+import { Button, IconButton, PageHeader, PressableScale, Reveal, SectionLabel, SkeletonRow, T, TabScreen } from '@/components/ui';
 import { ChevronRight, FileText, MessageCircle, Plus } from '@/components/ui/icons';
 import { Monogram } from '@/components/teams/Monogram';
 import { useAuth } from '@/services/auth';
@@ -26,6 +26,7 @@ export default function Teams() {
   const { user } = useAuth();
   const username = useSettings((s) => s.username);
   const teams = useTeams((s) => s.teams);
+  const loaded = useTeams((s) => s.loaded);
   const [refreshing, setRefreshing] = useState(false);
   const [activity, setActivity] = useState<Record<string, TeamActivity>>({});
   const ids = teams.map((t) => t.id).join(',');
@@ -64,6 +65,12 @@ export default function Teams() {
             Make a team for your deal team, your class or your group chat. Add people by @username, drop notes in, and talk them through.
           </T>
           <Button label={user ? 'Choose your @username' : 'Sign in to use Teams'} onPress={() => router.push(user ? '/username' : '/settings')} style={{ marginTop: 6 }} />
+        </View>
+      ) : !loaded && !teams.length ? (
+        <View style={{ gap: 10 }} accessibilityLabel="Loading your teams">
+          <SkeletonRow />
+          <SkeletonRow />
+          <SkeletonRow />
         </View>
       ) : teams.length ? (
         <View style={{ gap: 10 }}>

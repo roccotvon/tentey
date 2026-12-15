@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { Button, T } from '@/components/ui';
@@ -36,6 +37,8 @@ export function SignInForm({
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
+  /** The email field stays tucked away until they ask for it, so the first screen never opens a keyboard. */
+  const [byEmail, setByEmail] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -43,6 +46,7 @@ export function SignInForm({
   }, []);
 
   const done = async (how: () => Promise<unknown>) => {
+    Keyboard.dismiss();
     setBusy(true);
     try {
       if (!(await how())) return;
@@ -56,6 +60,8 @@ export function SignInForm({
   };
 
   const sendCode = async () => {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return;
+    Keyboard.dismiss();
     setBusy(true);
     try {
       await sendEmailCode(email.trim());
@@ -83,7 +89,12 @@ export function SignInForm({
         <View style={{ gap: 12 }}>
           <TextInput
             value={code}
-            onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
+            onChangeText={(t) => {
+              const next = t.replace(/\D/g, '').slice(0, 6);
+              setCode(next);
+              // Six digits in (typed or filled from Mail): verify straight away and put the keyboard away.
+              if (next.length === 6 && !busy) void done(() => verifyEmailCode(email.trim(), next));
+            }}
             placeholder="000000"
             placeholderTextColor={colors.textTertiary}
             keyboardType="number-pad"
@@ -93,32 +104,42 @@ export function SignInForm({
           />
           <Button label="Verify" loading={busy} disabled={code.length !== 6} onPress={() => void done(() => verifyEmailCode(email.trim(), code))} />
           <Button label="Use a different email" variant="ghost" onPress={() => (setSent(false), setCode(''))} />
+          <Button label="Resend the code" variant="ghost" disabled={busy} onPress={() => void sendCode()} />
         </View>
       ) : (
         <View style={{ gap: 10 }}>
+          {byEmail ? null : (
+            <>
           {apple ? <Button label="Continue with Apple" icon={<AppleLogo color={colors.onAccent} />} disabled={busy} onPress={() => void done(signInWithApple)} /> : null}
           <Button label="Continue with Google" icon={<GoogleLogo />} variant={apple ? 'secondary' : 'primary'} disabled={busy} onPress={() => void done(signInWithGoogle)} />
           <Button label="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} />
-          <View style={styles.or}>
-            <View style={[styles.rule, { backgroundColor: colors.border }]} />
-            <T variant="caption" tone="tertiary">
-              or
-            </T>
-            <View style={[styles.rule, { backgroundColor: colors.border }]} />
-          </View>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@company.com"
-            placeholderTextColor={colors.textTertiary}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            textContentType="emailAddress"
-            onSubmitEditing={() => void sendCode()}
-            style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-          />
-          <Button label="Email me a code" variant="secondary" loading={busy} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onPress={() => void sendCode()} />
+            </>
+          )}
+{byEmail ? (
+            <Animated.View entering={FadeInDown.duration(260)} style={{ gap: 10, marginTop: 6 }}>
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                placeholder="you@company.com"
+                placeholderTextColor={colors.textTertiary}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                textContentType="emailAddress"
+                returnKeyType="send"
+                autoFocus
+                onSubmitEditing={() => void sendCode()}
+                style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+              />
+              <Button label="Email me a code" loading={busy} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onPress={() => void sendCode()} />
+              <Button label="Back" variant="ghost" onPress={() => (Keyboard.dismiss(), setByEmail(false))} />
+            </Animated.View>
+          ) : (
+            <Animated.View entering={FadeIn.duration(200)}>
+              <Button label="Continue with email" variant="ghost" disabled={busy} onPress={() => setByEmail(true)} />
+            </Animated.View>
+          )}
         </View>
       )}
 
@@ -132,7 +153,7 @@ export function SignInForm({
 const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 12 },
   // Same height and shape as the buttons around it.
-  input: { height: 58, borderRadius: radius.pill, paddingHorizontal: 22 },
+  input: { height: 58, borderRadius: radius.pill, paddingHorizontal: 22, borderWidth: StyleSheet.hairlineWidth },
   code: { borderRadius: 14, paddingVertical: 14, textAlign: 'center', letterSpacing: 10 },
   or: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 8 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },

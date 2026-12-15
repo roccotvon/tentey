@@ -16,7 +16,7 @@ export default function MessageThread() {
   const { id, msg } = useLocalSearchParams<{ id: string; msg: string }>();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { messages, loading, pin } = useThread(id);
+  const { messages, loading, pin, reactions, react } = useThread(id);
   const team = useTeams((s) => s.teams.find((t) => t.id === id));
   const parent = messages.find((m) => m.id === msg);
   const items = useMemo(() => (parent ? [parent, ...messages.filter((m) => m.reply_to === msg)] : []), [messages, parent, msg]);
@@ -48,6 +48,8 @@ export default function MessageThread() {
           replyTo={msg}
           loading={loading}
           onPin={pin}
+        reactions={reactions}
+        onReact={react}
           empty={
             <T variant="footnote" tone="secondary" align="center" style={{ marginTop: 40 }}>
               {loading ? '' : 'This message was deleted.'}

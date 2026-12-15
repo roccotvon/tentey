@@ -170,27 +170,73 @@ fetch('https://api.github.com/repos/roccotvon/tentey')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 
+  // A click mid-animation starts from wherever the card is, so nothing jumps.
+  const stop = (d) => d.getAnimations().forEach((a) => a.effect?.getKeyframes().some((k) => k.height) && a.cancel());
   const close = (d) => {
-    if (!d.open) return;
+    if (!d.open || d.dataset.closing) return;
     const summary = d.querySelector('summary');
     if (reduce) { d.open = false; return; }
-    d.animate({ height: [`${d.offsetHeight}px`, `${summary.offsetHeight}px`] }, { duration: 300, easing: ease })
-      .onfinish = () => { d.open = false; };
+    const from = d.offsetHeight;
+    stop(d);
+    d.dataset.closing = '1';
+    const a = d.animate({ height: [`${from}px`, `${summary.offsetHeight}px`] }, { duration: 320, easing: ease });
+    a.onfinish = () => { delete d.dataset.closing; d.open = false; };
+    a.oncancel = () => { delete d.dataset.closing; };
   };
   const open = (d) => {
     const from = d.offsetHeight;
+    stop(d);
     d.open = true;
     if (reduce) return;
     d.classList.remove('opening'); void d.offsetWidth; d.classList.add('opening');
-    d.animate({ height: [`${from}px`, `${d.offsetHeight}px`] }, { duration: 380, easing: ease });
+    d.animate({ height: [`${from}px`, `${d.offsetHeight}px`] }, { duration: 420, easing: ease });
   };
 
   items.forEach((d) => {
     d.querySelector('summary').addEventListener('click', (e) => {
       e.preventDefault();
-      if (d.open) { close(d); return; }
+      if (d.open && !d.dataset.closing) { close(d); return; }
       items.forEach((o) => o !== d && close(o));
       open(d);
     });
   });
+})();
+
+// Each step and agent plays its little scene once, as it comes into view.
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const once = (el, fn) => {
+    const o = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      o.disconnect();
+      fn();
+    }, { threshold: 0.45 });
+    o.observe(el);
+  };
+
+  // The agent in step 04 thinks for a moment, then answers.
+  document.querySelectorAll('.step').forEach((step) => {
+    if (!step.querySelector('.viz-chat')) return;
+    if (reduce) { step.classList.add('done'); return; }
+    once(step, () => setTimeout(() => step.classList.add('done'), 2300));
+  });
+
+  // @tentey types its answer, then shows where it came from.
+  const ask = document.querySelector('.ag-ask');
+  const typed = ask?.querySelector('[data-type]');
+  if (ask && typed) {
+    const text = typed.dataset.type;
+    if (reduce) { typed.textContent = text; ask.classList.add('typing', 'done'); return; }
+    once(ask, async () => {
+      await wait(2000);
+      ask.classList.add('typing');
+      for (const ch of text) {
+        typed.textContent += ch;
+        await wait(ch === ' ' ? 24 : 18 + Math.random() * 22);
+      }
+      await wait(250);
+      ask.classList.add('done');
+    });
+  }
 })();

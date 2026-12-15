@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://tentey.com"><img src=".github/assets/logo.svg" width="96" alt="Tentey" /></a>
+  <a href="https://tentey.com"><img src=".github/assets/logo.svg" width="88" alt="Tentey" /></a>
 </p>
 
 <h1 align="center">Tentey</h1>

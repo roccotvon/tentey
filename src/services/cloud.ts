@@ -185,8 +185,13 @@ export async function mergeIfSame(teamId: string, messageId: string): Promise<vo
 }
 
 /** Calls an agent into a team thread; its reply arrives through the thread's live feed. */
-export async function callAgent(teamId: string, messageId: string): Promise<void> {
-  await postJson('/api/agent', { teamId, messageId }, 100_000);
+export async function callAgent(teamId: string, messageId: string, about?: string): Promise<void> {
+  await postJson('/api/agent', { teamId, messageId, timezone: timezone(), ...(about?.trim() ? { about: about.trim().slice(0, 280) } : {}) }, 100_000);
+}
+
+/** Tells the rest of the team about a message you just posted (a push to their phones). Best effort. */
+export function notifyTeam(teamId: string, messageId: string): void {
+  void postJson('/api/notify', { teamId, messageId }, 15_000).catch(() => {});
 }
 
 export function explain(e: unknown): string {

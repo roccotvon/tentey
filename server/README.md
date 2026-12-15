@@ -1,13 +1,15 @@
-# Again AI server
+# Tentey server
 
-One small Vercel project (serverless functions, `export default { fetch }`). It keeps the API keys on the server so the app never ships them. Nothing is stored here. Adapted from Tobey's `server/voice`.
+One small Vercel project (serverless functions, `export default { fetch }`). It keeps the API keys on the server so the app never ships them. It stores nothing of its own: team data lives in Supabase behind row-level security.
 
 | Endpoint | What it does | Provider |
 | --- | --- | --- |
-| `POST /api/transcribe` | A recording (raw m4a body) → `{ text }`, and with `X-Mode: meeting` `{ text, turns: [{ speaker, text }] }` (who spoke when). Same contract as Tobey's | xAI Grok STT (`grok-voice-transcribe-2.0`) |
+| `POST /api/transcribe` | A recording (raw m4a body) → `{ text }`, and with `X-Mode: meeting` `{ text, turns: [{ speaker, text }] }` (who spoke when) | xAI Grok STT (`grok-voice-transcribe-2.0`) |
 | `POST /api/notes` | A transcript → one note: `{ title, emoji, kind, summary, bullets, todos, people, remember, followups }`. Long transcripts are split into parts and merged | Claude |
 | `POST /api/day` | A day's notes + calendar → `{ headline, bullets, todos }` | Claude |
 | `POST /api/ask` | A question + history + the user's notes/calendar/memories → `{ answer, cites }`. `Accept: text/event-stream` streams it | Claude |
+| `POST /api/agent` | `{ teamId, messageId, about?, timezone? }`: the agent @-called in a team thread reads it and posts its reply (and an emoji reaction) | Claude |
+| `POST /api/notify` | `{ teamId, messageId }`: pushes a teammate's new message to the rest of the team | Expo push |
 | `GET /api/health` | `{ ok, model, configured: { supabase, xai, anthropic, revenuecat } }` (booleans only). No session | none |
 
 Every POST needs `Authorization: Bearer <Supabase access token>` (checked against `SUPABASE_URL/auth/v1/user`; anonymous sessions are refused) and an active RevenueCat `pro` entitlement (a trial counts). Answers: 401 no session, 402 `{ code: 'paywall' }` no subscription, 503 `{ code: 'retry' }` RevenueCat unreachable, 429 over the per-user rate limit, 413 too large, 400 invalid body, 422 `{ code: 'refused' }` Claude declined, 502 the model call failed.
@@ -49,7 +51,9 @@ All text work goes through `lib/brain.ts`: one model (Claude Opus 5.5, `claude-o
 
 | Variable | Needed for | Default |
 | --- | --- | --- |
-| `SUPABASE_URL` | all POSTs (session check) | none, required (`https://uhacgcpijbxcttpbsbza.supabase.co`) |
+| `SUPABASE_URL` | all POSTs (session check) | none, required (your project's URL) |
+| `SUPABASE_SERVICE_ROLE_KEY` | team agents, push, texting (server-side reads and writes) | none, required for Teams |
+| `EXPO_ACCESS_TOKEN` | push, only if the Expo project has enhanced push security on | none |
 | `SUPABASE_PUBLISHABLE_KEY` | all POSTs (session check) | none, required |
 | `XAI_API_KEY` | transcribe | none, required |
 | `XAI_TRANSCRIBE_MODEL` | transcribe | `grok-voice-transcribe-2.0` |
@@ -70,6 +74,7 @@ npm install
 npx vercel link
 npx vercel env add SUPABASE_URL production
 npx vercel env add SUPABASE_PUBLISHABLE_KEY production
+npx vercel env add SUPABASE_SERVICE_ROLE_KEY production --sensitive
 npx vercel env add XAI_API_KEY production --sensitive
 npx vercel env add ANTHROPIC_API_KEY production --sensitive
 npx vercel env add REVENUECAT_SECRET_KEY production --sensitive
