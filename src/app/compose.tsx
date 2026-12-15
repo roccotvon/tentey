@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { LENGTHS, lengthLabel, Stepper } from '@/components/calendar/Stepper';
@@ -31,12 +31,13 @@ function nextSlot(): Date {
 }
 
 export default function Compose() {
-  const params = useLocalSearchParams<{ noteId?: string; subject?: string; body?: string; invite?: string }>();
+  const params = useLocalSearchParams<{ noteId?: string; subject?: string; body?: string; invite?: string; autosend?: string }>();
   const { colors } = useTheme();
   const note = useNotes((s) => (params.noteId ? s.notes.find((n) => n.id === params.noteId) : undefined));
   const updateNote = useNotes((s) => s.update);
   const me = useSettings((s) => s.name);
   const accounts = useMail((s) => s.accounts);
+  const mailLoaded = useMail((s) => s.loaded);
   const [from, setFrom] = useState<MailProvider | null>(null);
   const [to, setTo] = useState('');
   // Address book suggestions: people from this note first when the field is empty, else matches for what's being typed.
@@ -92,6 +93,15 @@ export default function Compose() {
     }
   };
 
+  // Opened from a note: put in everyone from it we already have an address for.
+  useEffect(() => {
+    if (!note || to) return;
+    const known = note.people.flatMap((p) => suggestContacts(p.split(' ')[0], [], 1).filter((c) => c.name.toLowerCase().startsWith(p.split(' ')[0].toLowerCase())));
+    const emails = [...new Set(known.map((c) => c.email))];
+    if (emails.length) setTo(`${emails.join(', ')}, `);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Opened from a note with nothing written yet: draft right away.
   useEffect(() => {
     if (note && !params.body) void write();
@@ -134,7 +144,55 @@ export default function Compose() {
     }
   };
 
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const autoTried = useRef(false);
+  const ready = Boolean(from && accounts[from] && parseAddresses(to).length && subject.trim() && body.trim());
+  useEffect(() => {
+    if (params.autosend !== '1' || autoTried.current || drafting || !body.trim()) return;
+    autoTried.current = true;
+    if (ready) setCountdown(5);
+    else toast('Written. Add who it’s to, then send.');
+  }, [params.autosend, drafting, body, ready]);
+  useEffect(() => {
+    if (countdown === null) return;
+    if (countdown === 0) {
+      setCountdown(null);
+      void send();
+      return;
+    }
+    const t = setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countdown]);
+
   const available = PROVIDERS.filter((p) => accounts[p] || mailReady(p));
+  const connected = PROVIDERS.some((p) => accounts[p]);
+
+  // No account connected: follow-ups only go from your own email, so connect one first.
+  if (mailLoaded && !connected) {
+    return (
+      <SheetScreen gap={16} stagger={false}>
+        <PageHeader close title="Email" />
+        <View style={[styles.connect, { backgroundColor: colors.surface }]}>
+          <Mail size={22} color={colors.text} strokeWidth={1.8} />
+          <T variant="headline">Connect your email to send</T>
+          <T variant="callout" tone="secondary">
+            Tentey sends from your own account, straight from your phone. It can send mail but never read it.
+          </T>
+          <View style={{ gap: 8, marginTop: 4 }}>
+            {available.map((p) => (
+              <Button key={p} label={`Connect ${providerName(p)}`} variant={p === 'google' ? 'primary' : 'secondary'} onPress={() => void connect(p)} />
+            ))}
+            {!available.length ? (
+              <T variant="footnote" tone="tertiary">
+                Email isn’t set up in this build yet.
+              </T>
+            ) : null}
+          </View>
+        </View>
+      </SheetScreen>
+    );
+  }
   const input = [inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }];
 
   return (
@@ -222,7 +280,16 @@ export default function Compose() {
         ) : null}
       </View>
       {note ? <Button label={drafting ? 'Writing…' : 'Write it again from the note'} icon={<Sparkles size={15} color={colors.text} strokeWidth={1.8} />} variant="secondary" size="sm" loading={drafting} onPress={() => void write()} style={{ alignSelf: 'flex-start' }} /> : null}
-      <Button label={from && accounts[from] ? `Send from ${providerName(from)}` : 'Send'} loading={sending} disabled={!from || !accounts[from] || !to.trim() || !subject.trim() || !body.trim()} onPress={() => void send()} />
+      {countdown !== null ? (
+        <View style={[styles.countdown, { backgroundColor: colors.surface }]}>
+          <T variant="callout" weight="600" style={{ flex: 1 }}>
+            Sending in {countdown}…
+          </T>
+          <Button label="Cancel" size="sm" variant="secondary" onPress={() => setCountdown(null)} />
+        </View>
+      ) : (
+        <Button label={from && accounts[from] ? `Send from ${providerName(from)}` : 'Send'} loading={sending} disabled={!ready} onPress={() => void send()} />
+      )}
       <T variant="caption" tone="tertiary" align="center">
         Sent from your own account, straight from your phone. Tentey can send mail but never read it.
       </T>
@@ -236,6 +303,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   suggest: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12, borderRadius: 17, maxWidth: '100%' },
   invite: { borderRadius: 16, padding: 14, gap: 12 },
+  connect: { borderRadius: 18, padding: 18, gap: 8 },
+  countdown: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 56, paddingHorizontal: 16, borderRadius: 28 },
   inviteTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 38, paddingHorizontal: 14, borderRadius: 19, maxWidth: '100%' },
 });

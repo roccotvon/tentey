@@ -3,7 +3,6 @@ import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
-import { TentTile } from '@/components/brand/TentMark';
 import { fadeIn } from '@/components/notes/Rise';
 import { Button, PressableScale, T, Toggle } from '@/components/ui';
 import { Pause, Play, Square } from '@/components/ui/icons';
@@ -51,7 +50,6 @@ export function RecordCard() {
     return (
       <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 6 }]}>
         <View style={[styles.row, styles.line, { borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }]}>
-          <TentTile size={32} />
           <T variant="callout" weight="600" style={{ flex: 1 }}>
             Take notes
           </T>
@@ -81,7 +79,6 @@ export function RecordCard() {
   return (
     <Animated.View entering={fadeIn} style={[styles.card, { backgroundColor: colors.surface, gap: 14 }]}>
       <View style={styles.row}>
-        <TentTile size={40} live={!paused} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={styles.eyebrow}>
             <LiveDot on={!paused} size={7} />

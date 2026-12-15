@@ -10,7 +10,7 @@ export default function TabsLayout() {
   const { colors } = useTheme();
   return (
     <View style={{ flex: 1 }}>
-      <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.bg }, animation: 'shift' }}>
+      <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.bg }, animation: 'fade' }}>
         <Tabs.Screen name="home" options={{ title: 'Home' }} />
         <Tabs.Screen name="teams" options={{ title: 'Teams' }} />
         <Tabs.Screen name="notes" options={{ title: 'Notes' }} />

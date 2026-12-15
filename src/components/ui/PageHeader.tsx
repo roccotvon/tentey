@@ -48,7 +48,8 @@ export function SectionLabel({ children, right }: { children: string; right?: Re
 }
 
 const styles = StyleSheet.create({
-  wrap: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
-  right: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 4 },
+  // The title sits at the same height whether or not there are buttons beside it, so it never moves when they appear.
+  wrap: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
   label: { flexDirection: 'row', alignItems: 'center', minHeight: 20 },
 });

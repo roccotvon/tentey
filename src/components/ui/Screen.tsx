@@ -22,7 +22,7 @@ type Props = Omit<ScrollViewProps, 'contentContainerStyle'> & {
  * Sections fade in, nearly together, as the page opens: no bounce, no slide.
  */
 function make(kind: 'tab' | 'sheet') {
-  return forwardRef<ScrollViewInstance, Props>(function Screen({ children, gap = 20, contentStyle, style, stagger = true, ...rest }, ref) {
+  return forwardRef<ScrollViewInstance, Props>(function Screen({ children, gap = 20, contentStyle, style, stagger = kind === 'sheet', ...rest }, ref) {
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
     const top = kind === 'tab' ? insets.top + 6 : process.env.EXPO_OS === 'web' ? insets.top + 14 : 14;

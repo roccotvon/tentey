@@ -4,17 +4,23 @@ import { z } from 'zod';
 
 import { STYLE } from './style.js';
 
+/** Long notes are trimmed to fit instead of refused, so the writer never fails on a big meeting. */
+const clip = (n: number) => z.string().transform((v) => v.slice(0, n));
+
 export const EmailRequest = z.object({
   note: z.object({
-    title: z.string().max(300),
-    summary: z.string().max(4000).default(''),
-    people: z.array(z.string().max(120)).max(40).default([]),
-    blocks: z.array(z.object({ type: z.string().max(20), text: z.string().max(4000), done: z.boolean().optional(), due: z.string().max(40).nullish().transform((v) => v ?? undefined) })).max(400).default([]),
+    title: clip(300),
+    summary: clip(4000).nullish().transform((v) => v ?? ''),
+    people: z.array(clip(120)).nullish().transform((v) => (v ?? []).slice(0, 40)),
+    blocks: z
+      .array(z.object({ type: clip(20), text: clip(4000), done: z.boolean().nullish().transform((v) => v ?? undefined), due: clip(40).nullish().transform((v) => v ?? undefined) }))
+      .nullish()
+      .transform((v) => (v ?? []).slice(0, 400)),
   }),
   /** Who's sending, so it can be signed. */
-  sender: z.string().max(120).default(''),
+  sender: clip(120).nullish().transform((v) => v ?? ''),
   /** Optional steer, e.g. "thank them and confirm Friday". */
-  instruction: z.string().max(1000).default(''),
+  instruction: clip(1000).nullish().transform((v) => v ?? ''),
 });
 export type EmailRequest = z.infer<typeof EmailRequest>;
 

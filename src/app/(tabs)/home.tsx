@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { TentMark } from '@/components/brand/TentMark';
 import { RecordCard } from '@/components/listen/RecordCard';
 import { AfterMeeting } from '@/components/notes/AfterMeeting';
 import { NoteCard, timeOf } from '@/components/notes/NoteCard';
@@ -11,7 +10,7 @@ import { PlanRow } from '@/components/notes/PlanRow';
 import { Rise } from '@/components/notes/Rise';
 import { TodoRow } from '@/components/notes/TodoRow';
 import { TeamStrip } from '@/components/teams/TeamStrip';
-import { Button, IconButton, PressableScale, SectionLabel, T, TabScreen } from '@/components/ui';
+import { Button, IconButton, PageHeader, PressableScale, SectionLabel, T, TabScreen } from '@/components/ui';
 import { ArrowUpRight, CalendarDays, Settings2 } from '@/components/ui/icons';
 import { noteTodos } from '@/domain/blocks';
 import type { CalEvent } from '@/domain/types';
@@ -115,16 +114,9 @@ export default function Home() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <TabScreen gap={20} stagger={false} contentStyle={{ paddingTop: insets.top + 4, paddingBottom: insets.bottom + layout.tabBarHeight + 36 }}>
-        <View style={styles.header}>
-          <View style={styles.brand}>
-            <TentMark size={24} />
-            <T variant="title3" style={{ letterSpacing: -0.5 }}>
-              Tentey
-            </T>
-          </View>
-          <IconButton icon={Settings2} label="Settings" variant="plain" onPress={() => router.push('/settings')} />
-        </View>
+      <TabScreen gap={20} stagger={false} contentStyle={{ paddingTop: insets.top + 6, paddingBottom: insets.bottom + layout.tabBarHeight + 36 }}>
+        {/* Same header as every other tab, so switching tabs never moves the title. */}
+        <PageHeader title="Tentey" right={<IconButton icon={Settings2} label="Settings" onPress={() => router.push('/settings')} />} />
 
         <Rise i={step()}>
           <RecordCard />
@@ -261,8 +253,6 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   ask: { height: 38, paddingHorizontal: 15, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
   card: { borderRadius: radius.lg, borderCurve: 'continuous' },
   next: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 16 },

@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -67,6 +68,15 @@ export default function TeamScreen() {
   useEffect(() => {
     if (channelsLoaded && channelId && !channels.some((c) => c.id === channelId)) setChannelId(null);
   }, [channelsLoaded, channels, channelId]);
+
+  const chatOpacity = useSharedValue(1);
+  useEffect(() => {
+    if (view === 'chat') {
+      chatOpacity.value = 0;
+      chatOpacity.value = withTiming(1, { duration: 180 });
+    }
+  }, [view, chatOpacity]);
+  const chatFade = useAnimatedStyle(() => ({ opacity: chatOpacity.value }));
 
   const current = channels.find((c) => c.id === channelId);
   const channelName = current?.name ?? (channelId ? 'channel' : GENERAL);
@@ -195,8 +205,8 @@ export default function TeamScreen() {
       </View>
       {!id ? null : (
         <>
-          {/* Chat stays mounted while Notes or Calendar is open, so coming back is instant. */}
-          <View style={{ flex: 1, display: view === 'chat' ? 'flex' : 'none' }}>
+          {/* Chat stays mounted while Notes or Calendar is open, so coming back is instant; each view fades in. */}
+          <Animated.View style={[{ flex: 1, display: view === 'chat' ? 'flex' : 'none' }, chatFade]}>
             <Conversation
               key={channelId ?? GENERAL}
               teamId={id}
@@ -217,11 +227,11 @@ export default function TeamScreen() {
                 </View>
               }
             />
-          </View>
+          </Animated.View>
           {view !== 'chat' ? (
-            <View style={{ flex: 1, paddingBottom: insets.bottom }}>
+            <Animated.View key={view} entering={FadeIn.duration(180)} style={{ flex: 1, paddingBottom: insets.bottom }}>
               <SharedNotesList teamId={id} channels={channels} mode={view} />
-            </View>
+            </Animated.View>
           ) : null}
         </>
       )}

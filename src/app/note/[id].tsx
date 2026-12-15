@@ -14,12 +14,14 @@ import { Rise } from '@/components/notes/Rise';
 import { TodoRow } from '@/components/notes/TodoRow';
 import { RecordingNow, WritingSkeleton } from '@/components/notes/WritingState';
 import { Button, Chip, Collapse, IconButton, PressableScale, SectionLabel, T } from '@/components/ui';
-import { CalendarDays, ChevronDown, ChevronLeft, CircleCheck, Ellipsis, FileText, Mail, Plus, Share, Users } from '@/components/ui/icons';
+import { CalendarDays, ChevronDown, ChevronLeft, CircleCheck, Ellipsis, FileText, Mail, Plus, Share } from '@/components/ui/icons';
 import { noteAsText } from '@/domain/blocks';
 import type { Block } from '@/domain/types';
 import { deleteNote, readableTranscript, retryNote } from '@/features/listen/pipeline';
+import { startFollowUp } from '@/features/followUp/start';
 import { addAction, followUpDraft, joinWriteUp, splitWriteUp } from '@/features/listen/writeUp';
 import { alert, menu, prompt } from '@/lib/dialog';
+import { useMail } from '@/services/mail';
 import { cancelTodo, remindTodo } from '@/services/notify';
 import { useNotes, useSegments } from '@/state/notes';
 import { useSettings } from '@/state/settings';
@@ -60,6 +62,7 @@ export default function NoteScreen() {
   const segments = useSegments((s) => (id ? s.byNote[id] : undefined));
   const folders = useSettings((s) => s.folders);
   const me = useSettings((s) => s.name);
+  const mailConnected = useMail((st) => Object.keys(st.accounts).length > 0);
 
   const [title, setTitle] = useState(note?.title ?? '');
   const [blocks, setBlocks] = useState<Block[]>(note?.blocks ?? []);
@@ -190,7 +193,7 @@ export default function NoteScreen() {
   };
 
   const share = () => (save(), router.push({ pathname: '/share/[id]', params: { id: note.id } }));
-  const sendFollowUp = () => (save(), router.push({ pathname: '/compose', params: { noteId: note.id, subject: draft.subject, body: draft.body } }));
+  const sendFollowUp = (extra: Record<string, string> = {}) => (save(), void startFollowUp(note.id, { subject: draft.subject, body: draft.body, ...extra }));
 
   const more = () =>
     menu([
@@ -215,8 +218,11 @@ export default function NoteScreen() {
       <View style={[styles.top, { paddingTop: insets.top + 2 }]}>
         <IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />
         <View style={[styles.pill, { backgroundColor: colors.surface2 }]}>
-          <PressableScale haptic="tick" onPress={share} accessibilityLabel="Share" style={styles.pillBtn}>
-            <Share size={17} color={colors.text} strokeWidth={1.8} />
+          <PressableScale haptic="tick" onPress={share} accessibilityLabel="Share" style={styles.shareBtn}>
+            <Share size={16} color={colors.text} strokeWidth={1.9} />
+            <T variant="subhead" weight="600">
+              Share
+            </T>
           </PressableScale>
           <View style={[styles.pillRule, { backgroundColor: colors.borderStrong }]} />
           <PressableScale haptic="tick" onPress={more} accessibilityLabel="More" style={styles.pillBtn}>
@@ -363,13 +369,17 @@ export default function NoteScreen() {
               <T variant="headline" style={{ flex: 1 }}>
                 Follow-up email
               </T>
-              <View style={[styles.badge, { backgroundColor: note.followUp === 'sent' ? colors.surface3 : colors.bg, borderColor: colors.border }]}>
-                <T variant="caption" tone="secondary">
-                  {note.followUp === 'sent' ? 'Sent' : 'Ready to send'}
-                </T>
-              </View>
+              {note.followUp === 'sent' ? (
+                <View style={[styles.badge, { backgroundColor: colors.surface3, borderColor: colors.border }]}>
+                  <T variant="caption" tone="secondary">
+                    Sent
+                  </T>
+                </View>
+              ) : null}
             </View>
-            <PressableScale haptic="tick" scaleTo={0.99} onPress={sendFollowUp} style={[styles.preview, { backgroundColor: colors.bg, borderColor: colors.border }]} accessibilityLabel="Open the follow-up email">
+            {/* The email only shows once there's an account to send it from. */}
+            {mailConnected ? (
+            <PressableScale haptic="tick" scaleTo={0.99} onPress={() => sendFollowUp()} style={[styles.preview, { backgroundColor: colors.bg, borderColor: colors.border }]} accessibilityLabel="Open the follow-up email">
               <T variant="subhead" weight="600" numberOfLines={1}>
                 {draft.subject}
               </T>
@@ -377,11 +387,16 @@ export default function NoteScreen() {
                 {draft.body.split('\n').slice(2).filter(Boolean).join('\n')}
               </T>
             </PressableScale>
+            ) : (
+              <T variant="footnote" tone="secondary">
+                Tentey writes it from this note and sends it from your own email. Connect Gmail once and it goes out in a tap.
+              </T>
+            )}
             <View style={styles.followActions}>
-              <Button label={note.followUp === 'sent' ? 'Send it again' : 'Review and send'} size="md" icon={<Mail size={16} color={colors.onAccent} strokeWidth={2} />} onPress={sendFollowUp} />
-              <Button label="Share with your team" size="md" variant="secondary" icon={<Users size={16} color={colors.text} strokeWidth={1.8} />} onPress={share} />
+              <Button label={note.followUp === 'sent' ? 'Send it again' : mailConnected ? 'Review and send' : 'Send the follow-up'} size="md" icon={<Mail size={16} color={colors.onAccent} strokeWidth={2} />} onPress={() => sendFollowUp()} />
+              <Button label="Share" size="md" variant="secondary" icon={<Share size={16} color={colors.text} strokeWidth={1.9} />} onPress={share} />
             </View>
-            <PressableScale haptic="tick" onPress={() => (save(), router.push({ pathname: '/compose', params: { noteId: note.id, invite: '1', subject: draft.subject, body: draft.body } }))} style={styles.link}>
+            <PressableScale haptic="tick" onPress={() => sendFollowUp({ invite: '1' })} style={styles.link}>
               <CalendarDays size={14} color={colors.textSecondary} strokeWidth={1.8} />
               <T variant="footnote" tone="secondary">
                 Send it with an invite to meet again
@@ -455,6 +470,7 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.gutter, paddingBottom: 2 },
   pill: { flexDirection: 'row', alignItems: 'center', height: 40, borderRadius: 20, paddingHorizontal: 4 },
   pillBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  shareBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: 12, paddingRight: 10 },
   pillRule: { width: StyleSheet.hairlineWidth, height: 18 },
   banner: { height: 120, marginHorizontal: -space.gutter, marginTop: -8 },
   metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10, rowGap: 6 },

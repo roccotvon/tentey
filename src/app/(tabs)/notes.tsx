@@ -58,7 +58,7 @@ export default function Notes() {
       <TabScreen
         gap={18}
         stagger={false}
-        contentStyle={{ paddingHorizontal: 0, paddingTop: insets.top + 4, paddingBottom: insets.bottom + layout.tabBarHeight + 36 }}
+        contentStyle={{ paddingHorizontal: 0, paddingTop: insets.top + 6, paddingBottom: insets.bottom + layout.tabBarHeight + 36 }}
       >
         <View style={{ paddingHorizontal: space.gutter, gap: 12 }}>
           <PageHeader
