@@ -1,6 +1,7 @@
 /**
- * The one place this server talks to Claude. Every text task (notes, the daily recap, chat over
- * memory) goes through here, on one model: Claude Opus 5.5 by default, overridable with BRAIN_MODEL.
+ * The one place this server talks to a text model. Every text task (notes, the daily recap, chat over
+ * memory, team agents) goes through here: Claude Opus 5.5 when ANTHROPIC_API_KEY is set, otherwise
+ * Grok (lib/grok.ts) on XAI_API_KEY.
  *
  * - JSON answers use structured outputs (`output_config.format` from a Zod schema) via
  *   `client.beta.messages.parse`, so the reply is schema-valid JSON, validated again by Zod.
@@ -19,6 +20,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 
+import { grokModel, grokReady, grokStream, grokThink, GrokError, type GrokEffort, type GrokMessage } from './grok.js';
 import { env } from './http.js';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -46,14 +48,36 @@ function anthropic(): Anthropic {
   return client;
 }
 
-/** Whether the Claude key is set (checked before a stream starts, so the failure is a plain 500). */
+/**
+ * Which model family writes: Claude when ANTHROPIC_API_KEY is set, otherwise Grok on the xAI key
+ * transcription already uses. BRAIN_PROVIDER=xai or =anthropic picks one outright.
+ */
+function provider(): 'anthropic' | 'xai' {
+  const pick = env('BRAIN_PROVIDER');
+  if (pick === 'xai' || pick === 'anthropic') return pick;
+  return env('ANTHROPIC_API_KEY') ? 'anthropic' : 'xai';
+}
+
+/** Whether a text model is configured (checked before a stream starts, so the failure is a plain 500). */
 export function brainReady(): boolean {
-  return Boolean(env('ANTHROPIC_API_KEY'));
+  return provider() === 'xai' ? grokReady() : Boolean(env('ANTHROPIC_API_KEY'));
 }
 
 export function brainModel(): string {
-  return env('BRAIN_MODEL') ?? 'claude-opus-5-5';
+  return provider() === 'xai' ? grokModel() : (env('BRAIN_MODEL') ?? 'claude-opus-5-5');
 }
+
+/** The prompt as Grok messages: the system text first, then each turn's text. */
+function grokMessages(system: string | string[], messages: Message[]): GrokMessage[] {
+  const sys = (Array.isArray(system) ? system : [system]).filter((x) => x.trim()).join('\n\n');
+  const turns = messages.map((m) => ({
+    role: m.role,
+    content: typeof m.content === 'string' ? m.content : (m.content ?? []).map((b) => ('text' in b && typeof b.text === 'string' ? b.text : '')).join('\n'),
+  }));
+  return [...(sys ? [{ role: 'system' as const, content: sys }] : []), ...turns];
+}
+
+const grokEffort = (e: Effort | undefined, fallback: GrokEffort): GrokEffort => (e === 'max' ? 'xhigh' : (e ?? fallback));
 
 /** The refusal-fallback opt-in, for models that support it (not Haiku, which has no server-side fallback). */
 function fallback(model: string): { betas: string[]; fallbacks?: 'default' } {
@@ -70,6 +94,13 @@ function systemBlocks(system: string | string[]): Anthropic.Beta.BetaTextBlockPa
 /** Turns SDK errors into BrainErrors with the status to answer with. */
 function toBrainError(error: unknown): BrainError {
   if (error instanceof BrainError) return error;
+  if (error instanceof GrokError) {
+    if (error.status === 429) return new BrainError(429, error.message, 'rate_limited');
+    if (error.status === 401 || error.status === 403) return new BrainError(500, error.message, 'misconfigured');
+    if (error.status === 422) return new BrainError(422, error.message, 'refused');
+    return new BrainError(502, `Grok ${error.status}: ${error.message}`, 'bad_output');
+  }
+  if (error instanceof Error && error.name === 'TimeoutError') return new BrainError(504, 'The model took too long');
   if (error instanceof Anthropic.RateLimitError) return new BrainError(429, error.message, 'rate_limited');
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
     return new BrainError(500, error.message, 'misconfigured');
@@ -95,6 +126,13 @@ export type ThinkOptions<S extends z.ZodType> = {
 /** One structured Claude call: system + messages -> parsed, schema-valid output. */
 export async function think<S extends z.ZodType>(opts: ThinkOptions<S>): Promise<z.infer<S>> {
   const model = brainModel();
+  if (provider() === 'xai') {
+    try {
+      return await grokThink(opts.schema, grokMessages(opts.system, opts.messages), grokEffort(opts.effort, 'medium'), opts.maxTokens ?? 16_000, opts.timeoutMs ?? 120_000);
+    } catch (error) {
+      throw toBrainError(error);
+    }
+  }
   try {
     const response = await anthropic().beta.messages.parse(
       {
@@ -128,6 +166,13 @@ export async function thinkStream<S extends z.ZodType>(
   opts: ThinkOptions<S> & { onText: (soFar: string) => void; onReset?: () => void },
 ): Promise<z.infer<S>> {
   const model = brainModel();
+  if (provider() === 'xai') {
+    try {
+      return await grokStream(opts.schema, grokMessages(opts.system, opts.messages), grokEffort(opts.effort, 'low'), opts.maxTokens ?? 16_000, opts.timeoutMs ?? 90_000, opts.onText);
+    } catch (error) {
+      throw toBrainError(error);
+    }
+  }
   try {
     const stream = anthropic().beta.messages.stream(
       {

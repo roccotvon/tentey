@@ -27,7 +27,7 @@ async function handle(request: Request): Promise<Response> {
   const blocked = await guard(request, 20, { free: 'ask' });
   if (blocked) return blocked;
 
-  if (!brainReady()) return json(request, 500, { error: 'Server is missing ANTHROPIC_API_KEY' });
+  if (!brainReady()) return json(request, 500, { error: 'Server has no text model key (XAI_API_KEY or ANTHROPIC_API_KEY)' });
 
   const read = await readJson(request, MAX_BODY, AskRequest);
   if ('error' in read) return read.error;

@@ -81,7 +81,7 @@ async function handle(request: Request): Promise<Response> {
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } });
   if (!genuine(request)) return new Response('Forbidden', { status: 403 });
   if (!sendblueReady() || !dbReady() || !brainReady()) {
-    console.error('[sms] missing SENDBLUE_*, SUPABASE_SERVICE_ROLE_KEY or ANTHROPIC_API_KEY');
+    console.error('[sms] missing SENDBLUE_*, SUPABASE_SERVICE_ROLE_KEY or a text model key');
     return ok(); // acknowledge so Sendblue doesn't retry into the same gap
   }
   const msg = (await request.json().catch(() => null)) as Inbound | null;
