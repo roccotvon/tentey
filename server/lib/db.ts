@@ -153,10 +153,34 @@ export async function postAgentReaction(messageId: string, agent: string, emoji:
   await rest('team_reactions', { method: 'POST', body: JSON.stringify({ message_id: messageId, agent, emoji }), headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' } });
 }
 
-/** Posts an agent's message. A reply lands in its parent's channel (the database sees to it); otherwise in `channelId` (none is General). */
-export async function postAgentMessage(teamId: string, agent: string, body: string, note: unknown = null, replyTo: string | null = null, channelId: string | null = null): Promise<void> {
-  const row = { team_id: teamId, author: null, agent, body, note, reply_to: replyTo, ...(channelId ? { channel_id: channelId } : {}) };
-  await rest('team_messages', { method: 'POST', body: JSON.stringify(row), headers: { Prefer: 'return=minimal' } });
+export async function removeAgentReaction(messageId: string, agent: string, emoji: string): Promise<void> {
+  await rest(`team_reactions?message_id=eq.${encodeURIComponent(messageId)}&agent=eq.${encodeURIComponent(agent)}&emoji=eq.${encodeURIComponent(emoji)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+}
+
+/**
+ * Posts an agent's message and returns its id. A reply lands in its parent's channel (the database
+ * sees to it); otherwise in `channelId` (none is General). `card` (an event) needs the skills upgrade.
+ */
+export async function postAgentMessage(
+  teamId: string,
+  agent: string,
+  body: string,
+  note: unknown = null,
+  replyTo: string | null = null,
+  channelId: string | null = null,
+  card: unknown = null,
+): Promise<string | null> {
+  const row = { team_id: teamId, author: null, agent, body, note, reply_to: replyTo, ...(channelId ? { channel_id: channelId } : {}), ...(card ? { card } : {}) };
+  const rows = await rest<{ id: string }[]>('team_messages?select=id', { method: 'POST', body: JSON.stringify(row) });
+  return rows?.[0]?.id ?? null;
+}
+
+export type SkillRow = { slug: string; name: string; description: string; icon: string; places: string[]; instructions: string };
+
+/** A team's own skills and the ones it added from the gallery. Empty before the skills upgrade. */
+export async function teamSkillRows(teamId: string): Promise<SkillRow[]> {
+  const rows = await rest<SkillRow[]>(`team_skills?team_id=eq.${encodeURIComponent(teamId)}&select=slug,name,description,icon,places,instructions&order=created_at.asc&limit=100`);
+  return rows ?? [];
 }
 
 /** Push tokens of everyone in a team but one person (the author, who doesn't need telling). */

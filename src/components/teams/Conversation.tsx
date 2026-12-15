@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ComponentRef } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentTile } from '@/components/brand/TentMark';
@@ -15,7 +15,6 @@ import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
 import { CloudError, explain } from '@/services/cloud';
 import {
-  AGENTS,
   agentName,
   askAgent,
   blockUser,
@@ -28,6 +27,8 @@ import {
   postMessage,
   QUICK_REACTIONS,
   reportMessage,
+  teamMembers,
+  type Profile,
   type AgentId,
   type Reaction,
   type ReportReason,
@@ -38,7 +39,11 @@ import { useUI, toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { inputType, space } from '@/theme/tokens';
 
+import { calledSkill, useSeenSkill, useSkills } from '@/features/skills/skills';
+
+import { AgentMark } from './AgentMark';
 import { appear, dimIn, dimOut, rise } from './motion';
+import { TeamEvent } from './TeamEvent';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -144,14 +149,15 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
   const { colors } = useTheme();
   const author = people((s) => (m.author ? s.byId[m.author] : undefined));
   const view = useUI((s) => s.view);
-  const agent = m.agent ? AGENTS.find((a) => a.id === m.agent) : undefined;
+  const seen = useSeenSkill(m.agent ?? 'tentey');
+  const agent = m.agent ? { slug: m.agent, name: seen.name } : undefined;
   const who = agent ? agent.name : mine ? 'You' : author?.name || (author ? `@${author.username}` : 'Someone');
   if (agent) {
     return (
       <View style={{ alignItems: 'flex-start', gap: 6 }}>
         {showAuthor ? (
           <View style={styles.agentHead}>
-            <TentTile size={20} />
+            <AgentMark slug={agent.slug} icon={seen.icon} size={20} />
             <T variant="caption" style={{ fontWeight: '600' }}>
               {agent.name}
             </T>
@@ -184,7 +190,8 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
         <View style={[styles.bubble, styles.agentBubble, { backgroundColor: colors.bg, borderColor: colors.border }]}>
           <Rich text={m.body} variant="callout" />
         </View>
-        {m.agent === 'draft' ? (
+        {m.card?.type === 'event' ? <TeamEvent messageId={m.id} e={m.card} /> : null}
+        {m.agent === 'draft' || /^subject:/i.test(m.body) ? (
           <PressableScale
             haptic="tick"
             onPress={() => {
@@ -289,6 +296,11 @@ export function Conversation({
   const { user } = useAuth();
   const [draft, setDraft] = useState('');
   const [thinking, setThinking] = useState<AgentId | null>(null);
+  const skills = useSkills(teamId);
+  const [members, setMembers] = useState<Profile[]>([]);
+  useEffect(() => {
+    void teamMembers(teamId).then(setMembers, () => {});
+  }, [teamId]);
   const [menuFor, setMenuFor] = useState<TeamMessage | null>(null);
   const about = useSettings((st) => st.about.team);
   // Messages you reported, and anything from people you blocked, never show.
@@ -322,10 +334,39 @@ export function Conversation({
     if (thinking && items[items.length - 1]?.agent === thinking) setThinking(null);
   }, [items, thinking]);
 
-  /** "@tentey", "@recap" or "@draft" anywhere in a message calls that agent to answer it. */
-  const mentioned = (body: string): AgentId | null => {
-    const m = /(?:^|\s)@(tentey|recap|draft)\b/i.exec(body);
-    return m ? (m[1].toLowerCase() as AgentId) : null;
+  /** "@recap", "@planner" or any of the team's skills anywhere in a message calls it to answer. */
+  const mentioned = (body: string): AgentId | null => calledSkill(body, skills)?.slug ?? null;
+
+  /**
+   * One agent handing work to another: the next one reacts 👀 to the last one's message while it
+   * works, so the chat says who's on it until their reply lands.
+   */
+  const handingTo = useMemo(() => {
+    const last = shown[shown.length - 1];
+    if (!last?.agent || Date.now() - Date.parse(last.created_at) > 3 * 60_000) return null;
+    return byMessage[last.id]?.find((x) => x.agent && x.agent !== last.agent && x.emoji === '👀')?.agent ?? null;
+  }, [shown, byMessage]);
+  const working = thinking ?? handingTo;
+
+  /** Typing "@" opens a short list of the team's agents and people; picking one fills it in. */
+  const at = /(?:^|\s)@([a-z0-9_.-]{0,32})$/i.exec(draft);
+  const suggestions = useMemo(() => {
+    if (!at) return [];
+    const q = at[1].toLowerCase();
+    const agents = skills
+      .filter((k) => k.places.includes('chat') && (k.slug.startsWith(q) || k.name.toLowerCase().startsWith(q)))
+      .slice(0, q ? 5 : 4)
+      .map((k) => ({ key: `s:${k.slug}`, handle: k.slug, title: k.name, line: k.description, icon: k.icon, agent: true }));
+    const people = members
+      .filter((p) => p.id !== user?.id && (p.username.startsWith(q) || (p.name || '').toLowerCase().startsWith(q)))
+      .slice(0, 4)
+      .map((p) => ({ key: `p:${p.id}`, handle: p.username, title: p.name || `@${p.username}`, line: `@${p.username}`, icon: '', agent: false }));
+    return [...agents, ...people];
+  }, [at?.[1], skills, members, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickHandle = (handle: string) => {
+    haptics.tick();
+    setDraft((d) => d.replace(/@[a-z0-9_.-]{0,32}$/i, `@${handle} `));
+    input.current?.focus();
   };
 
   const send = async () => {
@@ -441,13 +482,13 @@ export function Conversation({
             );
           }}
           ListFooterComponent={
-            thinking ? (
-              <View style={styles.agentHead}>
-                <TentTile size={20} live />
+            working ? (
+              <Animated.View key={working} entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.agentHead}>
+                <WorkingMark slug={working} />
                 <T variant="caption" tone="secondary">
-                  {agentName(thinking)} is reading {replyTo ? 'the thread' : `#${channelName}`}…
+                  {thinking ? `${agentName(working)} is reading ${replyTo ? 'the thread' : `#${channelName}`}…` : `${agentName(working)} is on it…`}
                 </T>
-              </View>
+              </Animated.View>
             ) : undefined
           }
           ListEmptyComponent={loading ? <SkeletonChat /> : empty}
@@ -518,7 +559,38 @@ export function Conversation({
           </Pressable>
         ) : null}
       </Modal>
-      <Animated.View style={[styles.composer, seat]}>
+      <Animated.View style={seat}>
+        {suggestions.length ? (
+          <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={[styles.picker, { backgroundColor: colors.bgElevated, borderColor: colors.border }]}>
+            {suggestions.map((sg, i) => {
+              return (
+                <PressableScale
+                  key={sg.key}
+                  scaleTo={0.99}
+                  onPress={() => pickHandle(sg.handle)}
+                  accessibilityLabel={`Mention ${sg.title}`}
+                  style={[styles.pick, i < suggestions.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}
+                >
+                  {sg.agent ? <AgentMark slug={sg.handle} icon={sg.icon} size={26} /> : <View style={[styles.pickPerson, { backgroundColor: colors.surface2 }]}><T variant="caption" weight="600">{sg.title.replace('@', '').slice(0, 1).toUpperCase()}</T></View>}
+                  <View style={{ flex: 1 }}>
+                    <T variant="subhead" weight="600" numberOfLines={1}>
+                      {sg.agent ? `@${sg.handle}` : sg.title}
+                    </T>
+                    <T variant="caption" tone="tertiary" numberOfLines={1}>
+                      {sg.line}
+                    </T>
+                  </View>
+                  {sg.agent ? (
+                    <T variant="caption" tone="tertiary">
+                      agent
+                    </T>
+                  ) : null}
+                </PressableScale>
+              );
+            })}
+          </Animated.View>
+        ) : null}
+        <View style={styles.composer}>
         {replyTo ? null : (
           <IconButton icon={Plus} label="Share a note" onPress={() => router.push({ pathname: '/team/pick', params: { id: teamId, ...(channelId ? { channel: channelId } : {}) } })} />
         )}
@@ -526,13 +598,13 @@ export function Conversation({
           haptic="tick"
           scaleTo={0.92}
           hitSlop={8}
-          disabled={Boolean(thinking)}
+          disabled={Boolean(working)}
           onPress={tentey}
           accessibilityLabel="Mention Tentey"
           accessibilityHint={`Starts your message with @tentey, so Tentey answers from this ${where}`}
           style={styles.tentey}
         >
-          <TentTile size={34} live={Boolean(thinking)} />
+          <TentTile size={34} live={Boolean(working)} />
         </PressableScale>
         <View style={[styles.field, { backgroundColor: colors.surface }]}>
           <TextInput
@@ -546,6 +618,7 @@ export function Conversation({
           />
         </View>
         <IconButton icon={ArrowUp} label="Send" variant="accent" disabled={!draft.trim()} onPress={() => void send()} />
+        </View>
       </Animated.View>
     </>
   );
@@ -562,6 +635,9 @@ const styles = StyleSheet.create({
   tentey: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   agentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 8 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 6 },
+  picker: { marginHorizontal: 12, marginBottom: 6, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  pick: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 9 },
+  pickPerson: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   field: { flex: 1, borderRadius: 20, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center' },
   reactions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -2, paddingHorizontal: 4 },
   reaction: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 9, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
@@ -572,3 +648,9 @@ const styles = StyleSheet.create({
   menuActions: { borderTopWidth: StyleSheet.hairlineWidth },
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 14 },
 });
+
+/** The working agent's tile, pulsing. */
+function WorkingMark({ slug }: { slug: string }) {
+  const seen = useSeenSkill(slug);
+  return <AgentMark slug={slug} icon={seen.icon} size={20} live />;
+}

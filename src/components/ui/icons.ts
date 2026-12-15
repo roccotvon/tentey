@@ -108,3 +108,12 @@ export { default as CircleHelp } from 'lucide-react-native/icons/circle-question
 export { default as ImagePlus } from 'lucide-react-native/icons/image-plus';
 export { default as Paperclip } from 'lucide-react-native/icons/paperclip';
 export { default as MapPin } from 'lucide-react-native/icons/map-pin';
+export { default as BriefcaseBusiness } from 'lucide-react-native/icons/briefcase-business';
+export { default as CalendarPlus } from 'lucide-react-native/icons/calendar-plus';
+export { default as ChartLine } from 'lucide-react-native/icons/chart-line';
+export { default as ClipboardList } from 'lucide-react-native/icons/clipboard-list';
+export { default as Gavel } from 'lucide-react-native/icons/gavel';
+export { default as HeartHandshake } from 'lucide-react-native/icons/heart-handshake';
+export { default as ListChecks } from 'lucide-react-native/icons/list-checks';
+export { default as Megaphone } from 'lucide-react-native/icons/megaphone';
+export { default as Wand2 } from 'lucide-react-native/icons/wand-sparkles';

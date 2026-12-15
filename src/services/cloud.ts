@@ -225,9 +225,9 @@ export async function mergeIfSame(teamId: string, messageId: string): Promise<vo
  * here, not typed into the message; it reads only that message's channel, and its reply arrives
  * through the channel's live feed.
  */
-export async function callAgent(teamId: string, messageId: string, opts: { agent: 'tentey' | 'recap' | 'draft'; about?: string }): Promise<void> {
+export async function callAgent(teamId: string, messageId: string, opts: { agent: string; about?: string }): Promise<void> {
   const about = opts.about?.trim();
-  await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), ...(about ? { about: about.slice(0, 280) } : {}) }, 100_000);
+  await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), ...(about ? { about: about.slice(0, 280) } : {}) }, 290_000);
 }
 
 /** Tells the rest of the team about a message you just posted (a push to their phones). Best effort. */
@@ -254,3 +254,21 @@ export const timezone = () => {
     return 'UTC';
   }
 };
+
+/** A skill's work on a note: lines to add to it, and maybe a meeting to put on the calendar. */
+export type SkillResult = {
+  skill: { slug: string; name: string };
+  title: string;
+  blocks: { type: 'h' | 'p' | 'li' | 'todo'; text: string }[];
+  event: { title: string; start: string; end: string; location?: string } | null;
+};
+
+/** Uses a skill on a note (a team's own skill needs its teamId). */
+export async function runSkillOnNote(skill: string, note: Parameters<typeof draftEmail>[0]['note'], teamId?: string): Promise<SkillResult> {
+  return postJson<SkillResult>('/api/skill', { action: 'note', skill, note, timezone: timezone(), ...(teamId ? { teamId } : {}) }, 90_000);
+}
+
+/** "Make it clearer": tidies a skill someone typed, keeping what they meant. */
+export async function polishSkill(name: string, instructions: string): Promise<{ description: string; instructions: string; icon: string }> {
+  return postJson('/api/skill', { action: 'polish', name, instructions }, 45_000);
+}

@@ -6,7 +6,7 @@ import { shareInvite } from '@/components/teams/invite';
 import { Monogram } from '@/components/teams/Monogram';
 import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { Button, Group, PageHeader, PressableScale, Row, SheetScreen, T } from '@/components/ui';
-import { ImagePlus, Link, LogOut, Trash2, UserPlus } from '@/components/ui/icons';
+import { ImagePlus, Link, LogOut, Sparkles, Trash2, UserPlus } from '@/components/ui/icons';
 import { pickTeamPhoto } from '@/lib/teamPhoto';
 import { showMenu } from '@/lib/menu';
 import { useAuth } from '@/services/auth';
@@ -161,7 +161,11 @@ export default function TeamSettings() {
         {owner ? <Row icon={UserPlus} label="Add by @username" onPress={() => router.push({ pathname: '/team/add', params: { id } })} last /> : null}
       </Group>
 
-      <Group title="Invite link" footer={owner ? 'Anyone with the link can join. Reset it to turn the old one off.' : 'Anyone with the link can join.'} index={2}>
+      <Group title="Agents" footer="Skills your team calls with @ in chat, or uses on notes. Make your own in three questions." index={2}>
+        <Row icon={Sparkles} label="Skills" onPress={() => router.push({ pathname: '/team/skills', params: { id } })} last />
+      </Group>
+
+      <Group title="Invite link" footer={owner ? 'Anyone with the link can join. Reset it to turn the old one off.' : 'Anyone with the link can join.'} index={3}>
         <Row icon={Link} label="Share invite link" onPress={() => id && void shareInvite(id, team?.name ?? 'the team')} last={!owner} />
         {owner ? (
           <Row
@@ -177,7 +181,7 @@ export default function TeamSettings() {
         ) : null}
       </Group>
 
-      <Group index={3}>
+      <Group index={4}>
         {owner ? <Row icon={Trash2} label="Delete team" onPress={remove} last /> : <Row icon={LogOut} label="Leave team" onPress={leave} last />}
       </Group>
     </SheetScreen>

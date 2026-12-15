@@ -198,6 +198,7 @@ export default function NoteScreen() {
   const more = () =>
     menu([
       { label: 'Text Tentey about this', onPress: () => (save(), (useUI.getState().attach(note.id), router.navigate('/ask'))) },
+      { label: 'Use a skill…', onPress: () => (save(), router.push({ pathname: '/skill-run', params: { note: note.id } })) },
       { label: note.banner ? 'Change banner' : 'Add a banner', onPress: () => router.push({ pathname: '/banner/[id]', params: { id: note.id } }) },
       { label: 'Copy as text', onPress: () => void Clipboard.setStringAsync(noteAsText({ ...note, title, blocks })).then(() => toast('Copied')) },
       { label: 'Move to folder', onPress: () => setPicking(true) },

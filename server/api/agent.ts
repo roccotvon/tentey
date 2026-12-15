@@ -1,23 +1,30 @@
 /**
- * POST /api/agent: someone in a team channel called an agent (Tentey, Recap or Draft) from the
- * Tentey button. The server checks they're in the team, reads that channel (and the notes shared
- * into it, nothing from other channels), and posts the agent's reply into the same channel, where
+ * POST /api/agent: someone in a team channel called one of the team's skills (with @name or the
+ * Tentey button). The server checks they're in the team, reads that channel (and the notes shared
+ * into it, nothing from other channels), and posts the skill's reply into the same channel, where
  * every member sees it arrive live.
  *
+ * Skills work together: a reply can carry an event card (the team adds it to their calendars with
+ * one tap) and can hand the next step to another skill, which then answers too. At most three
+ * skills answer one message, and a skill never hands back to the one that handed to it.
+ *
  * Request (JSON): { teamId, messageId, agent?, about?, timezone? }
- *   messageId: the caller's own message the agent answers.
- *   agent: 'tentey' | 'recap' | 'draft'. Older builds leave it out and type @name in the message,
- *   which still works as a fallback.
- * Response: { ok: true } once the reply (and the agent's emoji reaction, if any) is posted.
+ *   messageId: the caller's own message the skill answers.
+ *   agent: the skill's slug. Older builds leave it out and type @name in the message instead.
+ * Response: { ok: true, answered: [slugs] } once every reply is posted.
  */
 
-import { agentContext, AgentDraft, agentPrompt, AgentRequest, AGENTS, calledAgent, threadText } from '../lib/agents.js';
+import type { z } from 'zod';
+
+import { agentContext, AgentDraft, agentPrompt, AgentRequest, calledAgent, threadText } from '../lib/agents.js';
 import { brainFailure, brainReady, think } from '../lib/brain.js';
-import { channelName, dbReady, displayNames, isTeamMember, postAgentMessage, postAgentReaction, teamMessage, teamName, teamThread } from '../lib/db.js';
+import { channelName, dbReady, displayNames, isTeamMember, postAgentMessage, postAgentReaction, removeAgentReaction, teamMessage, teamName, teamThread } from '../lib/db.js';
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { pushToTeam } from '../lib/push.js';
+import { roster, teamSkills, type Skill } from '../lib/skills.js';
 
-export const config = { maxDuration: 120 };
+// Up to three skills answer in turn (a handoff), so this runs longer than one answer.
+export const config = { maxDuration: 300 };
 
 async function handle(request: Request): Promise<Response> {
   const blocked = await guard(request, 12, { free: 'ask' });
@@ -33,41 +40,84 @@ async function handle(request: Request): Promise<Response> {
   if (!session || !(await isTeamMember(teamId, session.id))) return json(request, 403, { error: 'Not in this team' });
 
   const caller = await teamMessage(teamId, messageId);
-  // Only a person's own message can call an agent, so agents never call each other.
+  // Only a person's own message can call a skill; skills only reach each other through a handoff.
   if (!caller || caller.author !== session.id) return json(request, 404, { error: 'Message not found' });
-  const agent = read.data.agent ?? calledAgent(caller.body);
-  if (!agent) return json(request, 400, { error: 'No agent was called' });
+  const skills = (await teamSkills(teamId)).filter((s) => s.places.includes('chat'));
+  const first = read.data.agent ?? calledAgent(caller.body, skills.map((s) => s.slug));
+  let skill = skills.find((s) => s.slug === first);
+  if (!skill) return json(request, 400, { error: first ? `This team has no @${first}` : 'No skill was called' });
 
   // The channel the caller wrote in (a reply sits in its parent's channel). Before the channels
-  // migration the column doesn't exist, so the agent reads the whole team as it used to.
+  // migration the column doesn't exist, so the skill reads the whole team as it used to.
   const channelId = 'channel_id' in caller ? (caller.channel_id ?? null) : undefined;
-  const [rows, team, channel] = await Promise.all([teamThread(teamId, 60, channelId), teamName(teamId), channelName(channelId)]);
-  if (!rows.some((r) => r.id === caller.id)) rows.push(caller);
+  const replyTo = caller.reply_to ?? null;
+  const [team, channel] = await Promise.all([teamName(teamId), channelName(channelId)]);
+  const answered: string[] = [];
+  const began = Date.now();
+  let answering = messageId;
+  let ask = '';
+  /** The 👀 the next skill puts on the message it was handed, taken off again if it fails. */
+  let eyes: { message: string; skill: string } | null = null;
 
-  const names = await displayNames(rows.flatMap((r) => (r.author ? [r.author] : [])));
   try {
-    const draft = await think({
-      schema: AgentDraft,
-      system: [agentPrompt(agent, team), agentContext(about, timezone, channel)],
-      messages: [{ role: 'user', content: `${threadText(rows, names, messageId)}\n\nReply to the last message as ${AGENTS[agent].name}.` }],
-      effort: 'low',
-      maxTokens: 6_000,
-      timeoutMs: 90_000,
-    });
-    const reply = draft.reply.trim().slice(0, 8000);
-    // React first so it lands while the reply is still arriving; a failed reaction never blocks the reply.
-    if (draft.react) await postAgentReaction(messageId, agent, draft.react).catch(() => {});
-    // Called inside a message's replies: answer there. Otherwise in the caller's channel.
-    if (reply) {
-      await postAgentMessage(teamId, agent, reply, null, caller.reply_to ?? null, caller.reply_to ? null : (channelId ?? null));
-      // Everyone hears it, the caller too: they may have put the phone down while it thought.
-      await pushToTeam(teamId, null, `${AGENTS[agent].name} in ${team}${channel ? ` #${channel}` : ''}`, reply.replace(/\*\*/g, '').replace(/\s+/g, ' '));
+    for (let hop = 0; hop < 3 && skill; hop++) {
+      const rows = await teamThread(teamId, 60, channelId);
+      if (!rows.some((r) => r.id === answering)) rows.push(hop === 0 ? caller : { ...caller, id: answering });
+      const names = await displayNames(rows.flatMap((r) => (r.author ? [r.author] : [])));
+      const others = roster(skills, skill.slug);
+      const draft: z.infer<typeof AgentDraft> = await think({
+        schema: AgentDraft,
+        system: [agentPrompt(skill, team, others), agentContext(about, timezone, channel)],
+        messages: [{ role: 'user', content: `${threadText(rows, names, answering)}\n\n${ask || `Reply to the last message as ${skill.name}.`}` }],
+        effort: 'low',
+        maxTokens: 6_000,
+        timeoutMs: 90_000,
+      });
+      const reply = draft.reply.trim().slice(0, 8000);
+      const card = eventCard(draft.event);
+      // React first so it lands while the reply is still arriving; a failed reaction never blocks the reply.
+      if (hop === 0 && draft.react) await postAgentReaction(messageId, skill.slug, draft.react).catch(() => {});
+      let posted: string | null = null;
+      if (reply || card) {
+        // Called inside a message's replies: answer there. Otherwise in the caller's channel.
+        posted = await postAgentMessage(teamId, skill.slug, reply || `Added **${card!.title}**.`, null, replyTo, replyTo ? null : (channelId ?? null), card).catch(async (e: unknown) => {
+          // Before the skills upgrade there's no card column: post the words alone.
+          if (!card) throw e;
+          return postAgentMessage(teamId, skill!.slug, reply || `Set up **${card.title}**.`, null, replyTo, replyTo ? null : (channelId ?? null));
+        });
+        // Everyone hears it, the caller too: they may have put the phone down while it thought.
+        await pushToTeam(teamId, null, `${skill.name} in ${team}${channel ? ` #${channel}` : ''}`, (reply || card!.title).replace(/\*\*/g, '').replace(/\s+/g, ' '));
+      }
+      answered.push(skill.slug);
+      eyes = null;
+      // Hand the next step to another skill: it answers after this one, in the same place.
+      const next: Skill | undefined = draft.handoff ? skills.find((s) => s.slug === draft.handoff!.skill.replace(/^@/, '').toLowerCase()) : undefined;
+      // No time left for another answer inside the function's limit: stop here.
+      if (!next || answered.includes(next.slug) || !posted || Date.now() - began > 170_000) break;
+      ask = `${skill.name} handed this to you: "${draft.handoff!.request.replace(/"/g, "'").slice(0, 400)}". Do it as ${next.name}, replying to ${skill.name}'s message.`;
+      answering = posted;
+      skill = next;
+      // The next skill reacts 👀 to the message it was handed: the team sees it's on it.
+      await postAgentReaction(posted, next.slug, '👀').catch(() => {});
+      eyes = { message: posted, skill: next.slug };
     }
-    return json(request, 200, { ok: true });
+    return json(request, 200, { ok: true, answered });
   } catch (error) {
+    // Skills that already answered stay posted; the one that failed takes its 👀 back.
+    if (eyes) await removeAgentReaction(eyes.message, eyes.skill, '👀').catch(() => {});
     const { status, body } = brainFailure(error, 'Agent');
-    return json(request, status, body);
+    return answered.length ? json(request, 200, { ok: true, answered }) : json(request, status, body);
   }
+}
+
+/** A valid event from a skill, as the card the app shows (times in UTC), or null. */
+function eventCard(e: { title: string; start: string; end: string; location: string } | null): { type: 'event'; title: string; start: string; end: string; location?: string } | null {
+  if (!e || !e.title.trim()) return null;
+  const start = Date.parse(e.start);
+  if (Number.isNaN(start)) return null;
+  const endMs = Date.parse(e.end);
+  const end = Number.isNaN(endMs) || endMs <= start ? start + 30 * 60_000 : Math.min(endMs, start + 12 * 3_600_000);
+  return { type: 'event', title: e.title.trim().slice(0, 120), start: new Date(start).toISOString(), end: new Date(end).toISOString(), ...(e.location.trim() ? { location: e.location.trim().slice(0, 160) } : {}) };
 }
 
 export default { fetch: handle };

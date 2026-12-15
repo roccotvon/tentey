@@ -8,6 +8,8 @@ import { config } from '@/lib/config';
 import { useSettings } from '@/state/settings';
 
 import { supabase } from './auth';
+import { skillName } from '@/features/skills/skills';
+
 import { callAgent, mergeIfSame, notifyTeam } from './cloud';
 
 /**
@@ -32,6 +34,8 @@ export type TeamMessage = {
   agent: AgentId | null;
   body: string;
   note: SharedNote | null;
+  /** Set by an agent: an event for the team's calendars. Missing before the skills upgrade. */
+  card?: EventCard | null;
   created_at: string;
   /** Pinned to the top of the chat, and by whom. */
   pinned_at: string | null;
@@ -54,24 +58,12 @@ export type Reaction = { id: string; message_id: string; user_id: string | null;
 /** The quick-pick row on long-press. Any emoji works; these are the ones people reach for. */
 export const QUICK_REACTIONS = ['❤️', '👍', '😂', '🔥', '🎉', '👀'] as const;
 
-/** Agents a team can call into a channel from the Tentey button. The server does the work (server/lib/agents.ts). */
-export const AGENTS = [
-  { id: 'tentey', name: 'Tentey', job: 'Answers from the shared notes' },
-  { id: 'recap', name: 'Recap', job: 'Catches everyone up' },
-  { id: 'draft', name: 'Draft', job: 'Writes the follow-up email' },
-] as const;
-export type AgentId = (typeof AGENTS)[number]['id'];
-export const agentName = (id: AgentId) => AGENTS.find((a) => a.id === id)?.name ?? 'Tentey';
+/** An agent is one of the team's skills (src/features/skills), named by its @name. */
+export type AgentId = string;
+export const agentName = (id: AgentId) => skillName(id);
 
-/**
- * The Tentey button's menu. Each sends what you typed to that agent, or, with nothing typed, posts
- * `request` for you (Ask asks for a question instead). `where` is "channel" or "thread".
- */
-export const AGENT_ACTIONS: { agent: AgentId; label: (where: string) => string; request: ((where: string) => string) | null }[] = [
-  { agent: 'tentey', label: () => 'Ask Tentey about this', request: null },
-  { agent: 'recap', label: (where) => `Recap this ${where}`, request: (where) => `Recap this ${where}` },
-  { agent: 'draft', label: () => 'Draft a follow-up', request: () => 'Draft a follow-up email' },
-];
+/** A card an agent attaches to its message: an event the team can add to their calendars. */
+export type EventCard = { type: 'event'; title: string; start: string; end: string; location?: string };
 
 /**
  * Posts `body` as your message (in `channelId`, or under `replyTo`) and calls `agent` to answer it.
@@ -485,7 +477,8 @@ export function useSharedNotes(teamId: string) {
 
 // ---------- the thread ----------
 
-const MESSAGE_COLUMNS = 'id, team_id, author, agent, body, note, created_at, pinned_at, pinned_by, reply_to, channel_id';
+// Every column, so ones added later (an agent's card) arrive without breaking an older database.
+const MESSAGE_COLUMNS = '*';
 
 const inScope = (m: TeamMessage, scope: ThreadScope) =>
   'parent' in scope ? m.id === scope.parent || m.reply_to === scope.parent : (m.channel_id ?? null) === scope.channel;

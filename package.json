@@ -76,6 +76,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "skills": "node scripts/skills.mjs",
     "start": "expo start",
     "ios": "expo run:ios",
     "lint": "expo lint",
