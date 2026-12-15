@@ -26,7 +26,8 @@ alter table public.team_messages add column if not exists card jsonb
 -- People post text and notes; only the server (agents) posts cards.
 drop policy if exists "members post" on public.team_messages;
 create policy "members post" on public.team_messages for insert to authenticated
-  with check (author = (select auth.uid()) and agent is null and card is null and public.is_team_member(team_id));
+  with check (author = (select auth.uid()) and agent is null and card is null and pinned_at is null
+    and public.is_team_member(team_id) and public.team_reply_ok(team_id, reply_to));
 
 -- 3. The team's skills: ones they made, and ones they added from the gallery (skills/ in the repo).
 -- Tentey, Recap and Draft are always there and can't be replaced.
