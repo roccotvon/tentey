@@ -48,8 +48,10 @@ AuthKey_*
 # Vercel
 .vercel
 
-# Secrets and local config
+# Secrets and local config: every .env file except the example
 .env
+.env.*
+!.env.example
 
 # Supabase CLI local state
 supabase/.temp/

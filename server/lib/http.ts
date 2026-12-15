@@ -1,8 +1,7 @@
 /**
  * Shared plumbing for every endpoint: env reading, CORS, JSON replies, the Supabase session check
  * that keeps the paid APIs behind real accounts, the RevenueCat subscription check, and a per-user
- * rate limit. Adapted from Tobey's server (server/voice/lib/http.ts), minus guest sessions: every
- * Tentey endpoint takes a signed-in account with an active `pro` entitlement.
+ * rate limit. There are no guest sessions: every Tentey endpoint takes a signed-in account with an active `pro` entitlement.
  */
 
 import { dbReady, useFree, type FreeKind } from './db.js';

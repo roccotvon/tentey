@@ -1,7 +1,7 @@
 /**
  * Notes: a recorded stretch of someone's day (a meeting, a class, a chat, a call, them thinking out
  * loud) -> a short note they can skim later. Long transcripts are cut into parts, each part is
- * noted on its own, and the parts are merged (the same approach as Tobey's lib/notes.ts).
+ * noted on its own, and the parts are merged.
  */
 
 import { z } from 'zod';

@@ -52,8 +52,8 @@ Tentey does it in one. It's a meeting recorder, a team chat and an email sender 
 ## How it works
 
 ```
- iPhone (Expo)                        Server (Vercel)                 Supabase
- ─────────────                        ───────────────                 ────────
+ iPhone (Expo)                        Server (Vercel)                 Database (Postgres)
+ ─────────────                        ───────────────                 ───────────────────
  record in background ── audio ──►    /api/transcribe  (xAI)
  note screen          ◄── note ──     /api/notes       (Claude)       notes (RLS)
  team thread ── @agent ──────────►    /api/agent       (Claude) ───►  team_messages (realtime)
@@ -66,14 +66,14 @@ Tentey does it in one. It's a meeting recorder, a team chat and an email sender 
 | --- | --- |
 | App (`src/`) | Expo SDK 58, React Native 0.88, Expo Router, zustand, Reanimated, expo-audio |
 | Server (`server/`) | Vercel Functions (Node), Anthropic Claude for notes, answers and agents, xAI for speech-to-text |
-| Database (`supabase/`) | Supabase Postgres with row-level security, Realtime, Supabase Auth (Apple, Google, email) |
+| Database (`supabase/`) | Postgres with row-level security, realtime and auth (Apple, Google, email). Runs on [Supabase](https://supabase.com), hosted or self-hosted |
 | Site (`site/`) | Static HTML/CSS for tentey.com |
 
 ## Run it yourself
 
-You need a Supabase project, a Vercel account, an Anthropic API key and an xAI API key.
+You need a Supabase project (the free tier works, or [self-host it](https://supabase.com/docs/guides/self-hosting)), a Vercel account, an Anthropic API key and an xAI API key. Keys go in environment variables only: never commit them.
 
-**1. Database.** Create a Supabase project and run the files in `supabase/migrations/` in order (SQL Editor or `npx supabase db push`). Enable the sign-in providers you want.
+**1. Database.** Run [`supabase/schema.sql`](supabase/schema.sql) once in the SQL Editor, deploy the account-deletion function with `npx supabase functions deploy delete-account`, and enable the sign-in providers you want.
 
 **2. Server.** Deploy `server/` to Vercel and set:
 
@@ -92,7 +92,7 @@ SENDBLUE_API_KEY_ID= SENDBLUE_API_SECRET_KEY= SENDBLUE_FROM_NUMBER= SENDBLUE_WEB
 ```bash
 git clone https://github.com/roccotvon/tentey
 cd tentey && npm install
-cp .env.example .env      # your Supabase URL and key, your server URL
+cp .env.example .env      # your database URL and public key, your server URL
 npx expo start
 ```
 

@@ -1,0 +1,552 @@
+-- Tentey database schema.
+--
+-- Run this once on a new Postgres database with Supabase Auth (SQL Editor, or
+-- `psql "$DATABASE_URL" -f supabase/schema.sql`). Every table is behind row-level security:
+-- the app talks to the database with the public key and each person's own session, and only
+-- the server (with the service role key) reads across accounts, for agents, push and texting.
+--
+-- Changing the schema: edit this file so new installs get the change, and put the upgrade for
+-- existing databases in supabase/upgrades/ as a dated .sql file.
+
+
+-- ==============================================================================================
+-- Profiles, notes, teams, messages and phone links
+-- ==============================================================================================
+
+-- Profiles with @usernames, cloud copies of notes, teams that share notes and talk,
+-- and phone links for texting Tentey (Sendblue). Every table is behind RLS.
+
+create extension if not exists citext;
+
+-- Profiles: who you are to other people. Readable by any signed-in user (to find teammates by username).
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  username citext not null unique check (username ~ '^[a-z0-9_.]{3,20}$'),
+  name text not null default '' check (char_length(name) <= 80),
+  created_at timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+create policy "profiles are visible to signed-in users" on public.profiles for select to authenticated using (true);
+create policy "you create your own profile" on public.profiles for insert to authenticated with check (id = (select auth.uid()));
+create policy "you edit your own profile" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
+
+-- Notes: the cloud copy of each note (the phone is the source; this lets Ask-by-text and new phones see them).
+create table public.notes (
+  id text primary key,
+  owner uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  data jsonb not null,
+  title text not null default '',
+  folder text,
+  started_at timestamptz not null,
+  updated_at timestamptz not null default now(),
+  deleted boolean not null default false
+);
+create index notes_owner_started on public.notes (owner, started_at desc);
+alter table public.notes enable row level security;
+create policy "you read your notes" on public.notes for select to authenticated using (owner = (select auth.uid()));
+create policy "you add your notes" on public.notes for insert to authenticated with check (owner = (select auth.uid()));
+create policy "you change your notes" on public.notes for update to authenticated using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
+create policy "you delete your notes" on public.notes for delete to authenticated using (owner = (select auth.uid()));
+
+-- Teams.
+create table public.teams (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(name) between 1 and 60),
+  created_by uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create table public.team_members (
+  team_id uuid not null references public.teams (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  role text not null default 'member' check (role in ('owner', 'member')),
+  joined_at timestamptz not null default now(),
+  primary key (team_id, user_id)
+);
+create index team_members_user on public.team_members (user_id);
+
+create or replace function public.is_team_member(t uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.team_members m where m.team_id = t and m.user_id = (select auth.uid()));
+$$;
+create or replace function public.is_team_owner(t uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.team_members m where m.team_id = t and m.user_id = (select auth.uid()) and m.role = 'owner');
+$$;
+
+-- Whoever makes a team owns it.
+create or replace function public.add_team_owner() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.team_members (team_id, user_id, role) values (new.id, new.created_by, 'owner');
+  return new;
+end;
+$$;
+create trigger teams_add_owner after insert on public.teams for each row execute function public.add_team_owner();
+
+alter table public.teams enable row level security;
+create policy "members see their teams" on public.teams for select to authenticated using (public.is_team_member(id) or created_by = (select auth.uid()));
+create policy "anyone signed in makes a team" on public.teams for insert to authenticated with check (created_by = (select auth.uid()));
+create policy "owners rename teams" on public.teams for update to authenticated using (public.is_team_owner(id));
+create policy "owners delete teams" on public.teams for delete to authenticated using (public.is_team_owner(id));
+
+alter table public.team_members enable row level security;
+create policy "members see who's in their teams" on public.team_members for select to authenticated using (public.is_team_member(team_id));
+create policy "owners add people" on public.team_members for insert to authenticated with check (public.is_team_owner(team_id) and role = 'member');
+create policy "owners remove people, anyone leaves" on public.team_members for delete to authenticated using (public.is_team_owner(team_id) or user_id = (select auth.uid()));
+
+-- Team thread: messages and shared notes (a shared note is a message carrying a snapshot of it).
+create table public.team_messages (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references public.teams (id) on delete cascade,
+  -- A person wrote it (author), or an agent the team called into the thread (agent). Never both.
+  author uuid default auth.uid() references auth.users (id) on delete cascade,
+  agent text check (agent in ('tentey', 'recap', 'draft')),
+  body text not null default '' check (char_length(body) <= 8000),
+  note jsonb,
+  created_at timestamptz not null default now(),
+  check (char_length(body) > 0 or note is not null),
+  check ((author is null) <> (agent is null))
+);
+create index team_messages_team_created on public.team_messages (team_id, created_at desc);
+alter table public.team_messages enable row level security;
+create policy "members read the thread" on public.team_messages for select to authenticated using (public.is_team_member(team_id));
+-- People post as themselves only; agent replies are written by the server with the service role.
+create policy "members post" on public.team_messages for insert to authenticated with check (author = (select auth.uid()) and agent is null and public.is_team_member(team_id));
+create policy "you delete your messages" on public.team_messages for delete to authenticated using (author = (select auth.uid()));
+alter publication supabase_realtime add table public.team_messages;
+
+-- Phone links for texting Tentey. Only the server (service role) reads phone numbers.
+create table public.phone_links (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  phone text unique,
+  code text,
+  code_expires timestamptz,
+  linked_at timestamptz,
+  timezone text not null default 'UTC'
+);
+alter table public.phone_links enable row level security;
+-- No policies: the app goes through the functions below; the server uses the service role.
+
+-- A fresh 6-digit code to text to Tentey's number. Valid 15 minutes.
+create or replace function public.phone_link_code(tz text default 'UTC') returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare c text := lpad((floor(random() * 1000000))::int::text, 6, '0');
+begin
+  if (select auth.uid()) is null then raise exception 'sign in first'; end if;
+  insert into public.phone_links (user_id, code, code_expires, timezone)
+  values ((select auth.uid()), c, now() + interval '15 minutes', left(coalesce(tz, 'UTC'), 64))
+  on conflict (user_id) do update set code = excluded.code, code_expires = excluded.code_expires, timezone = excluded.timezone;
+  return c;
+end;
+$$;
+
+-- Whether your phone is linked, and its last digits.
+create or replace function public.phone_link_status() returns table (linked boolean, last4 text)
+language sql stable security definer set search_path = '' as $$
+  select phone is not null, right(phone, 4) from public.phone_links where user_id = (select auth.uid());
+$$;
+
+create or replace function public.phone_unlink() returns void
+language sql volatile security definer set search_path = '' as $$
+  update public.phone_links set phone = null, linked_at = null where user_id = (select auth.uid());
+$$;
+
+revoke all on function public.phone_link_code(text), public.phone_link_status(), public.phone_unlink() from public, anon;
+grant execute on function public.phone_link_code(text), public.phone_link_status(), public.phone_unlink() to authenticated;
+revoke all on function public.is_team_member(uuid), public.is_team_owner(uuid) from public, anon;
+grant execute on function public.is_team_member(uuid), public.is_team_owner(uuid) to authenticated;
+
+-- ---------- free tier ----------
+-- Tentey is freemium: without Pro, each account gets a monthly allowance of notes, Ask texts and
+-- transcription. The server counts here with the service role; the app can only read its own row.
+create table if not exists public.free_usage (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  month date not null,
+  kind text not null check (kind in ('notes', 'ask', 'transcribe', 'day')),
+  used integer not null default 0,
+  primary key (user_id, month, kind)
+);
+alter table public.free_usage enable row level security;
+create policy "read own free usage" on public.free_usage for select to authenticated using (user_id = (select auth.uid()));
+
+-- Uses one of this month's free `kind` if any are left. Returns whether it was allowed. Atomic, so
+-- two calls at once can't both take the last one.
+create or replace function public.use_free(p_user uuid, p_kind text, p_cap integer) returns boolean
+language plpgsql volatile security definer set search_path = '' as $$
+declare m date := date_trunc('month', now() at time zone 'utc')::date; n integer;
+begin
+  insert into public.free_usage (user_id, month, kind, used) values (p_user, m, p_kind, 0)
+  on conflict (user_id, month, kind) do nothing;
+  update public.free_usage set used = used + 1
+   where user_id = p_user and month = m and kind = p_kind and used < p_cap
+  returning used into n;
+  return n is not null;
+end;
+$$;
+revoke all on function public.use_free(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.use_free(uuid, text, integer) to service_role;
+
+-- ---------- Claude connector (MCP) ----------
+-- One private key per account lets Claude (or any MCP client) read that account's notes through
+-- the server's /api/mcp. Only a SHA-256 hash is stored; the key itself is shown once in the app.
+create table if not exists public.mcp_keys (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  key_hash text not null unique,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+alter table public.mcp_keys enable row level security;
+create policy "see your own connector key" on public.mcp_keys for select to authenticated using (user_id = (select auth.uid()));
+
+-- Makes a new key (replacing any old one) and returns it. The old key stops working at once.
+create or replace function public.mcp_key_rotate() returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare k text := 'tentey_' || encode(extensions.gen_random_bytes(24), 'hex');
+begin
+  if (select auth.uid()) is null then raise exception 'not signed in'; end if;
+  insert into public.mcp_keys (user_id, key_hash) values ((select auth.uid()), encode(extensions.digest(k, 'sha256'), 'hex'))
+  on conflict (user_id) do update set key_hash = excluded.key_hash, created_at = now(), last_used_at = null;
+  return k;
+end;
+$$;
+
+create or replace function public.mcp_key_revoke() returns void
+language sql volatile security definer set search_path = '' as $$
+  delete from public.mcp_keys where user_id = (select auth.uid());
+$$;
+
+revoke all on function public.mcp_key_rotate(), public.mcp_key_revoke() from public, anon;
+grant execute on function public.mcp_key_rotate(), public.mcp_key_revoke() to authenticated;
+
+-- Invite links: https://tentey.xyz/join/<code>. Anyone in a team can share its link; anyone signed
+-- in who has the link can join. The owner can reset it, which turns the old link off.
+alter table public.teams add column invite_code text unique;
+
+create or replace function public.team_invite_code(t uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare c text;
+begin
+  if not public.is_team_member(t) then raise exception 'not in this team' using errcode = '42501'; end if;
+  select invite_code into c from public.teams where id = t;
+  if c is null then
+    c := translate(encode(extensions.gen_random_bytes(9), 'base64'), '+/=', 'xyz');
+    update public.teams set invite_code = c where id = t;
+  end if;
+  return c;
+end $$;
+
+create or replace function public.team_invite_reset(t uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare c text;
+begin
+  if not public.is_team_owner(t) then raise exception 'only the owner can reset the link' using errcode = '42501'; end if;
+  c := translate(encode(extensions.gen_random_bytes(9), 'base64'), '+/=', 'xyz');
+  update public.teams set invite_code = c where id = t;
+  return c;
+end $$;
+
+-- What an invite is for, so the app can say "Join Project Atlas (4 people)" before you join.
+create or replace function public.team_invite_preview(code text) returns table (id uuid, name text, members integer)
+language sql stable security definer set search_path = '' as $$
+  select t.id, t.name, (select count(*)::integer from public.team_members m where m.team_id = t.id)
+  from public.teams t where t.invite_code = code;
+$$;
+
+create or replace function public.join_team(code text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare t uuid;
+begin
+  if (select auth.uid()) is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  select id into t from public.teams where invite_code = code;
+  if t is null then raise exception 'this invite link is no longer valid' using errcode = 'P0002'; end if;
+  insert into public.team_members (team_id, user_id, role) values (t, (select auth.uid()), 'member') on conflict do nothing;
+  return t;
+end $$;
+
+revoke execute on function public.team_invite_code(uuid), public.team_invite_reset(uuid), public.team_invite_preview(text), public.join_team(text) from public, anon;
+grant execute on function public.team_invite_code(uuid), public.team_invite_reset(uuid), public.team_invite_preview(text), public.join_team(text) to authenticated;
+
+
+-- ==============================================================================================
+-- Pinned messages and replies
+-- ==============================================================================================
+
+-- Pinned messages and replies. Anyone in a team can pin a message (a decision, a shared note, an
+-- agent's answer) so it stays at the top of the chat, and the conversation about it continues as
+-- replies under it, the way Slack pins and threads work.
+
+alter table public.team_messages
+  add column pinned_at timestamptz,
+  add column pinned_by uuid references auth.users (id) on delete set null,
+  add column reply_to uuid references public.team_messages (id) on delete cascade;
+
+create index team_messages_replies on public.team_messages (reply_to, created_at) where reply_to is not null;
+create index team_messages_pinned on public.team_messages (team_id, pinned_at desc) where pinned_at is not null;
+
+-- A reply must be to a message in the same team, and only one level deep.
+create or replace function public.team_reply_ok(t uuid, parent uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select parent is null
+    or exists (select 1 from public.team_messages p where p.id = parent and p.team_id = t and p.reply_to is null);
+$$;
+revoke all on function public.team_reply_ok(uuid, uuid) from public, anon;
+grant execute on function public.team_reply_ok(uuid, uuid) to authenticated;
+
+drop policy "members post" on public.team_messages;
+create policy "members post" on public.team_messages for insert to authenticated
+  with check (
+    author = (select auth.uid())
+    and agent is null
+    and pinned_at is null
+    and public.is_team_member(team_id)
+    and public.team_reply_ok(team_id, reply_to)
+  );
+
+-- Pinning goes through this, so nobody can edit someone else's words while pinning them.
+create or replace function public.pin_message(m uuid, pin boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  t uuid;
+begin
+  select team_id into t from public.team_messages where id = m and reply_to is null;
+  if t is null or not public.is_team_member(t) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  update public.team_messages
+     set pinned_at = case when pin then now() else null end,
+         pinned_by = case when pin then auth.uid() else null end
+   where id = m;
+end;
+$$;
+revoke all on function public.pin_message(uuid, boolean) from public, anon;
+grant execute on function public.pin_message(uuid, boolean) to authenticated;
+
+
+-- ==============================================================================================
+-- Push tokens
+-- ==============================================================================================
+
+-- Push tokens: one row per device, so teammates' messages and agent replies reach your phone.
+-- Only you can see or change your own tokens; the server reads them with the service role.
+create table public.push_tokens (
+  token text primary key check (char_length(token) between 10 and 200),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  platform text not null default 'ios' check (platform in ('ios', 'android')),
+  updated_at timestamptz not null default now()
+);
+create index push_tokens_user on public.push_tokens (user_id);
+alter table public.push_tokens enable row level security;
+create policy "you see your devices" on public.push_tokens for select to authenticated using (user_id = (select auth.uid()));
+create policy "you add your devices" on public.push_tokens for insert to authenticated with check (user_id = (select auth.uid()));
+create policy "you update your devices" on public.push_tokens for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy "you remove your devices" on public.push_tokens for delete to authenticated using (user_id = (select auth.uid()));
+
+
+-- ==============================================================================================
+-- Reactions
+-- ==============================================================================================
+
+-- Emoji reactions on team messages, from people and from the team's agents.
+-- team_id is copied from the message by a trigger, so a reaction can never be filed under a team
+-- the message isn't in. Agents react through the server (service role), never from the app.
+
+create table public.team_reactions (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.team_messages (id) on delete cascade,
+  team_id uuid not null references public.teams (id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users (id) on delete cascade,
+  agent text check (agent in ('tentey', 'recap', 'draft')),
+  emoji text not null check (char_length(emoji) between 1 and 16),
+  created_at timestamptz not null default now(),
+  check ((user_id is null) <> (agent is null))
+);
+create unique index team_reactions_person on public.team_reactions (message_id, user_id, emoji) where user_id is not null;
+create unique index team_reactions_agent on public.team_reactions (message_id, agent, emoji) where agent is not null;
+create index team_reactions_team on public.team_reactions (team_id, created_at desc);
+
+create or replace function public.team_reaction_team() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  select m.team_id into new.team_id from public.team_messages m where m.id = new.message_id;
+  if new.team_id is null then
+    raise exception 'message not found' using errcode = '23503';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.team_reaction_team() from public, anon, authenticated;
+create trigger team_reactions_team before insert on public.team_reactions for each row execute function public.team_reaction_team();
+
+alter table public.team_reactions enable row level security;
+create policy "members see reactions" on public.team_reactions for select to authenticated using (public.is_team_member(team_id));
+create policy "members react as themselves" on public.team_reactions for insert to authenticated
+  with check (user_id = (select auth.uid()) and agent is null and public.is_team_member(team_id));
+create policy "you remove your reactions" on public.team_reactions for delete to authenticated using (user_id = (select auth.uid()));
+
+alter table public.team_reactions replica identity full;
+alter publication supabase_realtime add table public.team_reactions;
+
+
+-- ==============================================================================================
+-- Reports and blocks
+-- ==============================================================================================
+
+-- Reporting and blocking (App Store Guideline 1.2: apps with content people write to each other
+-- must let them report it and block whoever wrote it).
+
+-- A report on a team message. The reporter only says which message and why; a trigger copies the
+-- message's team, author and text, so a report can't be filed about something that wasn't said.
+create table public.content_reports (
+  id uuid primary key default gen_random_uuid(),
+  reporter uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  message_id uuid references public.team_messages (id) on delete set null,
+  team_id uuid references public.teams (id) on delete set null,
+  reported_user uuid references auth.users (id) on delete set null,
+  reported_agent text,
+  reason text not null check (reason in ('spam', 'harassment', 'inappropriate', 'other')),
+  body_snapshot text check (char_length(body_snapshot) <= 8000),
+  status text not null default 'open' check (status in ('open', 'actioned', 'dismissed')),
+  created_at timestamptz not null default now()
+);
+create index content_reports_open on public.content_reports (created_at desc) where status = 'open';
+
+create or replace function public.content_report_fill() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare m record;
+begin
+  select tm.team_id, tm.author, tm.agent, tm.body into m from public.team_messages tm where tm.id = new.message_id;
+  if not found then raise exception 'message not found' using errcode = '23503'; end if;
+  if not public.is_team_member(m.team_id) then raise exception 'not a member' using errcode = '42501'; end if;
+  new.reporter := auth.uid();
+  new.team_id := m.team_id;
+  new.reported_user := m.author;
+  new.reported_agent := m.agent;
+  new.body_snapshot := left(m.body, 8000);
+  new.status := 'open';
+  return new;
+end;
+$$;
+revoke all on function public.content_report_fill() from public, anon, authenticated;
+create trigger content_reports_fill before insert on public.content_reports for each row execute function public.content_report_fill();
+
+alter table public.content_reports enable row level security;
+create policy "you file reports" on public.content_reports for insert to authenticated with check (reporter = (select auth.uid()));
+create policy "you see your own reports" on public.content_reports for select to authenticated using (reporter = (select auth.uid()));
+
+-- People you've blocked: their messages are hidden from you everywhere.
+create table public.user_blocks (
+  blocker uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  blocked uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker, blocked),
+  check (blocker <> blocked)
+);
+alter table public.user_blocks enable row level security;
+create policy "you see your blocks" on public.user_blocks for select to authenticated using (blocker = (select auth.uid()));
+create policy "you block" on public.user_blocks for insert to authenticated with check (blocker = (select auth.uid()));
+create policy "you unblock" on public.user_blocks for delete to authenticated using (blocker = (select auth.uid()));
+
+
+-- ==============================================================================================
+-- Channels
+-- ==============================================================================================
+
+-- Channels inside a team. Every team has "General" (messages with no channel_id) plus any channels
+-- its members make, like #design. A message belongs to one channel; a reply always lives in its
+-- parent's channel. Agents read only the channel they were called in.
+
+create table public.team_channels (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references public.teams (id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 1 and 40 and lower(btrim(name)) <> 'general'),
+  created_by uuid default auth.uid() references auth.users (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create unique index team_channels_team_name on public.team_channels (team_id, lower(name));
+create index team_channels_team on public.team_channels (team_id, created_at);
+
+alter table public.team_channels enable row level security;
+create policy "members see channels" on public.team_channels for select to authenticated
+  using (public.is_team_member(team_id));
+create policy "members make channels" on public.team_channels for insert to authenticated
+  with check (created_by = (select auth.uid()) and public.is_team_member(team_id));
+create policy "creator or owner renames channels" on public.team_channels for update to authenticated
+  using (public.is_team_member(team_id) and (created_by = (select auth.uid()) or public.is_team_owner(team_id)))
+  with check (public.is_team_member(team_id) and (created_by = (select auth.uid()) or public.is_team_owner(team_id)));
+create policy "creator or owner deletes channels" on public.team_channels for delete to authenticated
+  using (created_by = (select auth.uid()) or public.is_team_owner(team_id));
+
+-- Renaming is the only change: a channel can't be moved to another team or handed to someone else.
+revoke update on public.team_channels from authenticated, anon;
+grant update (name) on public.team_channels to authenticated;
+
+-- Deleting a channel deletes its messages (and their replies and reactions) for everyone.
+alter table public.team_messages
+  add column channel_id uuid references public.team_channels (id) on delete cascade;
+create index team_messages_channel on public.team_messages (team_id, channel_id, created_at desc);
+
+-- On every insert (the app's and the server's): a reply takes its parent's channel, and a message
+-- can only go into a channel of its own team.
+create or replace function public.team_message_channel() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.reply_to is not null then
+    select p.channel_id into new.channel_id from public.team_messages p where p.id = new.reply_to;
+  end if;
+  if new.channel_id is not null
+     and not exists (select 1 from public.team_channels c where c.id = new.channel_id and c.team_id = new.team_id) then
+    raise exception 'channel is not in this team' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.team_message_channel() from public, anon, authenticated;
+create trigger team_messages_channel before insert on public.team_messages
+  for each row execute function public.team_message_channel();
+
+-- Channels appear, get renamed and disappear live for everyone in the team.
+alter table public.team_channels replica identity full;
+alter publication supabase_realtime add table public.team_channels;
+
+
+-- ==============================================================================================
+-- Clearing out unfinished email sign-ups
+-- ==============================================================================================
+
+create extension if not exists pg_cron;
+
+-- Email sign-ups create a user row as soon as a code is requested. Anyone who
+-- never enters the code (a made-up or someone else's address) is removed after
+-- 24 hours. Apple and Google accounts arrive verified and are never touched.
+create or replace function public.purge_unverified_email_signups()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  removed integer;
+begin
+  delete from auth.users u
+  where u.email_confirmed_at is null
+    and u.last_sign_in_at is null
+    and coalesce(u.raw_app_meta_data->>'provider', 'email') = 'email'
+    and u.created_at < now() - interval '24 hours';
+  get diagnostics removed = row_count;
+  return removed;
+end;
+$$;
+
+revoke all on function public.purge_unverified_email_signups() from public, anon, authenticated;
+
+select cron.unschedule(jobid) from cron.job where jobname = 'purge-unverified-email-signups';
+select cron.schedule('purge-unverified-email-signups', '17 * * * *', $$select public.purge_unverified_email_signups()$$);

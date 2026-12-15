@@ -1,6 +1,5 @@
 /**
- * xAI (Grok) speech-to-text over plain REST (/v1/stt), copied from Tobey's server
- * (server/voice/lib/xai.ts). Only transcription lives here: every text task goes to Claude via
+ * xAI (Grok) speech-to-text over plain REST (/v1/stt). Only transcription lives here: every text task goes to Claude via
  * lib/brain.ts.
  */
 

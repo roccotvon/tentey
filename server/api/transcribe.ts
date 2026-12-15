@@ -1,7 +1,6 @@
 /**
- * POST /api/transcribe: a recording -> accurate text, via xAI's grok-voice-transcribe. Same
- * contract as Tobey's server, so the app's client (copied from Tobey's
- * src/services/meetings/cloud.ts) works unchanged. xAI is the only place a recording is sent:
+ * POST /api/transcribe: a recording -> accurate text, via xAI's grok-voice-transcribe. The app's
+ * client is src/services/cloud.ts. xAI is the only place a recording is sent:
  * without its key this answers 500 rather than reaching for another provider.
  *
  * Request (what the app sends): the recording itself as the body
