@@ -1,0 +1,55 @@
+{
+  "name": "tentey-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/env.js",
+    "env": "node scripts/env.js",
+    "prestart": "node scripts/env.js",
+    "start": "react-native start",
+    "windows": "node scripts/env.js && react-native run-windows",
+    "macos": "node scripts/env.js && react-native run-macos",
+    "lint": "eslint .",
+    "typecheck": "node scripts/env.js && tsc --noEmit",
+    "test": "jest --passWithNoTests",
+    "test:windows": "jest --config jest.config.windows.js --passWithNoTests"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.1",
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-macos": "0.83.2",
+    "react-native-url-polyfill": "4.0.0",
+    "react-native-windows": "0.83.3",
+    "tentey-native": "file:./modules/tentey-native"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "20.0.0",
+    "@react-native/babel-preset": "0.83.10",
+    "@react-native/eslint-config": "0.83.10",
+    "@react-native/metro-config": "0.83.10",
+    "@react-native/typescript-config": "0.83.10",
+    "@types/jest": "^29.5.13",
+    "@types/react": "^19.2.0",
+    "@types/react-test-renderer": "^19.1.0",
+    "eslint": "^8.19.0",
+    "jest": "^29.6.3",
+    "prettier": "2.8.8",
+    "react-test-renderer": "19.2.0",
+    "typescript": "^5.8.3",
+    "@rnx-kit/jest-preset": "^0.3.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "react-native-windows": {
+    "init-windows": {
+      "name": "Tentey",
+      "namespace": "Tentey",
+      "template": "cpp-app"
+    }
+  }
+}

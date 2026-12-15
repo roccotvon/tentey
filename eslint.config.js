@@ -5,7 +5,7 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*', 'supabase/**', 'pay-site/**', 'site/**', 'server/**', 'tools/**'],
+    ignores: ['dist/*', 'supabase/**', 'pay-site/**', 'site/**', 'server/**', 'tools/**', 'desktop/**'],
   },
   {
     // React Compiler is off (app.json experiments.reactCompiler: false), so its
