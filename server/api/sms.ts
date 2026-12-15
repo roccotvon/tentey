@@ -57,6 +57,8 @@ async function reply(phone: string, msg: Inbound) {
     question: text.slice(0, 4000),
     now: new Date().toISOString(),
     timezone: link.timezone,
+    // Texting can't reach the phone's calendar.
+    canAddEvents: false,
     history: history.slice(-8),
     context: {
       notes: picked.map(asRef),

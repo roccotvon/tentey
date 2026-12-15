@@ -11,13 +11,14 @@ import { NoteBanner } from '@/components/notes/Banner';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { EdgeFade, IconButton, PressableScale, T } from '@/components/ui';
-import { ArrowUp, ChevronDown, FileText, Paperclip, X } from '@/components/ui/icons';
-import type { ChatMessage, Note } from '@/domain/types';
+import { ArrowUp, CalendarDays, ChevronDown, FileText, Paperclip, X } from '@/components/ui/icons';
+import type { AddedEvent, ChatMessage, Note } from '@/domain/types';
 import { sendQuestion, setAskScope, useAskScope } from '@/features/ask/ask';
 import { menu } from '@/lib/dialog';
+import { deleteEvent } from '@/services/calendar';
 import { loadTeams, useTeams } from '@/services/social';
 import { useChat, useNotes } from '@/state/notes';
-import { useUI } from '@/state/ui';
+import { toast, useUI } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { inputType } from '@/theme/tokens';
 
@@ -54,6 +55,63 @@ function Dot({ delay, color }: { delay: number; color: string }) {
   }, [delay, v]);
   const style = useAnimatedStyle(() => ({ opacity: 0.4 + v.value * 0.6, transform: [{ translateY: -v.value * 3 }] }));
   return <Animated.View style={[styles.dot, { backgroundColor: color }, style]} />;
+}
+
+const when = (ms: number) =>
+  new Date(ms).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+/** An event Ask put on the calendar, under its reply: what, when, where it went, and Undo. */
+function EventCard({ messageId, index, e }: { messageId: string; index: number; e: AddedEvent }) {
+  const { colors } = useTheme();
+  const [busy, setBusy] = useState(false);
+  const mark = (patch: Partial<AddedEvent>) => {
+    const m = useChat.getState().messages.find((x) => x.id === messageId);
+    if (m?.events) useChat.getState().update(messageId, { events: m.events.map((x, i) => (i === index ? { ...x, ...patch } : x)) });
+  };
+  const undo = async () => {
+    if (!e.id) return;
+    setBusy(true);
+    try {
+      await deleteEvent(e.id);
+      mark({ removed: true });
+      toast('Removed from your calendar');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Couldn’t remove it', { tone: 'warn' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const status = e.removed ? 'Removed' : e.id ? (e.calendar ? `Added to ${e.calendar}` : 'Added to your calendar') : 'Not added. Connect a calendar first.';
+  return (
+    <View style={[styles.event, { backgroundColor: colors.bg, borderColor: colors.border, opacity: e.removed ? 0.55 : 1 }]}>
+      <CalendarDays size={16} color={colors.text} strokeWidth={1.8} />
+      <View style={{ flex: 1, gap: 1 }}>
+        <T variant="subhead" weight="600" numberOfLines={1} style={e.removed ? { textDecorationLine: 'line-through' } : undefined}>
+          {e.title}
+        </T>
+        <T variant="caption" tone="secondary" numberOfLines={1}>
+          {when(e.start)}
+          {e.location ? `  ·  ${e.location}` : ''}
+        </T>
+        <T variant="caption" tone="tertiary" numberOfLines={1}>
+          {status}
+        </T>
+      </View>
+      {e.id && !e.removed ? (
+        <PressableScale haptic="tick" disabled={busy} onPress={() => void undo()} hitSlop={8} accessibilityLabel={`Undo adding ${e.title}`}>
+          <T variant="subhead" weight="600" tone="secondary">
+            Undo
+          </T>
+        </PressableScale>
+      ) : !e.id ? (
+        <PressableScale haptic="tick" onPress={() => router.push('/schedule')} hitSlop={8} accessibilityLabel="Connect a calendar">
+          <T variant="subhead" weight="600">
+            Connect
+          </T>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
 }
 
 /** A note inside a text: its banner, kind and title. Tap to open it. */
@@ -129,6 +187,13 @@ function Bubble({ m, first, last, fresh }: { m: ChatMessage; first: boolean; las
           ) : (
             <ReplyText text={m.text} failed={m.failed} />
           )}
+        </View>
+      ) : null}
+      {m.events?.length ? (
+        <View style={styles.events}>
+          {m.events.map((e, i) => (
+            <EventCard key={`${e.title}-${e.start}`} messageId={m.id} index={i} e={e} />
+          ))}
         </View>
       ) : null}
       {cited.length ? (
@@ -311,6 +376,8 @@ const styles = StyleSheet.create({
   noteChipBanner: { height: 44 },
   noteChipBody: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
   cites: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4, maxWidth: '90%' },
+  events: { gap: 6, marginTop: 2, width: '86%' },
+  event: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   cite: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 10, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
   composer: { paddingHorizontal: 8, paddingTop: 6, gap: 6 },
   attached: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 46, marginRight: 4, paddingLeft: 10, borderRadius: 14 },

@@ -168,17 +168,22 @@ export async function writeDay(body: { date: string; timezone: string; notes: Br
   return parsed.data;
 }
 
-const AskOut = z.object({ answer: z.string(), cites: z.array(z.string()).default([]) });
+const AskOut = z.object({
+  answer: z.string(),
+  cites: z.array(z.string()).default([]),
+  events: z.array(z.object({ title: z.string(), start: z.string(), end: z.string(), location: z.string().optional() })).default([]),
+});
 
 export type AskBody = {
   question: string;
   now: string;
   timezone: string;
+  canAddEvents?: boolean;
   history: { role: 'user' | 'assistant'; text: string }[];
   context: { notes: BriefNote[]; events: EventIn[]; memories: string[] };
 };
 
-export async function ask(body: AskBody): Promise<{ answer: string; cites: string[] }> {
+export async function ask(body: AskBody): Promise<z.infer<typeof AskOut>> {
   const raw = await postJson<unknown>('/api/ask', body, 120_000);
   const parsed = AskOut.safeParse(unwrap(raw, 'ask'));
   if (!parsed.success) throw new CloudError(502, 'The answer came back in the wrong shape');

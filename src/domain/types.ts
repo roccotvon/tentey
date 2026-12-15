@@ -66,7 +66,9 @@ export type Note = {
 export type Memory = { id: string; text: string; noteId?: string; createdAt: number; pinned?: boolean };
 
 /** One text in the Ask thread. `noteId` is a note they shared into it. */
-export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; cites?: string[]; at: number; pending?: boolean; failed?: boolean; noteId?: string };
+/** An event Ask put on their calendar; `id` is set when it was added, `calendar` names where. */
+export type AddedEvent = { title: string; start: number; end: number; location?: string; id?: string | null; calendar?: string; removed?: boolean };
+export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; cites?: string[]; at: number; pending?: boolean; failed?: boolean; noteId?: string; events?: AddedEvent[] };
 
 export type CalEvent = {
   id: string;

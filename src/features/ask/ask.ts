@@ -2,12 +2,12 @@ import { create } from 'zustand';
 
 import { contactLines, learnFromText } from '@/state/contacts';
 import { noteHaystack, noteLines } from '@/domain/blocks';
-import type { CalEvent, Note } from '@/domain/types';
+import type { AddedEvent, CalEvent, Note } from '@/domain/types';
 import { uid } from '@/lib/id';
 import { track } from '@/lib/analytics';
 import { addDays, toDateKey } from '@/lib/time';
 import { supabase } from '@/services/auth';
-import { eventsOn } from '@/services/calendar';
+import { addEvent, eventsOn, lastPlacement } from '@/services/calendar';
 import { ask, explain, timezone, writeDay, type BriefNote, type EventIn } from '@/services/cloud';
 import { notesOn, useChat, useNotes } from '@/state/notes';
 
@@ -120,6 +120,7 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
       question: (shared ? `${q}\n(They shared the note "${shared.title}", id ${shared.id}.)` : q) + about,
       now: new Date().toISOString(),
       timezone: timezone(),
+      canAddEvents: true,
       history,
       context: {
         notes: [...team, ...picked.map(brief)].slice(0, 32),
@@ -128,6 +129,18 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
       },
     });
     useChat.getState().update(replyId, { text: res.answer.trim(), cites: res.cites, pending: false });
+    // "Add lunch with Jack Friday at 1": Tentey puts it on their calendar and shows it under the reply.
+    if (res.events.length) {
+      const added: AddedEvent[] = [];
+      for (const e of res.events) {
+        const start = Date.parse(e.start);
+        const end = Date.parse(e.end);
+        const id = await addEvent({ title: e.title, start: new Date(start), end: new Date(end), location: e.location }).catch(() => null);
+        added.push({ title: e.title, start, end, location: e.location, id, calendar: id ? lastPlacement()?.calendar : undefined });
+      }
+      useChat.getState().update(replyId, { events: added });
+      track('ask_added_events', { count: added.filter((a) => a.id).length, wanted: added.length });
+    }
     track('ask_answered', { notes: picked.length, cites: res.cites.length });
   } catch (e) {
     useChat.getState().update(replyId, { text: explain(e), pending: false, failed: true });
