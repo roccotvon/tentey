@@ -1,24 +1,25 @@
-import { useState, type ReactNode } from 'react';
-import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Keyboard, Linking, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { Button, T } from '@/components/ui';
-import { GitHubLogo, GoogleLogo } from '@/components/brand/ProviderLogos';
-import { sendEmailCode, signInWithGitHub, signInWithGoogle, verifyEmailCode } from '@/services/auth';
+import { AppleLogo, GitHubLogo, GoogleLogo } from '@/components/brand/ProviderLogos';
+import { config } from '@/lib/config';
+import { appleSignInAvailable, sendEmailCode, signInWithApple, signInWithGitHub, signInWithGoogle, verifyEmailCode } from '@/services/auth';
 import { myProfile } from '@/services/social';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, type as typeScale } from '@/theme/tokens';
 
-/** The user closed Google's or GitHub's sheet: not an error worth a toast. */
+/** The user closed Apple's, Google's or GitHub's sheet: not an error worth a toast. */
 const cancelled = (e: unknown) => {
   const code = (e as { code?: string })?.code;
   return code === 'ERR_REQUEST_CANCELED' || code === 'ERR_CANCELED';
 };
 
 /**
- * Google, GitHub or an emailed code, the same everywhere: the signup wall on first launch and the sign-in sheet.
+ * Apple, Google, GitHub or an emailed code, the same everywhere: the signup wall on first launch and the sign-in sheet.
  * Calls onSignedIn with whether the account already has an @username. With `art`, the picture fills the
  * top of the screen and the words and buttons sit together at the bottom, in thumb reach.
  */
@@ -36,12 +37,18 @@ export function SignInForm({
   onSignedIn: (hasUsername: boolean) => void;
 }) {
   const { colors } = useTheme();
+  // Sign in with Apple sits alongside Google and GitHub (App Store Guideline 4.8).
+  const [apple, setApple] = useState(false);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   /** The email field stays tucked away until they ask for it, so the first screen never opens a keyboard. */
   const [byEmail, setByEmail] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void appleSignInAvailable().then(setApple);
+  }, []);
 
   const done = async (how: () => Promise<unknown>) => {
     Keyboard.dismiss();
@@ -110,7 +117,8 @@ export function SignInForm({
         <View style={{ gap: 10 }}>
           {byEmail ? null : (
             <>
-          <Button label="Continue with Google" icon={<GoogleLogo />} disabled={busy} onPress={() => void done(signInWithGoogle)} />
+          {apple ? <Button label="Continue with Apple" icon={<AppleLogo color={colors.onAccent} />} disabled={busy} onPress={() => void done(signInWithApple)} /> : null}
+          <Button label="Continue with Google" icon={<GoogleLogo />} variant={apple ? 'secondary' : 'primary'} disabled={busy} onPress={() => void done(signInWithGoogle)} />
           <Button label="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} />
             </>
           )}
@@ -142,8 +150,16 @@ export function SignInForm({
         </View>
       )}
 
-      <T variant="caption" tone="tertiary" align="center" style={{ maxWidth: 300, alignSelf: 'center' }}>
-        {footer}
+      <T variant="caption" tone="tertiary" align="center" style={{ maxWidth: 310, alignSelf: 'center' }}>
+        {footer} By continuing you agree to the{' '}
+        <T variant="caption" style={styles.link} onPress={() => void Linking.openURL(config.links.terms)} accessibilityRole="link">
+          Terms
+        </T>{' '}
+        and{' '}
+        <T variant="caption" style={styles.link} onPress={() => void Linking.openURL(config.links.privacy)} accessibilityRole="link">
+          Privacy Policy
+        </T>
+        .
       </T>
       </View>
     </View>
@@ -153,6 +169,7 @@ export function SignInForm({
 const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 12 },
   heroLeft: { gap: 10 },
+  link: { textDecorationLine: 'underline' },
   split: { flex: 1, justifyContent: 'space-between', gap: 24 },
   art: { flex: 1, justifyContent: 'center', minHeight: 260 },
   // Same height and shape as the buttons around it.

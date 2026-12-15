@@ -20,14 +20,14 @@
     <p>Tentey is a free, open-source note taker for iPhone published by Rocco Stoney ("we", "us"). This policy explains what Tentey collects, why, who it goes to, and your choices. The short version: Tentey records only when you turn it on, audio is deleted once your notes are written, your notes are readable only by your account, and we never sell your data or use it for advertising. Because the code is public at <a href="https://github.com/roccotvon/tentey">github.com/roccotvon/tentey</a>, you can check all of this yourself.</p>
 
     <h2>Audio and transcripts</h2>
-    <p>Tentey uses your microphone only while listening is on, including when your phone is locked or you switch apps, and iOS shows the recording indicator whenever it is. Recordings are cut into short stretches and sent to our server, which passes them to our speech-to-text provider (xAI) to be transcribed. The transcript is then sent to our AI provider (Anthropic) to write your note. Our server does not keep the audio. Once a note is written, the recording is deleted from your phone.</p>
+    <p>Tentey uses your microphone only while listening is on, including when your phone is locked or you switch apps, and iOS shows the recording indicator whenever it is. Recordings are cut into short stretches and sent to our server, which passes them to our speech-to-text provider (xAI) to be transcribed. The transcript is then sent to our AI provider (xAI) to write your note. Our server does not keep the audio. Once a note is written, the recording is deleted from your phone.</p>
     <p>Recording laws differ by place, and some require everyone's consent. You are responsible for letting people know you are taking notes and for following the law where you are.</p>
 
     <h2>Your notes</h2>
     <p>Notes, including ones you write yourself, are stored on your iPhone and, when you are signed in, in your private copy in our database (Supabase, in the United States). The database only lets your account read, change or delete your notes. You can delete any note in the app, and "Delete all notes on this phone" in Settings removes them from the device.</p>
 
     <h2>Ask, recaps and memory</h2>
-    <p>When you ask Tentey a question or it writes your daily recap, your question and the notes and calendar events that are relevant to it are sent to Anthropic to write the answer. Facts you choose to keep in Memory are stored with your notes. We send AI providers only what a task needs, and we do not use your notes or audio to train models.</p>
+    <p>When you ask Tentey a question or it writes your daily recap, your question and the notes and calendar events that are relevant to it are sent to our AI provider (xAI) to write the answer. Facts you choose to keep in Memory are stored with your notes. We send AI providers only what a task needs, and we do not use your notes or audio to train models.</p>
 
     <h2>Calendar</h2>
     <p>With your permission, Tentey reads the calendars on your iPhone (including Google and Outlook accounts you added in iPhone Settings) to show your schedule, remind you before meetings, and name notes after the meeting they came from. Calendar data stays on your phone, except the titles and attendee names of events around a recording, which are sent along with its transcript so the note can be named and speakers identified. If you create or edit an event in Tentey, it is saved to the calendar you choose.</p>
@@ -36,7 +36,7 @@
     <p>You can use Tentey without an account. Signing in (with Apple, Google, or a one-time code sent to your email) lets your notes sync and lets teams find you. We receive an account identifier, your email address (with Apple this may be a private relay address) and, if provided, your name. You choose a public @username so people can add you to teams. You can delete your account at any time in Settings › Delete account, which permanently deletes your account and the data stored with it.</p>
 
     <h2>Teams</h2>
-    <p>When you share a note into a team, a copy of that note (not its audio or transcript) and your messages are visible to the members of that team. Team threads are readable only by their members. Leaving a team or having it deleted removes your access to it.</p>
+    <p>When you share a note into a team, a copy of that note (not its audio or transcript) and your messages are visible to the members of that team. Team threads are readable only by their members. Leaving a team or having it deleted removes your access to it. If you report a message, we keep the report, a copy of that message and who wrote it so we can review it. If you block someone, we keep that so their messages stay hidden from you.</p>
 
     <h2>Gmail and Outlook</h2>
     <p>If you connect Gmail or Outlook, Tentey asks for permission to <b>send email only</b> (Google's <code>gmail.send</code> scope, Microsoft's <code>Mail.Send</code>). Tentey cannot read, search, list, change or delete any email in your mailbox. You use this to send follow-ups and meeting invites that you have reviewed and chosen to send. The sign-in token is stored in your iPhone's keychain, and each email goes directly from your phone to Google or Microsoft: Tentey's servers never receive your token, your mailbox data or the emails you send. Your email address is shown in the app so you know which account is connected. Disconnect at any time in Settings › Email, or revoke access in your Google or Microsoft account settings.</p>
@@ -55,7 +55,7 @@
     <p>Reminders before meetings, notes-ready alerts and the evening digest are optional and can be turned off in the app or in iOS Settings. If you turn on the Face ID lock, Face ID is handled entirely by iOS; Tentey only learns whether it succeeded.</p>
 
     <h2>Who we share data with</h2>
-    <p>We do not sell your data. We share it only with the providers that run Tentey, for the purposes above: Supabase (database and sign-in), Vercel (our server), xAI (transcription), Anthropic (writing notes and answers), Sendblue (texting, only if you use it) and PostHog (analytics). Email you send goes from your phone to Google or Microsoft directly, under their own privacy policies. We may disclose information if the law requires it.</p>
+    <p>We do not sell your data. We share it only with the providers that run Tentey, for the purposes above: Supabase (database and sign-in), Vercel (our server), xAI (transcription, and the AI that writes notes, answers and agent replies), Expo (delivering push notifications), Sendblue (texting, only if you use it) and PostHog (analytics). Email you send goes from your phone to Google or Microsoft directly, under their own privacy policies. We may disclose information if the law requires it.</p>
 
     <h2>Children</h2>
     <p>Tentey is not directed to children under 13, and we do not knowingly collect personal information from them.</p>

@@ -34,6 +34,8 @@ type Settings = {
   appLock: boolean;
   /** Onboarding answers: where they heard of Tentey and what their team is like. Agents read `team` as context. */
   about: { source: string; size: string; role: string; team: string };
+  /** Whether they've agreed to send recordings, notes and team messages to the AI provider (xAI). Guideline 5.1.2(i). */
+  aiConsent: boolean;
   set: (patch: Partial<Omit<Settings, 'set' | 'reset'>>) => void;
   reset: () => void;
 };
@@ -55,6 +57,7 @@ const initial = {
   vocabulary: [] as string[],
   appLock: false,
   about: { source: '', size: '', role: '', team: '' },
+  aiConsent: false,
 };
 
 export const useSettings = create<Settings>()(

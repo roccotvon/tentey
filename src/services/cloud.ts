@@ -3,7 +3,10 @@ import { z } from 'zod';
 
 import { SECTION_ICONS, type Turn } from '@/domain/types';
 import { config } from '@/lib/config';
+import { Alert } from 'react-native';
+
 import { accessToken } from '@/services/auth';
+import { useSettings } from '@/state/settings';
 
 /**
  * Tentey's AI server (server/). One brain model writes everything; a speech model turns audio to
@@ -33,7 +36,33 @@ async function auth(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+/** What leaves the phone for the AI, in the words the consent screen and Settings use. */
+export const AI_DISCLOSURE =
+  'Tentey sends your recordings, notes and the team messages you call an agent into to xAI, our AI provider, to transcribe them and write notes, answers and replies. xAI doesn’t train on them. Audio is deleted once it’s transcribed.';
+
+let asking: Promise<boolean> | null = null;
+/** Said "Not now" since the app opened: don't ask again until next time (retries would nag). */
+let declined = false;
+/** Asks once, the first time something would go to the AI, if they haven't agreed yet. */
+export function aiAllowed(): Promise<boolean> {
+  if (useSettings.getState().aiConsent) return Promise.resolve(true);
+  if (declined) return Promise.resolve(false);
+  asking ??= new Promise<boolean>((resolve) =>
+    Alert.alert('Use Tentey’s AI?', AI_DISCLOSURE, [
+      { text: 'Not now', style: 'cancel', onPress: () => ((declined = true), resolve(false)) },
+      { text: 'Allow', onPress: () => (useSettings.getState().set({ aiConsent: true }), resolve(true)) },
+    ]),
+  ).finally(() => (asking = null));
+  return asking;
+}
+
+async function requireAi(): Promise<void> {
+  if (!(await aiAllowed())) throw new CloudError(0, 'AI is off. Turn it on in Settings, under Privacy.', 'no_consent');
+}
+
 async function postJson<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
+  // Everything here goes to the AI except team push notifications.
+  if (path !== '/api/notify') await requireAi();
   let res: Response;
   try {
     res = await fetch(`${base()}${path}`, {
@@ -72,6 +101,7 @@ export async function transcribe(uri: string, hint: string[] = []): Promise<{ te
     throw new CloudError(0, 'Could not read the recording');
   }
   if (!audio.byteLength) return { text: '', turns: [] };
+  await requireAi();
   let res: Response;
   try {
     res = await fetch(`${base()}/api/transcribe`, {
@@ -195,6 +225,7 @@ export function notifyTeam(teamId: string, messageId: string): void {
 }
 
 export function explain(e: unknown): string {
+  if (e instanceof CloudError && e.code === 'no_consent') return e.message;
   const status = e instanceof CloudError ? e.status : 0;
   if (status === 401) return 'Sign in (Settings) so Tentey can write this up.';
   if (status === 402) return 'Tentey couldn’t write this up just now. Your audio is kept, so it will try again.';

@@ -13,6 +13,7 @@ import { deleteAccount, signOut, useAuth } from '@/services/auth';
 import { connectDeviceCalendars, useCalendar } from '@/services/calendar';
 import { notifyPermission } from '@/services/notify';
 import { connectMail, disconnectMail, loadMailAccounts, mailReady, providerName, useMail, type MailProvider } from '@/services/mail';
+import { AI_DISCLOSURE } from '@/services/cloud';
 import { claudeLinkStatus, makeClaudeLink, phoneLinkCode, phoneLinkStatus, phoneUnlink, removeClaudeLink } from '@/services/social';
 import { useChat, useNotes, useSegments } from '@/state/notes';
 import { useSettings, type ThemePref } from '@/state/settings';
@@ -312,7 +313,8 @@ export default function Settings() {
         <Row label="Haptics" right={<Toggle value={s.haptics} onChange={(haptics) => s.set({ haptics })} label="Haptics" />} last />
       </Group>
 
-      <Group title="Privacy and support" footer="Your notes are only readable by your account. Team threads are visible only to the people in them." index={6}>
+      <Group title="Privacy and support" footer={`Your notes are only readable by your account. Team threads are visible only to the people in them. ${AI_DISCLOSURE}`} index={6}>
+        <Row icon={Sparkles} label="Use Tentey’s AI" right={<Toggle value={s.aiConsent} onChange={(aiConsent) => s.set({ aiConsent })} label="Use Tentey’s AI" />} />
         <Row
           icon={Lock}
           label="Lock with Face ID"

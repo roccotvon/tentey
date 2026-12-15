@@ -10,8 +10,9 @@ import { SignInForm } from '@/components/account/SignInForm';
 import { WelcomeArt } from '@/components/account/WelcomeArt';
 import { TentMark, TentTile } from '@/components/brand/TentMark';
 import { Button, Chip, T } from '@/components/ui';
-import { Bell, CalendarDays, Mail } from '@/components/ui/icons';
+import { Bell, CalendarDays, Mail, Sparkles } from '@/components/ui/icons';
 import { setPerson, track } from '@/lib/analytics';
+import { AI_DISCLOSURE } from '@/services/cloud';
 import { supabase } from '@/services/auth';
 import { calendarPermission, connectDeviceCalendars } from '@/services/calendar';
 import { connectMail, mailReady, providerName, type MailProvider } from '@/services/mail';
@@ -23,8 +24,8 @@ import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space, type as typeScale } from '@/theme/tokens';
 
-type Step = 'signup' | 'profile' | 'source' | 'team' | 'notifications' | 'calendar' | 'email';
-const SETUP: Step[] = ['source', 'team', 'notifications', 'calendar', 'email'];
+type Step = 'signup' | 'profile' | 'source' | 'team' | 'ai' | 'notifications' | 'calendar' | 'email';
+const SETUP: Step[] = ['source', 'team', 'ai', 'notifications', 'calendar', 'email'];
 
 /**
  * First launch: a signup wall, two quick questions (where they heard of Tentey, what their team is
@@ -86,7 +87,7 @@ export default function Onboarding() {
               art={<WelcomeArt />}
               title={'Every meeting,\nunder one tent.'}
               sub="Record it, get the to-dos, send the follow-up. Then talk it through with your team."
-              footer="Free and open source. By continuing you agree to the Terms and Privacy Policy at tentey.com."
+              footer="Free and open source."
               onSignedIn={afterAuth}
             />
           </View>
@@ -107,6 +108,23 @@ export default function Onboarding() {
           <SourceStep onDone={next} />
         ) : step === 'team' ? (
           <TeamStep onDone={next} />
+        ) : step === 'ai' ? (
+          <Ask
+            icon={Sparkles}
+            title="Tentey's AI"
+            sub={AI_DISCLOSURE}
+            fine="You can turn this off any time in Settings, under Privacy."
+            cta="Allow"
+            skipLabel="Don't allow"
+            onYes={async () => {
+              set({ aiConsent: true });
+              next();
+            }}
+            onSkip={() => {
+              set({ aiConsent: false });
+              next();
+            }}
+          />
         ) : step === 'notifications' ? (
           <Ask
             icon={Bell}
@@ -162,6 +180,7 @@ function Ask({
   cta,
   onYes,
   onSkip,
+  skipLabel = 'Not now',
   children,
 }: {
   icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
@@ -171,6 +190,7 @@ function Ask({
   cta?: string;
   onYes?: () => Promise<void>;
   onSkip: () => void;
+  skipLabel?: string;
   children?: React.ReactNode;
 }) {
   const { colors } = useTheme();
@@ -200,7 +220,7 @@ function Ask({
             }}
           />
         ) : null}
-        <Button label="Not now" variant="ghost" onPress={onSkip} />
+        <Button label={skipLabel} variant="ghost" onPress={onSkip} />
         {fine ? (
           <T variant="caption" tone="tertiary" align="center">
             {fine}

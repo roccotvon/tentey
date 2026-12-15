@@ -430,3 +430,41 @@ export async function removeClaudeLink(): Promise<void> {
   const { error } = await supabase.rpc('mcp_key_revoke');
   if (error) fail(error, 'Couldn’t turn it off.');
 }
+
+// ---------- reporting and blocking (App Store Guideline 1.2) ----------
+
+export type ReportReason = 'spam' | 'harassment' | 'inappropriate' | 'other';
+
+/** Files a report on a message. The server copies what was said and who said it. */
+export async function reportMessage(messageId: string, reason: ReportReason): Promise<void> {
+  const { error } = await supabase.from('content_reports').insert({ message_id: messageId, reason });
+  if (error) throw new Error('Couldn’t send the report. Try again.');
+  hidden.setState((s) => ({ ids: new Set(s.ids).add(messageId) }));
+}
+
+/** Messages you reported: hidden from you straight away. */
+export const hidden = create<{ ids: Set<string> }>()(() => ({ ids: new Set() }));
+
+/** People you've blocked. Their messages are hidden from you. */
+export const blocks = create<{ ids: Set<string>; loaded: boolean }>()(() => ({ ids: new Set(), loaded: false }));
+
+export async function loadBlocks(): Promise<void> {
+  const { data } = await supabase.from('user_blocks').select('blocked');
+  blocks.setState({ ids: new Set((data ?? []).map((r: { blocked: string }) => r.blocked)), loaded: true });
+}
+
+export async function blockUser(id: string): Promise<void> {
+  const { error } = await supabase.from('user_blocks').upsert({ blocked: id }, { onConflict: 'blocker,blocked', ignoreDuplicates: true });
+  if (error) throw new Error('Couldn’t block them. Try again.');
+  blocks.setState((s) => ({ ids: new Set(s.ids).add(id) }));
+}
+
+export async function unblockUser(id: string): Promise<void> {
+  const { error } = await supabase.from('user_blocks').delete().eq('blocked', id);
+  if (error) throw new Error('Couldn’t unblock them. Try again.');
+  blocks.setState((s) => {
+    const ids = new Set(s.ids);
+    ids.delete(id);
+    return { ids };
+  });
+}

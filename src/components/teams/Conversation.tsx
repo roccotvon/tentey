@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,11 +8,26 @@ import { TentTile } from '@/components/brand/TentMark';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
-import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Sparkles } from '@/components/ui/icons';
+import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Sparkles, X } from '@/components/ui/icons';
 import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
 import { callAgent, explain } from '@/services/cloud';
-import { AGENTS, calledAgent, people, postMessage, QUICK_REACTIONS, type AgentId, type Reaction, type TeamMessage } from '@/services/social';
+import {
+  AGENTS,
+  blockUser,
+  blocks,
+  calledAgent,
+  hidden,
+  loadBlocks,
+  people,
+  postMessage,
+  QUICK_REACTIONS,
+  reportMessage,
+  type AgentId,
+  type Reaction,
+  type ReportReason,
+  type TeamMessage,
+} from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { useUI, toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -260,6 +275,14 @@ export function Conversation({
   const [thinking, setThinking] = useState<AgentId | null>(null);
   const [menuFor, setMenuFor] = useState<TeamMessage | null>(null);
   const about = useSettings((st) => st.about.team);
+  // Messages you reported, and anything from people you blocked, never show.
+  const blocked = blocks((b) => b.ids);
+  const blocksLoaded = blocks((b) => b.loaded);
+  const reported = hidden((h) => h.ids);
+  useEffect(() => {
+    if (!blocksLoaded) void loadBlocks();
+  }, [blocksLoaded]);
+  const shown = useMemo(() => items.filter((m) => !reported.has(m.id) && !(m.author && blocked.has(m.author))), [items, reported, blocked]);
   const byMessage = useMemo(() => {
     const out: Record<string, Reaction[]> = {};
     for (const r of reactions ?? []) (out[r.message_id] ??= []).push(r);
@@ -311,16 +334,46 @@ export function Conversation({
   const pin = (m: TeamMessage) =>
     void onPin(m.id, !m.pinned_at).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t do that', { tone: 'warn' }));
 
+  const report = (m: TeamMessage) => {
+    const send = (reason: ReportReason) =>
+      void reportMessage(m.id, reason)
+        .then(() => toast('Reported. We review every report within 24 hours.'))
+        .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t report', { tone: 'warn' }));
+    Alert.alert('Report this message?', 'It’s hidden for you now, and we’ll review it within 24 hours.', [
+      { text: 'Spam', onPress: () => send('spam') },
+      { text: 'Harassment or hate', onPress: () => send('harassment') },
+      { text: 'Inappropriate', onPress: () => send('inappropriate') },
+      { text: 'Something else', onPress: () => send('other') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+  const block = (m: TeamMessage) => {
+    if (!m.author) return;
+    const who = people.getState().byId[m.author];
+    const name = who?.name || (who?.username ? `@${who.username}` : 'this person');
+    Alert.alert(`Block ${name}?`, 'You won’t see their messages anywhere in Tentey. They aren’t told.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Block',
+        style: 'destructive',
+        onPress: () =>
+          void blockUser(m.author as string)
+            .then(() => toast(`Blocked ${name}`))
+            .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t block', { tone: 'warn' })),
+      },
+    ]);
+  };
+
   return (
     <>
       <FlatList
         ref={list}
-        data={items}
+        data={shown}
         keyExtractor={(m) => m.id}
         contentContainerStyle={{ padding: space.gutter, gap: 12, flexGrow: 1 }}
         ListHeaderComponent={header}
         renderItem={({ item, index }) => {
-          const prev = items[index - 1];
+          const prev = shown[index - 1];
           const showAuthor = !prev || prev.author !== item.author || prev.agent !== item.agent || Date.parse(item.created_at) - Date.parse(prev.created_at) > 10 * 60_000;
           return (
             <Message
@@ -384,6 +437,20 @@ export function Conversation({
                       <T variant="callout">Reply</T>
                     </PressableScale>
                   )}
+                </View>
+              )}
+              {user && menuFor.author === user.id ? null : (
+                <View style={[styles.menuActions, { borderTopColor: colors.border }]}>
+                  <PressableScale haptic="tick" onPress={() => (setMenuFor(null), setTimeout(() => report(menuFor), 250))} style={styles.menuItem} accessibilityLabel="Report">
+                    <Shield size={17} color={colors.danger} strokeWidth={1.8} />
+                    <T variant="callout" style={{ color: colors.danger }}>Report</T>
+                  </PressableScale>
+                  {menuFor.author ? (
+                    <PressableScale haptic="tick" onPress={() => (setMenuFor(null), setTimeout(() => block(menuFor), 250))} style={styles.menuItem} accessibilityLabel="Block">
+                      <X size={17} color={colors.danger} strokeWidth={1.8} />
+                      <T variant="callout" style={{ color: colors.danger }}>Block</T>
+                    </PressableScale>
+                  ) : null}
                 </View>
               )}
             </Animated.View>
