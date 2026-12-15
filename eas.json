@@ -12,19 +12,22 @@
       },
       "env": {
         "APP_VARIANT": "development"
-      }
+      },
+      "environment": "development"
     },
     "preview": {
       "distribution": "internal",
       "ios": {
         "resourceClass": "default"
-      }
+      },
+      "environment": "preview"
     },
     "production": {
       "autoIncrement": true,
       "ios": {
         "resourceClass": "default"
-      }
+      },
+      "environment": "production"
     }
   },
   "submit": {

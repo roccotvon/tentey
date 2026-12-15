@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NoteBanner } from '@/components/notes/Banner';
@@ -142,7 +142,10 @@ export default function NoteScreen() {
         label: 'Delete note',
         destructive: true,
         onPress: () =>
-          showMenu([{ label: 'Delete permanently', destructive: true, onPress: () => (deleteNote(note.id), router.back()) }], 'This deletes the note and its transcript from this phone.'),
+          Alert.alert('Delete this note?', 'It’s deleted from this phone and your account, with its recording and transcript. Copies you shared in a team stay there.', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Delete', style: 'destructive', onPress: () => (deleteNote(note.id), router.back(), toast('Note deleted')) },
+          ]),
       },
     ]);
 

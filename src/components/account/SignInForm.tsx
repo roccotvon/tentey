@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Keyboard, Linking, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Linking, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
@@ -37,6 +37,8 @@ export function SignInForm({
   onSignedIn: (hasUsername: boolean) => void;
 }) {
   const { colors } = useTheme();
+  // Small phones (iPhone SE, mini): a smaller headline so the picture still has room.
+  const short = useWindowDimensions().height < 760;
   // Sign in with Apple sits alongside Google and GitHub (App Store Guideline 4.8).
   const [apple, setApple] = useState(false);
   const [email, setEmail] = useState('');
@@ -80,11 +82,11 @@ export function SignInForm({
 
   return (
     <View style={art ? styles.split : { gap: 32 }}>
-      {art && !sent && !byEmail ? <View style={styles.art}>{art}</View> : null}
-      <View style={{ gap: 28 }}>
+      {art && !sent && !byEmail ? <FitArt>{art}</FitArt> : null}
+      <View style={{ gap: short ? 18 : 24 }}>
       <View style={art ? styles.heroLeft : styles.hero}>
         {art ? null : <TentTile size={64} />}
-        <T variant={art ? 'serifHero' : 'serifTitle'} align={art ? 'left' : 'center'}>
+        <T variant={art && !short ? 'serifHero' : 'serifTitle'} align={art ? 'left' : 'center'}>
           {sent ? 'Check your email' : title}
         </T>
         <T variant="callout" tone="secondary" align={art ? 'left' : 'center'} style={{ maxWidth: 320 }}>
@@ -117,9 +119,21 @@ export function SignInForm({
         <View style={{ gap: 10 }}>
           {byEmail ? null : (
             <>
-          {apple ? <Button label="Continue with Apple" icon={<AppleLogo color={colors.onAccent} />} disabled={busy} onPress={() => void done(signInWithApple)} /> : null}
-          <Button label="Continue with Google" icon={<GoogleLogo />} variant={apple ? 'secondary' : 'primary'} disabled={busy} onPress={() => void done(signInWithGoogle)} />
-          <Button label="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} />
+          {apple ? (
+            <>
+              <Button label="Continue with Apple" icon={<AppleLogo color={colors.onAccent} />} disabled={busy} onPress={() => void done(signInWithApple)} />
+              {/* Side by side so the picture above still fits on small iPhones. */}
+              <View style={styles.pair}>
+                <Button label="Google" accessibilityLabel="Continue with Google" icon={<GoogleLogo />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGoogle)} style={styles.half} />
+                <Button label="GitHub" accessibilityLabel="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} style={styles.half} />
+              </View>
+            </>
+          ) : (
+            <>
+              <Button label="Continue with Google" icon={<GoogleLogo />} disabled={busy} onPress={() => void done(signInWithGoogle)} />
+              <Button label="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} />
+            </>
+          )}
             </>
           )}
 {byEmail ? (
@@ -144,7 +158,7 @@ export function SignInForm({
             </Animated.View>
           ) : (
             <Animated.View entering={FadeIn.duration(200)}>
-              <Button label="Continue with email" variant="ghost" disabled={busy} onPress={() => setByEmail(true)} />
+              <Button label="Continue with email" variant="ghost" size={short ? 'md' : 'lg'} disabled={busy} onPress={() => setByEmail(true)} />
             </Animated.View>
           )}
         </View>
@@ -166,12 +180,30 @@ export function SignInForm({
   );
 }
 
+/** The art is drawn ART_HEIGHT tall; this scales it down to whatever space the screen has left. */
+const ART_HEIGHT = 318;
+function FitArt({ children }: { children: ReactNode }) {
+  const [room, setRoom] = useState(0);
+  const scale = Math.min(1, room / ART_HEIGHT);
+  return (
+    <View style={styles.art} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
+      {/* Too little room to read it (tiny screens, big text): leave the space empty rather than squash it. */}
+      {scale >= 0.4 ? (
+        // Absolutely placed, so the art takes only the space that's left and never pushes the buttons down.
+        <View style={{ position: 'absolute', left: 0, right: 0, top: (room - ART_HEIGHT) / 2, height: ART_HEIGHT, transform: [{ scale }] }}>{children}</View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 12 },
   heroLeft: { gap: 10 },
   link: { textDecorationLine: 'underline' },
-  split: { flex: 1, justifyContent: 'space-between', gap: 24 },
-  art: { flex: 1, justifyContent: 'center', minHeight: 260 },
+  pair: { flexDirection: 'row', gap: 10 },
+  half: { flex: 1, paddingHorizontal: 12 },
+  split: { flex: 1, justifyContent: 'space-between', gap: 16 },
+  art: { flex: 1, minHeight: 0 },
   // Same height and shape as the buttons around it.
   input: { height: 58, borderRadius: radius.pill, paddingHorizontal: 22, borderWidth: StyleSheet.hairlineWidth },
   code: { borderRadius: 14, paddingVertical: 14, textAlign: 'center', letterSpacing: 10 },

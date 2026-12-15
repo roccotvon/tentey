@@ -190,7 +190,7 @@ export default function Settings() {
   };
 
   const wipe = () =>
-    Alert.alert('Delete all notes?', 'Every note, memory and chat on this phone is removed. This can’t be undone.', [
+    Alert.alert('Delete all your notes?', 'Every note is deleted from this phone and your account, with its recording and transcript, and your chats with Tentey are cleared. Notes you shared in a team stay there. This can’t be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete all',
@@ -329,7 +329,7 @@ export default function Settings() {
             />
           }
         />
-        <Row icon={Trash2} label="Delete all notes on this phone" onPress={wipe} />
+        <Row icon={Trash2} label="Delete all notes" onPress={wipe} />
         <Row icon={Shield} label="Privacy policy" onPress={() => void Linking.openURL(config.links.privacy)} />
         <Row icon={Info} label="Terms" onPress={() => void Linking.openURL(config.links.terms)} />
         <Row icon={Mail} label="Contact support" onPress={() => void Linking.openURL(`mailto:${config.links.supportEmail}`)} last={!user} />

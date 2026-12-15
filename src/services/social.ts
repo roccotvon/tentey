@@ -267,6 +267,13 @@ export async function loadThread(teamId: string, limit = 300): Promise<TeamMessa
   return list;
 }
 
+/** Deletes one of your own messages (and the replies under it) for everyone in the team. */
+export async function deleteMessage(id: string): Promise<void> {
+  const { error } = await supabase.from('team_messages').delete().eq('id', id);
+  if (error) throw new Error('Couldn’t delete that message. Try again.');
+  hidden.setState((s) => ({ ids: new Set(s.ids).add(id) }));
+}
+
 /** Posts to the thread (or, with replyTo, under a message) and returns the new message's id. */
 export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string): Promise<string> {
   const snapshot: SharedNote | null = note

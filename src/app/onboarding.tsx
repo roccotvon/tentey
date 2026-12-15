@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileForm } from '@/components/account/ProfileForm';
 import { SignInForm } from '@/components/account/SignInForm';
 import { WelcomeArt } from '@/components/account/WelcomeArt';
-import { TentMark, TentTile } from '@/components/brand/TentMark';
+import { TentTile } from '@/components/brand/TentMark';
 import { Button, Chip, T } from '@/components/ui';
 import { Bell, CalendarDays, Mail, Sparkles } from '@/components/ui/icons';
 import { setPerson, track } from '@/lib/analytics';
@@ -80,7 +80,7 @@ export default function Onboarding() {
         {step === 'signup' ? (
           <View style={{ flex: 1, gap: 8 }}>
             <View style={styles.brand}>
-              <TentMark size={24} />
+              <TentTile size={30} />
               <T variant="title3">Tentey</T>
             </View>
             <SignInForm

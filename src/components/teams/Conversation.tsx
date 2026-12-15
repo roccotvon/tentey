@@ -8,13 +8,14 @@ import { TentTile } from '@/components/brand/TentMark';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
-import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Sparkles, X } from '@/components/ui/icons';
+import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Sparkles, Trash2, X } from '@/components/ui/icons';
 import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
 import { callAgent, explain } from '@/services/cloud';
 import {
   AGENTS,
   blockUser,
+  deleteMessage,
   blocks,
   calledAgent,
   hidden,
@@ -347,6 +348,15 @@ export function Conversation({
       { text: 'Cancel', style: 'cancel' },
     ]);
   };
+  const remove = (m: TeamMessage) =>
+    Alert.alert('Delete this message?', m.reply_to ? 'It’s removed for everyone in the team.' : 'It’s removed for everyone in the team, with any replies under it.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => void deleteMessage(m.id).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t delete', { tone: 'warn' })),
+      },
+    ]);
   const block = (m: TeamMessage) => {
     if (!m.author) return;
     const who = people.getState().byId[m.author];
@@ -439,7 +449,14 @@ export function Conversation({
                   )}
                 </View>
               )}
-              {user && menuFor.author === user.id ? null : (
+              {user && menuFor.author === user.id ? (
+                <View style={[styles.menuActions, { borderTopColor: colors.border }]}>
+                  <PressableScale haptic="tick" onPress={() => (setMenuFor(null), setTimeout(() => remove(menuFor), 250))} style={styles.menuItem} accessibilityLabel="Delete">
+                    <Trash2 size={17} color={colors.danger} strokeWidth={1.8} />
+                    <T variant="callout" style={{ color: colors.danger }}>Delete</T>
+                  </PressableScale>
+                </View>
+              ) : (
                 <View style={[styles.menuActions, { borderTopColor: colors.border }]}>
                   <PressableScale haptic="tick" onPress={() => (setMenuFor(null), setTimeout(() => report(menuFor), 250))} style={styles.menuItem} accessibilityLabel="Report">
                     <Shield size={17} color={colors.danger} strokeWidth={1.8} />
