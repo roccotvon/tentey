@@ -37,7 +37,7 @@ const brief = (n: Note): BriefNote => ({
   startedAt: new Date(n.startedAt).toISOString(),
 });
 
-const ev = (e: CalEvent): EventIn => ({ title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), location: e.location });
+const ev = (e: CalEvent): EventIn => ({ title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), ...(e.location ? { location: e.location } : {}) });
 
 /** The notes most likely to answer `q`: shared words weigh most, recent notes break ties. */
 export function relevantNotes(q: string, notes: Note[], limit = 14): Note[] {

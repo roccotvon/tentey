@@ -8,7 +8,7 @@ import { z } from 'zod';
 export const CalendarPickRequest = z.object({
   event: z.object({
     title: z.string().trim().min(1).max(300),
-    notes: z.string().max(2_000).optional(),
+    notes: z.string().max(2_000).nullish().transform((v) => v ?? undefined),
     attendees: z.array(z.string().max(160)).max(40).optional(),
     start: z.string().max(40),
   }),

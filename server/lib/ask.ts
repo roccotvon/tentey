@@ -20,7 +20,7 @@ export const AskRequest = z.object({
   context: z.object({
     notes: z.array(NoteRef).max(500).default([]),
     events: z
-      .array(z.object({ title: z.string().max(300), start: IsoDate, end: IsoDate, location: z.string().max(300).optional() }))
+      .array(z.object({ title: z.string().max(300), start: IsoDate, end: IsoDate, location: z.string().max(300).nullish().transform((v) => v ?? undefined) }))
       .max(300)
       .default([]),
     memories: z.array(z.string().max(1_000)).max(500).default([]),

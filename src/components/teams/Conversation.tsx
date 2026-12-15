@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ComponentRef } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -10,12 +10,11 @@ import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { EdgeFade, IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
 import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Trash2, X } from '@/components/ui/icons';
-import { alert, menu, prompt } from '@/lib/dialog';
+import { alert } from '@/lib/dialog';
 import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
 import { CloudError, explain } from '@/services/cloud';
 import {
-  AGENT_ACTIONS,
   AGENTS,
   agentName,
   askAgent,
@@ -311,16 +310,46 @@ export function Conversation({
   const list = useRef<FlatList<TeamMessage>>(null);
   const where = replyTo ? 'thread' : 'channel';
 
+  // Stay at the newest message once the list has laid it out; opening the chat jumps straight there.
+  const settled = useRef(false);
+  const follow = () => {
+    if (!items.length) return;
+    list.current?.scrollToEnd({ animated: settled.current });
+    settled.current = true;
+  };
   useEffect(() => {
-    if (items.length) setTimeout(() => list.current?.scrollToEnd({ animated: true }), 50);
     // The agent's reply arrived through the live feed.
     if (thinking && items[items.length - 1]?.agent === thinking) setThinking(null);
   }, [items, thinking]);
+
+  /** "@tentey", "@recap" or "@draft" anywhere in a message calls that agent to answer it. */
+  const mentioned = (body: string): AgentId | null => {
+    const m = /(?:^|\s)@(tentey|recap|draft)\b/i.exec(body);
+    return m ? (m[1].toLowerCase() as AgentId) : null;
+  };
 
   const send = async () => {
     const body = draft.trim();
     if (!body) return;
     setDraft('');
+    const agent = mentioned(body);
+    if (agent) {
+      setThinking(agent);
+      try {
+        await askAgent(teamId, agent, body, { channelId, replyTo }, about);
+        // Normally the reply arriving clears this; an agent that only reacted posts no reply.
+        setTimeout(() => setThinking((cur) => (cur === agent ? null : cur)), 1500);
+      } catch (e) {
+        setThinking(null);
+        if (e instanceof CloudError) toast(`${agentName(agent)} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
+        else {
+          // The message itself didn't post: give back what was typed.
+          setDraft(body);
+          toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
+        }
+      }
+      return;
+    }
     try {
       await postMessage(teamId, body, undefined, replyTo, channelId);
     } catch (e) {
@@ -329,38 +358,12 @@ export function Conversation({
     }
   };
 
-  /** One of the Tentey button's actions: what you typed goes to the agent, or a short request does. */
-  const runAgent = async (action: (typeof AGENT_ACTIONS)[number]) => {
-    const typed = draft.trim();
-    let body = typed || action.request?.(where) || '';
-    if (!body) {
-      const q = await prompt('Ask Tentey', { message: `Tentey answers from what’s been said and shared in this ${where}.`, placeholder: 'What do you want to know?', confirm: 'Ask' });
-      if (!q) return;
-      body = q;
-    }
-    if (typed) setDraft('');
-    setThinking(action.agent);
-    try {
-      await askAgent(teamId, action.agent, body, { channelId, replyTo }, about);
-      // Normally the reply arriving clears this; an agent that only reacted posts no reply.
-      setTimeout(() => setThinking((cur) => (cur === action.agent ? null : cur)), 1500);
-    } catch (e) {
-      setThinking(null);
-      if (e instanceof CloudError) {
-        toast(`${agentName(action.agent)} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
-      } else {
-        // The message itself didn't post: give back what was typed.
-        if (typed) setDraft(typed);
-        toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
-      }
-    }
+  /** The Tentey button puts "@tentey " at the start of the message and opens the keyboard. */
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const tentey = () => {
+    setDraft((d) => (mentioned(d) ? d : `@tentey ${d.trimStart()}`));
+    input.current?.focus();
   };
-
-  const tentey = () =>
-    menu(
-      AGENT_ACTIONS.map((a) => ({ label: a.label(where), onPress: () => void runAgent(a) })),
-      draft.trim() ? 'Send what you typed to Tentey' : `Tentey reads this ${where} only`,
-    );
 
   const openReplies = (m: TeamMessage) => router.push({ pathname: '/team/thread', params: { id: teamId, msg: m.id } });
   const actions = (m: TeamMessage) => {
@@ -417,6 +420,7 @@ export function Conversation({
           ref={list}
           data={shown}
           keyExtractor={(m) => m.id}
+          onContentSizeChange={follow}
           contentContainerStyle={{ padding: space.gutter, gap: 12, flexGrow: 1 }}
           ListHeaderComponent={header}
           renderItem={({ item, index }) => {
@@ -524,17 +528,18 @@ export function Conversation({
           hitSlop={8}
           disabled={Boolean(thinking)}
           onPress={tentey}
-          accessibilityLabel="Tentey"
-          accessibilityHint={`Ask Tentey, recap this ${where} or draft a follow-up`}
+          accessibilityLabel="Mention Tentey"
+          accessibilityHint={`Starts your message with @tentey, so Tentey answers from this ${where}`}
           style={styles.tentey}
         >
           <TentTile size={34} live={Boolean(thinking)} />
         </PressableScale>
         <View style={[styles.field, { backgroundColor: colors.surface }]}>
           <TextInput
+            ref={input}
             value={draft}
             onChangeText={setDraft}
-            placeholder={replyTo ? 'Reply' : `Message #${channelName}`}
+            placeholder={replyTo ? 'Reply, or @tentey' : `Message #${channelName}, or @tentey`}
             placeholderTextColor={colors.textTertiary}
             multiline
             style={[inputType.callout, { flex: 1, color: colors.text, maxHeight: 120, paddingVertical: 8 }]}

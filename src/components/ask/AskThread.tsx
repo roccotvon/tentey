@@ -39,11 +39,11 @@ const dayStamp = (t: number) => {
 function TypingDots() {
   const { colors } = useTheme();
   return (
-    <View style={[styles.theirs, styles.typing, { backgroundColor: colors.surface }]}>
+    <Animated.View entering={FadeIn.duration(200)} style={[styles.theirs, styles.typing, { backgroundColor: colors.surface }]}>
       {[0, 1, 2].map((i) => (
         <Dot key={i} delay={i * 160} color={colors.textTertiary} />
       ))}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -106,7 +106,7 @@ function ReplyText({ text, failed }: { text: string; failed?: boolean }) {
   );
 }
 
-function Bubble({ m, first, last }: { m: ChatMessage; first: boolean; last: boolean }) {
+function Bubble({ m, first, last, fresh }: { m: ChatMessage; first: boolean; last: boolean; fresh: boolean }) {
   const { colors } = useTheme();
   const notes = useNotes((s) => s.notes);
   const mine = m.role === 'user';
@@ -118,7 +118,7 @@ function Bubble({ m, first, last }: { m: ChatMessage; first: boolean; last: bool
     ? { borderTopRightRadius: first ? 20 : 6, borderBottomRightRadius: last ? 6 : 20 }
     : { borderTopLeftRadius: first ? 20 : 6, borderBottomLeftRadius: last ? 6 : 20 };
   return (
-    <Animated.View entering={FadeIn.duration(180)} style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
+    <Animated.View entering={fresh ? FadeIn.duration(200) : undefined} style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
       {shared ? <NoteChip note={shared} /> : null}
       {m.text ? (
         <View style={[mine ? styles.mine : styles.theirs, corner, { backgroundColor: mine ? colors.text : colors.surface }]}>
@@ -178,10 +178,14 @@ export function AskThread() {
       'Ask about',
     );
 
-  useEffect(() => {
-    const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 60);
-    return () => clearTimeout(t);
-  }, [messages.length, waiting]);
+  // Follow the conversation: whenever the content grows (a new text, the dots, a reply landing),
+  // scroll once it has been laid out, so it never stops short. Opening the chat jumps straight there.
+  const opened = useRef(Date.now());
+  const settled = useRef(false);
+  const follow = () => {
+    scroll.current?.scrollToEnd({ animated: settled.current });
+    settled.current = true;
+  };
 
   const send = (question = text) => {
     if ((!question.trim() && !attached) || waiting) return;
@@ -218,6 +222,7 @@ export function AskThread() {
           ref={scroll}
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 16, gap: 3, flexGrow: 1, justifyContent: 'flex-end' }}
+          onContentSizeChange={follow}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -236,7 +241,7 @@ export function AskThread() {
                       {dayStamp(m.at)}
                     </T>
                   ) : null}
-                  <Bubble m={m} first={first} last={last} />
+                  <Bubble m={m} first={first} last={last} fresh={m.at >= opened.current} />
                 </View>
               );
             })

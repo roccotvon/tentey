@@ -9,7 +9,7 @@ export const EmailRequest = z.object({
     title: z.string().max(300),
     summary: z.string().max(4000).default(''),
     people: z.array(z.string().max(120)).max(40).default([]),
-    blocks: z.array(z.object({ type: z.string().max(20), text: z.string().max(4000), done: z.boolean().optional(), due: z.string().max(40).optional() })).max(400).default([]),
+    blocks: z.array(z.object({ type: z.string().max(20), text: z.string().max(4000), done: z.boolean().optional(), due: z.string().max(40).nullish().transform((v) => v ?? undefined) })).max(400).default([]),
   }),
   /** Who's sending, so it can be signed. */
   sender: z.string().max(120).default(''),

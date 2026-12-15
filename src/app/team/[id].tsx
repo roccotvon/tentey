@@ -160,11 +160,6 @@ export default function TeamScreen() {
               </T>
               <ChevronDown size={15} color={colors.textSecondary} strokeWidth={2} />
             </View>
-            {view === 'chat' ? (
-              <T variant="caption" tone="tertiary" numberOfLines={1}>
-                #{channelName}
-              </T>
-            ) : null}
           </PressableScale>
           <IconButton icon={Settings2} label="Team settings" onPress={settings} />
         </View>
