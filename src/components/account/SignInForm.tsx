@@ -1,49 +1,47 @@
-import { useEffect, useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { Button, T } from '@/components/ui';
-import { AppleLogo, GitHubLogo, GoogleLogo } from '@/components/brand/ProviderLogos';
-import { appleSignInAvailable, sendEmailCode, signInWithApple, signInWithGitHub, signInWithGoogle, verifyEmailCode } from '@/services/auth';
+import { GitHubLogo, GoogleLogo } from '@/components/brand/ProviderLogos';
+import { sendEmailCode, signInWithGitHub, signInWithGoogle, verifyEmailCode } from '@/services/auth';
 import { myProfile } from '@/services/social';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, type as typeScale } from '@/theme/tokens';
 
-/** The user closed Apple's or Google's sheet: not an error worth a toast. */
+/** The user closed Google's or GitHub's sheet: not an error worth a toast. */
 const cancelled = (e: unknown) => {
   const code = (e as { code?: string })?.code;
   return code === 'ERR_REQUEST_CANCELED' || code === 'ERR_CANCELED';
 };
 
 /**
- * Apple, Google or an emailed code, the same everywhere: the signup wall on first launch and the sign-in sheet.
- * Calls onSignedIn with whether the account already has an @username.
+ * Google, GitHub or an emailed code, the same everywhere: the signup wall on first launch and the sign-in sheet.
+ * Calls onSignedIn with whether the account already has an @username. With `art`, the picture fills the
+ * top of the screen and the words and buttons sit together at the bottom, in thumb reach.
  */
 export function SignInForm({
   title,
   sub,
   footer = 'Tentey is free and open source.',
+  art,
   onSignedIn,
 }: {
   title: string;
   sub: string;
   footer?: string;
+  art?: ReactNode;
   onSignedIn: (hasUsername: boolean) => void;
 }) {
   const { colors } = useTheme();
-  const [apple, setApple] = useState(false);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   /** The email field stays tucked away until they ask for it, so the first screen never opens a keyboard. */
   const [byEmail, setByEmail] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    void appleSignInAvailable().then(setApple);
-  }, []);
 
   const done = async (how: () => Promise<unknown>) => {
     Keyboard.dismiss();
@@ -74,13 +72,15 @@ export function SignInForm({
   };
 
   return (
-    <View style={{ gap: 32 }}>
-      <View style={styles.hero}>
-        <TentTile size={64} />
-        <T variant="serifTitle" align="center">
+    <View style={art ? styles.split : { gap: 32 }}>
+      {art && !sent && !byEmail ? <View style={styles.art}>{art}</View> : null}
+      <View style={{ gap: 28 }}>
+      <View style={art ? styles.heroLeft : styles.hero}>
+        {art ? null : <TentTile size={64} />}
+        <T variant={art ? 'serifHero' : 'serifTitle'} align={art ? 'left' : 'center'}>
           {sent ? 'Check your email' : title}
         </T>
-        <T variant="callout" tone="secondary" align="center" style={{ maxWidth: 300 }}>
+        <T variant="callout" tone="secondary" align={art ? 'left' : 'center'} style={{ maxWidth: 320 }}>
           {sent ? `Enter the 6-digit code sent to ${email.trim()}.` : sub}
         </T>
       </View>
@@ -110,8 +110,7 @@ export function SignInForm({
         <View style={{ gap: 10 }}>
           {byEmail ? null : (
             <>
-          {apple ? <Button label="Continue with Apple" icon={<AppleLogo color={colors.onAccent} />} disabled={busy} onPress={() => void done(signInWithApple)} /> : null}
-          <Button label="Continue with Google" icon={<GoogleLogo />} variant={apple ? 'secondary' : 'primary'} disabled={busy} onPress={() => void done(signInWithGoogle)} />
+          <Button label="Continue with Google" icon={<GoogleLogo />} disabled={busy} onPress={() => void done(signInWithGoogle)} />
           <Button label="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} />
             </>
           )}
@@ -146,12 +145,16 @@ export function SignInForm({
       <T variant="caption" tone="tertiary" align="center" style={{ maxWidth: 300, alignSelf: 'center' }}>
         {footer}
       </T>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 12 },
+  heroLeft: { gap: 10 },
+  split: { flex: 1, justifyContent: 'space-between', gap: 24 },
+  art: { flex: 1, justifyContent: 'center', minHeight: 260 },
   // Same height and shape as the buttons around it.
   input: { height: 58, borderRadius: radius.pill, paddingHorizontal: 22, borderWidth: StyleSheet.hairlineWidth },
   code: { borderRadius: 14, paddingVertical: 14, textAlign: 'center', letterSpacing: 10 },

@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProfileForm } from '@/components/account/ProfileForm';
 import { SignInForm } from '@/components/account/SignInForm';
-import { TentTile } from '@/components/brand/TentMark';
+import { WelcomeArt } from '@/components/account/WelcomeArt';
+import { TentMark, TentTile } from '@/components/brand/TentMark';
 import { Button, Chip, T } from '@/components/ui';
 import { Bell, CalendarDays, Mail } from '@/components/ui/icons';
 import { setPerson, track } from '@/lib/analytics';
@@ -76,10 +77,15 @@ export default function Onboarding() {
       <Pressable accessible={false} onPress={Keyboard.dismiss} style={{ flex: 1 }}>
       <Animated.View key={step} entering={FadeIn.duration(260)} style={styles.body}>
         {step === 'signup' ? (
-          <View style={styles.center}>
+          <View style={{ flex: 1, gap: 8 }}>
+            <View style={styles.brand}>
+              <TentMark size={24} />
+              <T variant="title3">Tentey</T>
+            </View>
             <SignInForm
-              title="The hub for every meeting."
-              sub="Record meetings, send the follow-up in one tap, and talk it through with your team."
+              art={<WelcomeArt />}
+              title={'Every meeting,\nunder one tent.'}
+              sub="Record it, get the to-dos, send the follow-up. Then talk it through with your team."
               footer="Free and open source. By continuing you agree to the Terms and Privacy Policy at tentey.com."
               onSignedIn={afterAuth}
             />
@@ -349,6 +355,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: space.gutter },
   body: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
   center: { flex: 1, justifyContent: 'center', gap: 22 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4 },
   ask: { flex: 1, justifyContent: 'space-between', paddingTop: 40 },
   hero: { alignItems: 'center', gap: 12 },
   badge: { width: 72, height: 72, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
