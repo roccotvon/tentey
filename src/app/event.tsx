@@ -1,0 +1,111 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Alert, StyleSheet, TextInput, View } from 'react-native';
+
+import { LENGTHS, lengthLabel, Stepper } from '@/components/calendar/Stepper';
+import { Button, Chip, PageHeader, SheetScreen, T } from '@/components/ui';
+import { addDays, fromDateKey, toDateKey, todayKey } from '@/lib/time';
+import { addEvent, deleteEvent, lastPlacement, updateEvent, useCalendar } from '@/services/calendar';
+import { toast } from '@/state/ui';
+import { useTheme } from '@/theme/ThemeProvider';
+import { type as typeScale } from '@/theme/tokens';
+
+
+/** Add an event, or change or cancel one of yours. Changes go straight to the real calendar. */
+export default function EventSheet() {
+  const { id, day } = useLocalSearchParams<{ id?: string; day?: string }>();
+  const { colors } = useTheme();
+  const byDay = useCalendar((s) => s.byDay);
+  const existing = useMemo(() => (id ? Object.values(byDay).flat().find((e) => e.id === id) : undefined), [byDay, id]);
+
+  const initial = useMemo(() => {
+    if (existing) return new Date(existing.start);
+    const d = fromDateKey(day ?? todayKey());
+    const now = new Date();
+    d.setHours(Math.min(22, now.getHours() + 1), 0, 0, 0);
+    return d;
+  }, [existing, day]);
+
+  const [title, setTitle] = useState(existing?.title ?? '');
+  const [start, setStart] = useState(initial);
+  const [minutes, setMinutes] = useState(existing ? Math.max(5, Math.round((existing.end - existing.start) / 60_000)) : 30);
+  const [busy, setBusy] = useState(false);
+  const readOnly = Boolean(existing && (!existing.editable || !existing.eventId));
+
+  const shiftDay = (n: number) => setStart((d) => {
+    const k = addDays(toDateKey(d), n);
+    const next = fromDateKey(k);
+    next.setHours(d.getHours(), d.getMinutes(), 0, 0);
+    return next;
+  });
+  const shiftTime = (m: number) => setStart((d) => new Date(d.getTime() + m * 60_000));
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const end = new Date(start.getTime() + minutes * 60_000);
+      if (existing?.eventId) await updateEvent(existing.eventId, { title: title.trim(), start, end });
+      else if (!(await addEvent({ title: title.trim(), start, end }))) throw new Error('no calendar');
+      toast(existing ? 'Event updated' : lastPlacement() ? `Added to ${lastPlacement()!.calendar}` : 'Added to your calendar');
+      router.back();
+    } catch {
+      toast('Your calendar didn’t accept that change', { tone: 'warn' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = () =>
+    Alert.alert('Delete this event?', 'It’s removed from your calendar for everyone who sees that calendar.', [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteEvent(existing!.eventId!);
+            toast('Event deleted');
+            router.back();
+          } catch {
+            toast('Couldn’t delete it', { tone: 'warn' });
+          }
+        },
+      },
+    ]);
+
+  return (
+    <SheetScreen gap={18}>
+      <PageHeader close title={existing ? (readOnly ? 'Event' : 'Edit event') : 'New event'} sub={existing?.calendar} />
+      <TextInput
+        value={title}
+        onChangeText={setTitle}
+        editable={!readOnly}
+        placeholder="Title"
+        placeholderTextColor={colors.textTertiary}
+        style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
+      />
+      {readOnly ? (
+        <T variant="footnote" tone="secondary">
+          {start.toLocaleString([], { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {minutes} min{'\n'}This calendar doesn’t let Tentey make changes.
+        </T>
+      ) : (
+        <>
+          <Stepper label="Day" value={start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} onPrev={() => shiftDay(-1)} onNext={() => shiftDay(1)} />
+          <Stepper label="Starts" value={start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} onPrev={() => shiftTime(-15)} onNext={() => shiftTime(15)} />
+          <View style={styles.lengths}>
+            {LENGTHS.map((m) => (
+              <Chip key={m} label={lengthLabel(m)} size="sm" selected={minutes === m} onPress={() => setMinutes(m)} />
+            ))}
+          </View>
+          <Button label={existing ? 'Save changes' : 'Add to calendar'} loading={busy} disabled={!title.trim()} onPress={save} />
+          {existing ? <Button label="Delete event" variant="danger" onPress={cancel} /> : null}
+        </>
+      )}
+    </SheetScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  input: { height: 52, borderRadius: 14, paddingHorizontal: 16 },
+  lengths: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+});

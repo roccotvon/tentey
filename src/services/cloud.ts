@@ -1,0 +1,208 @@
+import { File } from 'expo-file-system';
+import { z } from 'zod';
+
+import { SECTION_ICONS, type Turn } from '@/domain/types';
+import { config } from '@/lib/config';
+import { accessToken } from '@/services/auth';
+
+/**
+ * Tentey's AI server (server/). One brain model writes everything; a speech model turns audio to
+ * text. Every call throws CloudError so callers can keep the audio and retry.
+ */
+
+export class CloudError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** The server's reason, e.g. 'limit' when a free account has used this month's allowance. */
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+export const cloudAvailable = () => Boolean(config.apiUrl);
+
+function base(): string {
+  if (!config.apiUrl) throw new CloudError(0, 'This build has no AI server');
+  return config.apiUrl;
+}
+
+async function auth(): Promise<Record<string, string>> {
+  const token = await accessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function postJson<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${base()}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await auth()) },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    throw e instanceof CloudError ? e : new CloudError(0, 'Could not reach the server');
+  }
+  if (!res.ok) {
+    const why = (await res.json().catch(() => null)) as { code?: string } | null;
+    throw new CloudError(res.status, `${path} returned ${res.status}`, why?.code);
+  }
+  return (await res.json().catch(() => null)) as T;
+}
+
+/** The server may wrap its answer ({ notes: … }); accept either. */
+const unwrap = (body: unknown, key: string): unknown =>
+  body && typeof body === 'object' && key in (body as Record<string, unknown>) ? (body as Record<string, unknown>)[key] : body;
+
+const Turns = z.array(z.object({ speaker: z.number(), text: z.string() }));
+
+/** A few minutes of audio -> its text ("" when nobody spoke) and who spoke when. */
+export async function transcribe(uri: string, hint: string[] = []): Promise<{ text: string; turns: Turn[] }> {
+  const words = hint
+    .map((t) => t.replace(/,/g, ' ').trim())
+    .filter((t) => t.length > 1 && t.length <= 50)
+    .join(', ')
+    .slice(0, 1800);
+  let audio: ArrayBuffer;
+  try {
+    audio = await new File(uri).arrayBuffer();
+  } catch {
+    throw new CloudError(0, 'Could not read the recording');
+  }
+  if (!audio.byteLength) return { text: '', turns: [] };
+  let res: Response;
+  try {
+    res = await fetch(`${base()}/api/transcribe`, {
+      method: 'POST',
+      headers: { ...(await auth()), 'Content-Type': 'audio/m4a', 'X-Mode': 'meeting', ...(words ? { 'X-Hint': encodeURIComponent(words) } : {}) },
+      body: audio,
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e) {
+    throw e instanceof CloudError ? e : new CloudError(0, 'Could not reach the server');
+  }
+  if (!res.ok) {
+    const why = (await res.json().catch(() => null)) as { code?: string } | null;
+    throw new CloudError(res.status, `Transcribe returned ${res.status}`, why?.code);
+  }
+  const body = (await res.json().catch(() => null)) as { text?: unknown; turns?: unknown } | null;
+  const turns = Turns.safeParse(body?.turns);
+  return {
+    text: typeof body?.text === 'string' ? body.text.trim() : '',
+    turns: turns.success ? turns.data.map((t) => ({ speaker: Math.round(t.speaker), text: t.text.trim() })).filter((t) => t.text) : [],
+  };
+}
+
+export const NotesOut = z.object({
+  title: z.string(),
+  kind: z.enum(['meeting', 'class', 'convo', 'thought', 'call', 'other']).catch('other'),
+  summary: z.string().default(''),
+  sections: z.array(z.object({ heading: z.string().default(''), icon: z.enum(SECTION_ICONS).catch('topic').default('topic'), bullets: z.array(z.string()).default([]) })).default([]),
+  todos: z.array(z.object({ text: z.string(), due: z.string().nullish() })).default([]),
+  people: z.array(z.string()).default([]),
+  remember: z.array(z.string()).default([]),
+  followups: z.array(z.string()).default([]),
+  folder: z.string().default(''),
+  plans: z.array(z.object({ title: z.string(), start: z.string(), minutes: z.number().default(30) })).default([]),
+});
+export type NotesResult = z.infer<typeof NotesOut>;
+
+export type EventIn = { title: string; start: string; end: string; attendees?: string[]; location?: string | null };
+
+export async function writeNotes(body: {
+  transcript: string;
+  startedAt: string;
+  endedAt: string;
+  timezone: string;
+  events?: EventIn[];
+  name?: string;
+  folders?: string[];
+}): Promise<NotesResult> {
+  const raw = await postJson<unknown>('/api/notes', body, 290_000);
+  const parsed = NotesOut.safeParse(unwrap(raw, 'notes'));
+  if (!parsed.success) throw new CloudError(502, 'Notes came back in the wrong shape');
+  return parsed.data;
+}
+
+const DayOut = z.object({ headline: z.string(), bullets: z.array(z.string()).default([]), todos: z.array(z.string()).default([]) });
+
+export type BriefNote = { id: string; title: string; summary: string; bullets: string[]; startedAt: string };
+
+export async function writeDay(body: { date: string; timezone: string; notes: BriefNote[]; events: EventIn[] }) {
+  const raw = await postJson<unknown>('/api/day', body, 120_000);
+  const parsed = DayOut.safeParse(unwrap(raw, 'day'));
+  if (!parsed.success) throw new CloudError(502, 'The recap came back in the wrong shape');
+  return parsed.data;
+}
+
+const AskOut = z.object({ answer: z.string(), cites: z.array(z.string()).default([]) });
+
+export type AskBody = {
+  question: string;
+  now: string;
+  timezone: string;
+  history: { role: 'user' | 'assistant'; text: string }[];
+  context: { notes: BriefNote[]; events: EventIn[]; memories: string[] };
+};
+
+export async function ask(body: AskBody): Promise<{ answer: string; cites: string[] }> {
+  const raw = await postJson<unknown>('/api/ask', body, 120_000);
+  const parsed = AskOut.safeParse(unwrap(raw, 'ask'));
+  if (!parsed.success) throw new CloudError(502, 'The answer came back in the wrong shape');
+  return parsed.data;
+}
+
+/** Texts a synced note's recap to your linked phone (Sendblue). */
+export async function textNote(id: string): Promise<{ sent: boolean; reason?: string }> {
+  const raw = await postJson<{ sent?: boolean; reason?: string }>('/api/text-note', { id }, 30_000);
+  return { sent: Boolean(raw?.sent), reason: raw?.reason };
+}
+
+/** Words for the person, not the status code. */
+/** A follow-up email written from a note. Sending happens on the phone (services/mail.ts). */
+export async function draftEmail(body: {
+  note: { title: string; summary: string; people: string[]; blocks: { type: string; text: string; done?: boolean; due?: string }[] };
+  sender: string;
+  instruction?: string;
+}): Promise<{ subject: string; body: string }> {
+  return postJson('/api/email', body, 70_000);
+}
+
+/** Which calendar a new event belongs on, chosen from what usually lives on each. */
+export async function pickCalendar(req: {
+  event: { title: string; notes?: string; attendees?: string[]; start: string };
+  calendars: { id: string; title: string; source: string; recent: string[] }[];
+}): Promise<{ calendarId: string | null; reason: string }> {
+  return postJson('/api/calendar-pick', req, 20_000);
+}
+
+/** After sharing a recorded note: if a teammate shared the same meeting, Tentey posts a combined note. Best effort. */
+export async function mergeIfSame(teamId: string, messageId: string): Promise<void> {
+  if (!cloudAvailable()) return;
+  await postJson('/api/merge', { teamId, messageId }, 110_000).catch(() => {});
+}
+
+/** Calls an agent into a team thread; its reply arrives through the thread's live feed. */
+export async function callAgent(teamId: string, messageId: string): Promise<void> {
+  await postJson('/api/agent', { teamId, messageId }, 100_000);
+}
+
+export function explain(e: unknown): string {
+  const status = e instanceof CloudError ? e.status : 0;
+  if (status === 401) return 'Sign in (Settings) so Tentey can write this up.';
+  if (status === 402) return 'Tentey couldn’t write this up just now. Your audio is kept, so it will try again.';
+  if (status === 429) return 'Tentey is getting a lot of requests. Try again in a minute.';
+  if (status === 413) return 'That part of the recording was too big to send.';
+  if (status === 0) return 'Couldn’t reach Tentey’s server. Check your connection and try again.';
+  return 'Tentey couldn’t finish this. Your audio is kept; try again.';
+}
+
+export const timezone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};

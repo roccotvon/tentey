@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["APPLE_TEAM_ID.xyz.tentey.app"],
+        "components": [{ "/": "/join/*", "comment": "Team invite links open in the app" }]
+      }
+    ]
+  }
+}

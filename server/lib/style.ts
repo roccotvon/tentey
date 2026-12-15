@@ -1,0 +1,41 @@
+/**
+ * How Tentey writes, shared by every prompt so notes, recaps and answers sound like one voice.
+ * Kept byte-identical across calls: it sits at the front of the cached system prompts.
+ */
+
+export const STYLE = `How to write (this matters most):
+- Write like a professional's journal: clean, calm and polished, and extremely easy to understand. Someone should get the point in five seconds.
+- Plain, everyday words. No jargon that wasn't said, no filler ("discussed", "touched on", "various", "key takeaways", "it was noted"), no slang, no emojis.
+- Sentence case. Bullets are short: one idea each, 12 words max, lead with the substance, no trailing periods.
+- In every bullet, wrap the one to three words that matter most in **double asterisks**: the decision, the number, the date, the name, the deadline. Never bold a whole bullet. No other markdown.
+- Keep names, numbers, figures, dates, prices, tickers, companies and places exactly as said.
+- Decisions, owners, numbers and deadlines matter most. Say who owns what.
+- Talk to the user as "you".
+- Never invent anything. If it wasn't said or isn't in what you were given, it doesn't go in.`;
+
+/** Plain-text cleanup for model strings: trimmed, single-spaced, no stray quotes. */
+export function tidy(s: string): string {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+/** Trimmed, de-duplicated (case-insensitive), empty strings dropped, at most `max`. */
+export function tidyList(items: string[], max: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const s = tidy(raw);
+    const key = s.toLowerCase();
+    if (!s || seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+    if (out.length === max) break;
+  }
+  return out;
+}
+
+/** At most `n` words. */
+export function words(s: string, n: number): string {
+  const parts = tidy(s).split(' ');
+  return parts.length <= n ? parts.join(' ') : parts.slice(0, n).join(' ');
+}
+
