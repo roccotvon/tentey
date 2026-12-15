@@ -1,11 +1,12 @@
+import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { fadeIn } from '@/components/notes/Rise';
-import { PressableScale, T, Toggle } from '@/components/ui';
-import { Pause, Play } from '@/components/ui/icons';
+import { Button, PressableScale, T, Toggle } from '@/components/ui';
+import { Pause, Play, Square } from '@/components/ui/icons';
 import { listenClock, listensBehindOtherApps, pauseListening, record, resumeListening, stopListening, useListener } from '@/features/listen/listener';
 import { useReducedMotionPreference } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -23,9 +24,16 @@ export function LiveDot({ on = true, size = 8 }: { on?: boolean; size?: number }
   return <Animated.View style={[{ width: size, height: size, borderRadius: size / 2, backgroundColor: on ? colors.live : colors.textTertiary }, style]} />;
 }
 
+/** Stops recording; a voice note opens straight away so you watch it get written. */
+export async function stopAndOpen() {
+  const mode = useListener.getState().mode;
+  const id = await stopListening();
+  if (mode === 'note' && id) router.push(`/note/${id}`);
+}
+
 /**
- * The top of Home. Off: one quiet switch for listening all day (the Record button does one note).
- * Recording: what's being recorded, the running clock and Pause. Stop is the Record button.
+ * The top of Home. Off: Record for one note, and a switch for listening all day.
+ * Recording: what's being recorded, the running clock, Pause and Stop.
  */
 export function RecordCard() {
   const { colors } = useTheme();
@@ -41,17 +49,20 @@ export function RecordCard() {
 
   if (!on) {
     return (
-      <View style={[styles.card, styles.row, { backgroundColor: colors.surface }]}>
-        <TentTile size={36} />
-        <View style={{ flex: 1, gap: 1 }}>
-          <T variant="callout" weight="600">
+      <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 6 }]}>
+        <View style={[styles.row, styles.line, { borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }]}>
+          <TentTile size={32} />
+          <T variant="callout" weight="600" style={{ flex: 1 }}>
+            Take notes
+          </T>
+          <Button label="Record" size="sm" onPress={() => void record('note')} />
+        </View>
+        <View style={[styles.row, styles.line]}>
+          <T variant="callout" style={{ flex: 1 }}>
             Listen all day
           </T>
-          <T variant="footnote" tone="secondary" numberOfLines={2}>
-            Each conversation it hears becomes its own note.
-          </T>
+          <Toggle value={false} onChange={(v) => void (v && record('always'))} label="Listen all day" />
         </View>
-        <Toggle value={false} onChange={(v) => void (v && record('always'))} label="Listen all day" />
       </View>
     );
   }
@@ -105,6 +116,18 @@ export function RecordCard() {
             {paused ? 'Resume' : 'Pause'}
           </T>
         </PressableScale>
+        <PressableScale
+          haptic="lift"
+          onPress={() => void stopAndOpen()}
+          disabled={phase !== 'listening' && phase !== 'paused'}
+          accessibilityLabel="Stop recording"
+          style={[styles.pause, { backgroundColor: colors.accent }]}
+        >
+          <Square size={13} color={colors.onAccent} fill={colors.onAccent} strokeWidth={2} />
+          <T variant="subhead" weight="600" style={{ color: colors.onAccent }}>
+            Stop
+          </T>
+        </PressableScale>
       </View>
     </Animated.View>
   );
@@ -113,7 +136,8 @@ export function RecordCard() {
 const styles = StyleSheet.create({
   card: { borderRadius: radius.lg, borderCurve: 'continuous', padding: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  line: { minHeight: 52, paddingVertical: 8 },
   eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  pause: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingHorizontal: 16, borderRadius: 20 },
+  pause: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingHorizontal: 14, borderRadius: 20 },
 });

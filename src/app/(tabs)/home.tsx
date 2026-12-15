@@ -1,10 +1,9 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentMark } from '@/components/brand/TentMark';
-import { RECORD_DOCK_SPACE, RecordDock } from '@/components/listen/RecordButton';
 import { RecordCard } from '@/components/listen/RecordCard';
 import { AfterMeeting } from '@/components/notes/AfterMeeting';
 import { NoteCard, timeOf } from '@/components/notes/NoteCard';
@@ -19,7 +18,8 @@ import type { CalEvent } from '@/domain/types';
 import { recapDay, sendQuestion } from '@/features/ask/ask';
 import { record, useListener } from '@/features/listen/listener';
 import { addDays, todayKey } from '@/lib/time';
-import { connectDeviceCalendars, useCalendarsOn, useDayEvents } from '@/services/calendar';
+import { useCalendarsOn, useDayEvents } from '@/services/calendar';
+import { loadMailAccounts, useMail } from '@/services/mail';
 import { explain } from '@/services/cloud';
 import { notesOn, useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
@@ -62,6 +62,11 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const name = useSettings((s) => s.name);
   const calendarsOn = useCalendarsOn();
+  const mailOn = useMail((m) => Boolean(m.accounts.google || m.accounts.microsoft));
+  const mailLoaded = useMail((m) => m.loaded);
+  useEffect(() => {
+    void loadMailAccounts().catch(() => {});
+  }, []);
   const recording = useListener((s) => s.phase !== 'off');
   const notes = useNotes((s) => s.notes);
   const recap = useNotes((s) => s.recaps[todayKey()]);
@@ -112,7 +117,7 @@ export default function Home() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <TabScreen gap={20} stagger={false} contentStyle={{ paddingTop: insets.top + 4, paddingBottom: insets.bottom + layout.tabBarHeight + 36 + RECORD_DOCK_SPACE }}>
+      <TabScreen gap={20} stagger={false} contentStyle={{ paddingTop: insets.top + 4, paddingBottom: insets.bottom + layout.tabBarHeight + 36 }}>
         <View style={styles.header}>
           <View style={styles.brand}>
             <TentMark size={24} />
@@ -162,18 +167,13 @@ export default function Home() {
               </View>
             </Card>
           </Rise>
-        ) : !calendarsOn ? (
+        ) : !calendarsOn || (mailLoaded && !mailOn) ? (
           <Rise i={step()}>
-            <PressableScale haptic="tick" onPress={() => void connectDeviceCalendars()} style={[styles.connect, { borderColor: colors.borderStrong }]}>
+            <PressableScale haptic="tick" onPress={() => router.push('/connections')} style={[styles.connect, { borderColor: colors.borderStrong }]}>
               <CalendarDays size={18} color={colors.text} strokeWidth={1.7} />
-              <View style={{ flex: 1 }}>
-                <T variant="callout" weight="500">
-                  Connect your calendar
-                </T>
-                <T variant="footnote" tone="secondary">
-                  Google, Outlook and iCloud. Notes get named after the meeting.
-                </T>
-              </View>
+              <T variant="callout" weight="500" style={{ flex: 1 }}>
+                {calendarsOn ? 'Connect your email' : mailOn ? 'Connect your calendar' : 'Connect calendar and email'}
+              </T>
               <ArrowUpRight size={16} color={colors.textTertiary} />
             </PressableScale>
           </Rise>
@@ -259,7 +259,6 @@ export default function Home() {
           </Rise>
         ) : null}
       </TabScreen>
-      <RecordDock />
     </View>
   );
 }

@@ -99,7 +99,7 @@ export function ConnectCalendars({ onChange, bare }: { onChange?: (c: CalendarCo
 
   const providers = (['google', 'microsoft'] as CalendarProvider[]).filter((p) => accounts[p] || calendarProviderReady(p));
   const deviceOn = status === 'granted';
-  const deviceSub = deviceOn ? 'iCloud and accounts on this iPhone' : status === 'denied' ? 'Off in iPhone Settings' : status === 'unavailable' ? 'Not on this device' : 'iCloud and accounts on this iPhone';
+  const deviceSub = status === 'denied' ? 'Off in iPhone Settings' : undefined;
 
   const action = (connected: boolean, who: CalendarProvider | 'device', on: () => void, off: () => void) =>
     connected ? (
@@ -116,7 +116,7 @@ export function ConnectCalendars({ onChange, bare }: { onChange?: (c: CalendarCo
           last={status === 'unavailable' && i === providers.length - 1}
           logo={p === 'google' ? <GoogleLogo size={16} /> : <MicrosoftLogo size={14} />}
           title={calendarProviderName(p)}
-          sub={accounts[p] ?? (p === 'google' ? 'Google account' : 'Outlook, Hotmail or Microsoft 365')}
+          sub={accounts[p]}
           action={action(Boolean(accounts[p]), p, () => void connect(p), () => disconnect(p))}
         />
       ))}

@@ -1,0 +1,19 @@
+diff --git a/node_modules/expo-audio/ios/AudioModule.swift b/node_modules/expo-audio/ios/AudioModule.swift
+index 6d26c72..bbd500a 100644
+--- a/node_modules/expo-audio/ios/AudioModule.swift
++++ b/node_modules/expo-audio/ios/AudioModule.swift
+@@ -895,11 +895,9 @@ public class AudioModule: Module {
+         if !mode.shouldRouteThroughEarpiece {
+           categoryOptions.insert(.defaultToSpeaker)
+         }
+-#if compiler(>=6.2) // Xcode 26
+-        categoryOptions.insert(.allowBluetoothHFP)
+-#else
+-        categoryOptions.insert(.allowBluetooth)
+-#endif
++        // Tentey: keep Bluetooth headphones in high-quality A2DP and record from the iPhone's own mic.
++        // HFP would drop AirPods and other headsets to call-quality audio for as long as we record.
++        categoryOptions.insert(.allowBluetoothA2DP)
+       }
+ #endif
+ 

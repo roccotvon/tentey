@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { RECORD_DOCK_SPACE, RecordDock } from '@/components/listen/RecordButton';
 import { NoteCard } from '@/components/notes/NoteCard';
 import { Rise } from '@/components/notes/Rise';
 import { Chip, IconButton, PageHeader, SectionLabel, T, TabScreen } from '@/components/ui';
@@ -59,7 +58,7 @@ export default function Notes() {
       <TabScreen
         gap={18}
         stagger={false}
-        contentStyle={{ paddingHorizontal: 0, paddingTop: insets.top + 4, paddingBottom: insets.bottom + layout.tabBarHeight + 36 + RECORD_DOCK_SPACE }}
+        contentStyle={{ paddingHorizontal: 0, paddingTop: insets.top + 4, paddingBottom: insets.bottom + layout.tabBarHeight + 36 }}
       >
         <View style={{ paddingHorizontal: space.gutter, gap: 12 }}>
           <PageHeader
@@ -113,13 +112,12 @@ export default function Notes() {
                 {query ? 'Nothing matches that' : folder ? `Nothing in ${folder} yet` : 'No notes yet'}
               </T>
               <T variant="footnote" tone="secondary" align="center" style={{ maxWidth: 280 }}>
-                {query ? 'Try a name, a company or a number.' : 'Tap Record to capture a voice note, or the pen to write one.'}
+                {query ? 'Try a name, a company or a number.' : 'Record from Home, or tap the pen to write one.'}
               </T>
             </Rise>
           ) : null}
         </View>
       </TabScreen>
-      <RecordDock />
     </View>
   );
 }

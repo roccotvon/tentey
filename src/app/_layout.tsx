@@ -56,6 +56,7 @@ function Navigator() {
         <Stack.Screen name="note/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="memories" options={sheet} />
         <Stack.Screen name="settings" options={sheet} />
+        <Stack.Screen name="connections" options={sheet} />
         <Stack.Screen name="share/[id]" options={sheet} />
         <Stack.Screen name="username" options={sheet} />
         <Stack.Screen name="banner/[id]" options={sheet} />

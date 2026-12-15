@@ -10,10 +10,9 @@ import { startListening, stopListening, useListener } from '@/features/listen/li
 import { config } from '@/lib/config';
 import { askText } from '@/lib/menu';
 import { deleteAccount, signOut, useAuth } from '@/services/auth';
-import { ConnectCalendars } from '@/components/calendar/ConnectCalendars';
+import { ConnectAccounts } from '@/components/accounts/ConnectAccounts';
 import { useCalendar, useCalendarsOn } from '@/services/calendar';
 import { notifyPermission } from '@/services/notify';
-import { connectMail, disconnectMail, loadMailAccounts, mailReady, providerName, useMail, type MailProvider } from '@/services/mail';
 import { AI_DISCLOSURE } from '@/services/cloud';
 import { claudeLinkStatus, makeClaudeLink, phoneLinkCode, phoneLinkStatus, phoneUnlink, removeClaudeLink } from '@/services/social';
 import { useChat, useNotes, useSegments } from '@/state/notes';
@@ -76,37 +75,6 @@ function ConnectClaude() {
         </>
       ) : (
         <Row icon={Sparkles} label={busy ? 'Making your link…' : 'Get your Claude link'} onPress={() => void make()} last />
-      )}
-    </Group>
-  );
-}
-
-function EmailAccounts() {
-  const accounts = useMail((s) => s.accounts);
-  useFocusEffect(
-    useCallback(() => {
-      void loadMailAccounts();
-    }, []),
-  );
-  const providers = (['google', 'microsoft'] as MailProvider[]).filter((p) => accounts[p] || mailReady(p));
-  if (!providers.length) return null;
-  const connect = (p: MailProvider) =>
-    void connectMail(p)
-      .then((email) => email && toast(`Connected ${email}`))
-      .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t connect', { tone: 'warn' }));
-  const disconnect = (p: MailProvider) =>
-    alert(`Disconnect ${providerName(p)}?`, 'Tentey won’t be able to send from it until you connect it again.', [
-      { text: 'Keep', style: 'cancel' },
-      { text: 'Disconnect', style: 'destructive', onPress: () => void disconnectMail(p) },
-    ]);
-  return (
-    <Group title="Email" footer="Send follow-ups and meeting invites from your own address. Tentey can send mail but never read your inbox, and the sign-in stays on this phone.">
-      {providers.map((p, i) =>
-        accounts[p] ? (
-          <Row key={p} icon={Mail} label={accounts[p]!} detail={providerName(p)} onPress={() => disconnect(p)} last={i === providers.length - 1} />
-        ) : (
-          <Row key={p} icon={Mail} label={`Connect ${providerName(p)}`} onPress={() => connect(p)} last={i === providers.length - 1} />
-        ),
       )}
     </Group>
   );
@@ -259,12 +227,8 @@ export default function Settings() {
         <Row label="Evening digest" right={<Toggle value={s.notify.digest} onChange={(v) => void setNotify('digest', v)} label="Evening digest" />} last />
       </Group>
 
-      <Group
-        title="Calendars"
-        footer="Connect Google Calendar and Outlook here, and the calendars on this iPhone. Tentey can add, move and delete events in calendars that allow it, and puts each new one on the calendar it belongs on. Sign-ins stay on this phone."
-        index={3}
-      >
-        <ConnectCalendars bare />
+      <Group title="Calendar and email" footer="Tentey shows your meetings, adds or moves events when you ask, and sends follow-ups from your address. It can never read your inbox. Sign-ins stay on this phone." index={3}>
+        <ConnectAccounts bare />
       </Group>
 
       {calendarsOn && calendars.length ? (
@@ -296,7 +260,6 @@ export default function Settings() {
 
       {user ? <TextAgain /> : null}
 
-      <EmailAccounts />
       {user ? <ConnectClaude /> : null}
 
       <Group title="Appearance" index={5}>
