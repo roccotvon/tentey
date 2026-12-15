@@ -41,7 +41,7 @@ async function handle(request: Request): Promise<Response> {
     { style: { width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#FAFAF8', padding: 72, fontFamily: 'Geist' } },
     h(
       'div',
-      { style: { display: 'flex', alignItems: 'center', gap: 56 } },
+      { style: { display: 'flex', flex: 1, alignItems: 'center', gap: 56 } },
       avatar,
       h(
         'div',
