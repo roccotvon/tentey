@@ -1,0 +1,60 @@
+# EAS uploads everything git would, plus .env: the app reads its public
+# EXPO_PUBLIC_* settings from it at build time. Secrets never go in .env.
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+example
+
+# generated native folders
+/ios
+/android
+
+# Credentials never belong in the repo
+SubscriptionKey_*
+AuthKey_*
+.env.local
+
+# Vercel
+.vercel
+
+
+# Not part of the iPhone build
+site/
+server/
+supabase/
+docs/
+.github/

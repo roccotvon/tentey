@@ -26,5 +26,10 @@
         "resourceClass": "default"
       }
     }
+  },
+  "submit": {
+    "production": {
+      "ios": {}
+    }
   }
 }

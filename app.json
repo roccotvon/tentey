@@ -174,11 +174,32 @@
         "asyncRoutes": {
           "web": true
         }
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "xyz.tentey.app.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.xyz.tentey.app"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "94b5704f-5ac6-4943-91a3-8145e19ad300"
       }
     },
     "web": {
       "output": "single",
       "bundler": "metro"
-    }
+    },
+    "owner": "againai"
   }
 }
