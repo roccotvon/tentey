@@ -244,8 +244,8 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
         </PressableScale>
       ) : null}
       {m.body ? (
-        <View style={[styles.bubble, { backgroundColor: mine ? colors.accent : colors.surface }]}>
-          <T variant="callout" style={{ color: mine ? colors.onAccent : colors.text }}>
+        <View style={[styles.bubble, mine ? { backgroundColor: colors.surface2 } : { backgroundColor: colors.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+          <T variant="callout" style={{ color: colors.text }}>
             {m.body}
           </T>
         </View>
@@ -272,7 +272,10 @@ export function Conversation({
   onPin,
   reactions,
   onReact,
+  direct = false,
 }: {
+  /** A direct message: words read "Message Jack", not "#general". */
+  direct?: boolean;
   teamId: string;
   /** The channel new messages go to; null is General. Ignored in a reply view. */
   channelId?: string | null;
@@ -486,7 +489,7 @@ export function Conversation({
               <Animated.View key={working} entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.agentHead}>
                 <WorkingMark slug={working} />
                 <T variant="caption" tone="secondary">
-                  {thinking ? `${agentName(working)} is reading ${replyTo ? 'the thread' : `#${channelName}`}…` : `${agentName(working)} is on it…`}
+                  {thinking ? `${agentName(working)} is reading ${replyTo ? 'the thread' : direct ? 'the chat' : `#${channelName}`}…` : `${agentName(working)} is on it…`}
                 </T>
               </Animated.View>
             ) : undefined
@@ -604,14 +607,14 @@ export function Conversation({
           accessibilityHint={`Starts your message with @tentey, so Tentey answers from this ${where}`}
           style={styles.tentey}
         >
-          <TentTile size={34} live={Boolean(working)} />
+          <TentTile size={34} live={Boolean(working)} soft />
         </PressableScale>
         <View style={[styles.field, { backgroundColor: colors.surface }]}>
           <TextInput
             ref={input}
             value={draft}
             onChangeText={setDraft}
-            placeholder={replyTo ? 'Reply, or @tentey' : `Message #${channelName}, or @tentey`}
+            placeholder={replyTo ? 'Reply, or @tentey' : direct ? `Message ${channelName}, or @tentey` : `Message #${channelName}, or @tentey`}
             placeholderTextColor={colors.textTertiary}
             multiline
             style={[inputType.callout, { flex: 1, color: colors.text, maxHeight: 120, paddingVertical: 8 }]}

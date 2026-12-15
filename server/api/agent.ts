@@ -18,7 +18,7 @@ import type { z } from 'zod';
 
 import { agentContext, AgentDraft, agentPrompt, AgentRequest, calledAgent, threadText } from '../lib/agents.js';
 import { brainFailure, brainReady, think } from '../lib/brain.js';
-import { channelName, dbReady, displayNames, isTeamMember, postAgentMessage, postAgentReaction, removeAgentReaction, teamMessage, teamName, teamThread } from '../lib/db.js';
+import { addTeamSkill, channelName, dbReady, displayNames, isTeamMember, postAgentMessage, postAgentReaction, removeAgentReaction, teamInfo, teamMessage, teamThread } from '../lib/db.js';
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { pushToTeam } from '../lib/push.js';
 import { roster, teamSkills, type Skill } from '../lib/skills.js';
@@ -51,7 +51,8 @@ async function handle(request: Request): Promise<Response> {
   // migration the column doesn't exist, so the skill reads the whole team as it used to.
   const channelId = 'channel_id' in caller ? (caller.channel_id ?? null) : undefined;
   const replyTo = caller.reply_to ?? null;
-  const [team, channel] = await Promise.all([teamName(teamId), channelName(channelId)]);
+  const [info, channel] = await Promise.all([teamInfo(teamId), channelName(channelId)]);
+  const team = info.dm ? 'a direct message between two people' : info.name;
   const answered: string[] = [];
   const began = Date.now();
   let answering = messageId;
@@ -73,20 +74,27 @@ async function handle(request: Request): Promise<Response> {
         maxTokens: 6_000,
         timeoutMs: 90_000,
       });
-      const reply = draft.reply.trim().slice(0, 8000);
+      let reply = draft.reply.trim().slice(0, 8000);
       const card = eventCard(draft.event);
+      const doc = docNote(draft.doc, skill.name);
+      // A new skill the caller asked for: added to the team now, made by them.
+      if (hop === 0 && draft.new_skill?.name.trim()) {
+        const made = await addTeamSkill(teamId, session.id, draft.new_skill).catch((e: unknown) => ({ error: e instanceof Error ? e.message : 'failed' }));
+        if ('slug' in made) skills.push({ ...draft.new_skill, slug: made.slug, places: draft.new_skill.places.length ? draft.new_skill.places : ['chat', 'notes'] });
+        else reply = `${reply}\n\nI couldn’t add that skill (${made.error}). You can make it in Team settings, then Skills.`.trim();
+      }
       // React first so it lands while the reply is still arriving; a failed reaction never blocks the reply.
       if (hop === 0 && draft.react) await postAgentReaction(messageId, skill.slug, draft.react).catch(() => {});
       let posted: string | null = null;
-      if (reply || card) {
+      if (reply || card || doc) {
         // Called inside a message's replies: answer there. Otherwise in the caller's channel.
-        posted = await postAgentMessage(teamId, skill.slug, reply || `Added **${card!.title}**.`, null, replyTo, replyTo ? null : (channelId ?? null), card).catch(async (e: unknown) => {
+        posted = await postAgentMessage(teamId, skill.slug, reply || (card ? `Set up **${card.title}**.` : `Wrote **${doc!.title}**.`), doc, replyTo, replyTo ? null : (channelId ?? null), card).catch(async (e: unknown) => {
           // Before the skills upgrade there's no card column: post the words alone.
           if (!card) throw e;
-          return postAgentMessage(teamId, skill!.slug, reply || `Set up **${card.title}**.`, null, replyTo, replyTo ? null : (channelId ?? null));
+          return postAgentMessage(teamId, skill!.slug, reply || `Set up **${card.title}**.`, doc, replyTo, replyTo ? null : (channelId ?? null));
         });
         // Everyone hears it, the caller too: they may have put the phone down while it thought.
-        await pushToTeam(teamId, null, `${skill.name} in ${team}${channel ? ` #${channel}` : ''}`, (reply || card!.title).replace(/\*\*/g, '').replace(/\s+/g, ' '));
+        await pushToTeam(teamId, null, info.dm ? skill.name : `${skill.name} in ${team}${channel ? ` #${channel}` : ''}`, (reply || card?.title || doc!.title).replace(/\*\*/g, '').replace(/\s+/g, ' '));
       }
       answered.push(skill.slug);
       eyes = null;
@@ -108,6 +116,26 @@ async function handle(request: Request): Promise<Response> {
     const { status, body } = brainFailure(error, 'Agent');
     return answered.length ? json(request, 200, { ok: true, answered }) : json(request, status, body);
   }
+}
+
+/** A doc a skill wrote, as the note card the chat shows (and anyone can save to their notes). */
+function docNote(d: { title: string; summary: string; blocks: { type: string; text: string }[] } | null, by: string) {
+  if (!d || !d.title.trim() || !d.blocks.some((b) => b.text.trim())) return null;
+  const now = Date.now();
+  return {
+    id: `doc-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    title: d.title.trim().slice(0, 120),
+    summary: d.summary.trim().slice(0, 400),
+    kind: 'other',
+    startedAt: now,
+    endedAt: now,
+    people: [],
+    blocks: d.blocks
+      .filter((b) => b.text.trim())
+      .slice(0, 120)
+      .map((b, i) => ({ id: `b${i}`, type: b.type, text: b.text.trim().slice(0, 2000), ...(b.type === 'todo' ? { done: false } : {}) })),
+    mergedFrom: [by],
+  };
 }
 
 /** A valid event from a skill, as the card the app shows (times in UTC), or null. */

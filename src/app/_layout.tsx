@@ -71,6 +71,9 @@ function Navigator() {
         <Stack.Screen name="team/skills" options={sheet} />
         <Stack.Screen name="team/skill" options={sheet} />
         <Stack.Screen name="skill-run" options={sheet} />
+        <Stack.Screen name="tentey" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="dm/[id]" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="dm/new" options={sheet} />
         <Stack.Screen name="team/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="team/thread" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="shared-note" options={{ animation: 'slide_from_right' }} />

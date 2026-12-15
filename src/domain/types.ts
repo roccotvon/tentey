@@ -68,7 +68,29 @@ export type Memory = { id: string; text: string; noteId?: string; createdAt: num
 /** One text in the Ask thread. `noteId` is a note they shared into it. */
 /** An event Ask put on their calendar; `id` is set when it was added, `calendar` names where. */
 export type AddedEvent = { title: string; start: number; end: number; location?: string; id?: string | null; calendar?: string; removed?: boolean };
-export type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string; cites?: string[]; at: number; pending?: boolean; failed?: boolean; noteId?: string; events?: AddedEvent[] };
+/** An email Tentey is sending for you from Ask: it waits a few seconds so you can cancel. */
+export type AskEmail = { to: string; subject: string; body: string; status: 'waiting' | 'sent' | 'canceled' | 'failed'; error?: string };
+/** A change Tentey made to an event on your calendar. */
+export type ChangedEvent = { title: string; action: 'move' | 'cancel'; start?: number; done: boolean };
+/** A skill Tentey drafted in Ask, for you to add to a team. */
+export type SkillDraftOut = { name: string; description: string; instructions: string; icon: string; places: ('chat' | 'notes')[] };
+
+export type ChatMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  cites?: string[];
+  at: number;
+  pending?: boolean;
+  failed?: boolean;
+  noteId?: string;
+  events?: AddedEvent[];
+  changed?: ChangedEvent[];
+  email?: AskEmail;
+  /** Notes Tentey made for you in this reply. */
+  made?: { id: string; title: string }[];
+  skill?: SkillDraftOut;
+};
 
 export type CalEvent = {
   id: string;

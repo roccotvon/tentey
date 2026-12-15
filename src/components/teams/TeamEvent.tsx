@@ -79,7 +79,7 @@ export function TeamEvent({ messageId, e }: { messageId: string; e: EventCard })
   };
 
   return (
-    <Animated.View entering={FadeIn.duration(220)} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <Animated.View entering={FadeIn.duration(220)} style={[styles.card, { backgroundColor: colors.bg, borderColor: colors.border }]}>
       <View style={styles.top}>
         <CalendarPlus size={16} color={colors.text} strokeWidth={1.8} />
         <T variant="caption" tone="tertiary">
@@ -108,8 +108,8 @@ export function TeamEvent({ messageId, e }: { messageId: string; e: EventCard })
           </PressableScale>
         </View>
       ) : (
-        <PressableScale haptic="tick" disabled={busy} onPress={() => void add()} style={[styles.add, { backgroundColor: colors.accent }]} accessibilityLabel={`Add ${e.title} to my calendar`}>
-          <T variant="footnote" weight="600" style={{ color: colors.onAccent }}>
+        <PressableScale haptic="tick" disabled={busy} onPress={() => void add()} style={[styles.add, { backgroundColor: colors.surface2 }]} accessibilityLabel={`Add ${e.title} to my calendar`}>
+          <T variant="footnote" weight="600">
             {busy ? 'Adding…' : 'Add to my calendar'}
           </T>
         </PressableScale>

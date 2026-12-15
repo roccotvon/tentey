@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
@@ -11,9 +11,11 @@ import { NoteBanner } from '@/components/notes/Banner';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { EdgeFade, IconButton, PressableScale, T } from '@/components/ui';
-import { ArrowUp, CalendarDays, ChevronDown, FileText, Paperclip, X } from '@/components/ui/icons';
+import { ArrowUp, CalendarDays, ChevronDown, ChevronLeft, FileText, Paperclip, X } from '@/components/ui/icons';
 import type { AddedEvent, ChatMessage, Note } from '@/domain/types';
 import { sendQuestion, setAskScope, useAskScope } from '@/features/ask/ask';
+
+import { ChangedCard, EmailCard, MadeNotes, SkillCard } from './ActionCards';
 import { menu } from '@/lib/dialog';
 import { deleteEvent } from '@/services/calendar';
 import { loadTeams, useTeams } from '@/services/social';
@@ -179,9 +181,9 @@ function Bubble({ m, first, last, fresh }: { m: ChatMessage; first: boolean; las
     <Animated.View entering={fresh ? FadeIn.duration(200) : undefined} style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
       {shared ? <NoteChip note={shared} /> : null}
       {m.text ? (
-        <View style={[mine ? styles.mine : styles.theirs, corner, { backgroundColor: mine ? colors.text : colors.surface }]}>
+        <View style={[mine ? styles.mine : styles.reply, mine ? corner : null, { backgroundColor: mine ? colors.surface2 : 'transparent' }]}>
           {mine ? (
-            <T variant="body" style={{ color: colors.bg }} selectable>
+            <T variant="body" selectable>
               {m.text}
             </T>
           ) : (
@@ -194,6 +196,14 @@ function Bubble({ m, first, last, fresh }: { m: ChatMessage; first: boolean; las
           {m.events.map((e, i) => (
             <EventCard key={`${e.title}-${e.start}`} messageId={m.id} index={i} e={e} />
           ))}
+        </View>
+      ) : null}
+      {m.changed?.length || m.email || m.made?.length || m.skill ? (
+        <View style={styles.events}>
+          {m.changed?.length ? <ChangedCard items={m.changed} /> : null}
+          {m.made?.length ? <MadeNotes items={m.made} /> : null}
+          {m.email ? <EmailCard messageId={m.id} e={m.email} /> : null}
+          {m.skill ? <SkillCard s={m.skill} /> : null}
         </View>
       ) : null}
       {cited.length ? (
@@ -216,7 +226,7 @@ function Bubble({ m, first, last, fresh }: { m: ChatMessage; first: boolean; las
  * Ask: a text thread with Tentey about your day. It's a tab; other screens start a question with
  * `sendQuestion` or attach a note with `useUI.attach` and then switch here.
  */
-export function AskThread() {
+export function AskThread({ stack = false }: { stack?: boolean } = {}) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const messages = useChat((s) => s.messages);
@@ -227,11 +237,13 @@ export function AskThread() {
   const scroll = useRef<ScrollViewInstance>(null);
   const waiting = messages.some((m) => m.pending);
   const scope = useAskScope((s) => s.teamName);
-  const teams = useTeams((s) => s.teams);
+  const all = useTeams((s) => s.teams);
+  const teams = useMemo(() => all.filter((t) => t.kind !== 'dm'), [all]);
 
   // The composer rides the keyboard frame by frame: above the tab bar when it's down, on the keyboard when it's up.
   const kb = useReanimatedKeyboardAnimation();
-  const rest = tabBarSpace(insets.bottom) + 10;
+  // Opened from Chats it's its own screen (no tab bar under it); as a tab it sits above the bar.
+  const rest = stack ? insets.bottom + 8 : tabBarSpace(insets.bottom) + 10;
   const lift = useAnimatedStyle(() => ({ paddingBottom: rest + (8 - rest) * kb.progress.value + Math.max(0, -kb.height.value) }));
 
   useEffect(() => {
@@ -264,6 +276,11 @@ export function AskThread() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       {/* One ongoing chat with Tentey. The header is its one mark; tap it to choose whose notes it answers from. */}
       <View style={[styles.top, { paddingTop: insets.top + 4, borderBottomColor: colors.border }]}>
+        {stack ? (
+          <View style={styles.back}>
+            <IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />
+          </View>
+        ) : null}
         <PressableScale haptic="tick" onPress={pickScope} disabled={!teams.length} style={styles.who} accessibilityLabel={`Tentey, asking about ${scope ?? 'just you'}. Change`}>
           <TentTile size={30} />
           <View style={styles.scope}>
@@ -362,12 +379,15 @@ export function AskThread() {
 
 const styles = StyleSheet.create({
   top: { alignItems: 'center', paddingBottom: 6 },
+  back: { position: 'absolute', left: 12, bottom: 4 },
   who: { alignItems: 'center', gap: 4 },
   scope: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   suggestions: { gap: 8, paddingHorizontal: 4, paddingBottom: 2 },
   suggestion: { height: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
   mine: { maxWidth: '80%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   theirs: { maxWidth: '86%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },
+  // Tentey's replies sit on the page, like a document, not in a bubble.
+  reply: { maxWidth: '94%', paddingHorizontal: 4, paddingVertical: 4 },
   typing: { flexDirection: 'row', gap: 5, paddingVertical: 14, alignSelf: 'flex-start', borderBottomLeftRadius: 6 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   bulletRow: { flexDirection: 'row', gap: 8 },

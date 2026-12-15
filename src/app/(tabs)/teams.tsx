@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -8,7 +8,7 @@ import { ChevronRight, FileText, MessageCircle, Plus } from '@/components/ui/ico
 import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { rise } from '@/components/teams/motion';
 import { useAuth } from '@/services/auth';
-import { loadTeams, myProfile, teamActivity, useTeams, type TeamActivity } from '@/services/social';
+import { loadTeams, myProfile, seen, teamActivity, unread, useTeams, type TeamActivity } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -27,7 +27,10 @@ export default function Teams() {
   const { colors } = useTheme();
   const { user } = useAuth();
   const username = useSettings((s) => s.username);
-  const teams = useTeams((s) => s.teams);
+  const all = useTeams((s) => s.teams);
+  // DMs live in Chats; this is just teams.
+  const teams = useMemo(() => all.filter((t) => t.kind !== 'dm'), [all]);
+  const lastSeen = seen((s) => s.at);
   const loaded = useTeams((s) => s.loaded);
   const [refreshing, setRefreshing] = useState(false);
   const [activity, setActivity] = useState<Record<string, TeamActivity>>({});
@@ -43,7 +46,8 @@ export default function Teams() {
   const refresh = useCallback(async () => {
     if (!user) return;
     const [list] = await Promise.all([loadTeams(), myProfile()]).catch(() => [[] as { id: string }[]]);
-    if (list?.length) setActivity(await teamActivity(list.map((t) => t.id)).catch(() => ({})));
+    const ids = (list as { id: string; kind?: string }[]).filter((t) => t.kind !== 'dm').map((t) => t.id);
+    if (ids.length) setActivity(await teamActivity(ids).catch(() => ({})));
   }, [user]);
 
   useFocusEffect(
@@ -91,7 +95,7 @@ export default function Teams() {
                     <View style={styles.cardTop}>
                       <TeamAvatar name={t.name} photo={t.photo} size={44} />
                       <View style={{ flex: 1 }}>
-                        <T variant="headline" numberOfLines={1}>
+                        <T variant="headline" numberOfLines={1} style={unread(a, lastSeen[t.id], user?.id) ? { fontWeight: '700' } : undefined}>
                           {t.name}
                         </T>
                         <T variant="caption" tone="tertiary">
@@ -101,9 +105,12 @@ export default function Teams() {
                         </T>
                       </View>
                       {a?.last ? (
-                        <T variant="caption" tone="tertiary">
-                          {when(a.last.at)}
-                        </T>
+                        <View style={styles.when}>
+                          <T variant="caption" tone="tertiary">
+                            {when(a.last.at)}
+                          </T>
+                          {unread(a, lastSeen[t.id], user?.id) ? <View style={[styles.dot, { backgroundColor: colors.text }]} /> : null}
+                        </View>
                       ) : (
                         <ChevronRight size={16} color={colors.textTertiary} />
                       )}
@@ -144,5 +151,7 @@ const styles = StyleSheet.create({
   card: { borderRadius: 20, padding: 14, gap: 12 },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   last: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
+  when: { alignItems: 'flex-end', gap: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   newRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 16, borderWidth: 1, borderStyle: 'dashed', paddingVertical: 14 },
 });

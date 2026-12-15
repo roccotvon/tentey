@@ -94,7 +94,7 @@ export default function Home() {
 
   const ask = (q: string) => {
     void sendQuestion(q);
-    router.navigate('/ask');
+    router.push('/tentey');
   };
 
   const writeRecap = async () => {

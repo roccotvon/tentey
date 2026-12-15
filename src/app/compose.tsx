@@ -31,7 +31,7 @@ function nextSlot(): Date {
 }
 
 export default function Compose() {
-  const params = useLocalSearchParams<{ noteId?: string; subject?: string; body?: string; invite?: string; autosend?: string }>();
+  const params = useLocalSearchParams<{ noteId?: string; to?: string; subject?: string; body?: string; invite?: string; autosend?: string }>();
   const { colors } = useTheme();
   const note = useNotes((s) => (params.noteId ? s.notes.find((n) => n.id === params.noteId) : undefined));
   const updateNote = useNotes((s) => s.update);
@@ -39,7 +39,7 @@ export default function Compose() {
   const accounts = useMail((s) => s.accounts);
   const mailLoaded = useMail((s) => s.loaded);
   const [from, setFrom] = useState<MailProvider | null>(null);
-  const [to, setTo] = useState('');
+  const [to, setTo] = useState(params.to ?? '');
   // Address book suggestions: people from this note first when the field is empty, else matches for what's being typed.
   useContacts((s) => s.contacts.length);
   const typedTo = parseAddresses(to);

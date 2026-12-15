@@ -11,7 +11,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { LiveDot } from './RecordCard';
 
 /** Screens that already show the recording state in full (the Record button or the live card), or where a pill would get in the way. */
-const HIDDEN = ['/home', '/notes', '/ask'];
+const HIDDEN = ['/home', '/notes', '/ask', '/tentey'];
 
 /**
  * A small ink pill over every other screen while Tentey is recording, like the iPhone's call bar:

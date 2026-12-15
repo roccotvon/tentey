@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { noteAsText } from '@/domain/blocks';
 import type { Block, Note } from '@/domain/types';
 import { track } from '@/lib/analytics';
 import { config } from '@/lib/config';
+import { storage } from '@/lib/storage';
 import { useSettings } from '@/state/settings';
 
 import { supabase } from './auth';
@@ -19,7 +21,8 @@ import { callAgent, mergeIfSame, notifyTeam } from './cloud';
  */
 
 export type Profile = { id: string; username: string; name: string };
-export type Team = { id: string; name: string; photo?: string | null; created_by: string; created_at: string; role: 'owner' | 'member' };
+/** A team, or a direct message (kind 'dm': a two-person team, so chat, agents and push work the same). */
+export type Team = { id: string; name: string; photo?: string | null; kind?: 'team' | 'dm'; created_by: string; created_at: string; role: 'owner' | 'member' };
 export type SharedNote = Pick<Note, 'id' | 'title' | 'summary' | 'kind' | 'startedAt' | 'people' | 'folder' | 'banner'> & {
   blocks: Block[];
   endedAt?: number;
@@ -153,7 +156,8 @@ export const useTeams = create<{ teams: Team[]; loaded: boolean }>()(() => ({ te
 // Team pictures need the `photo` column (supabase/upgrades/20261215_team_photos.sql). Until a
 // database has it, teams load and save without pictures instead of failing.
 let photos = true;
-const teamCols = () => (photos ? 'id, name, photo, created_by, created_at' : 'id, name, created_by, created_at');
+// Every column, so ones added later (kind, for DMs) arrive without breaking an older database.
+const teamCols = () => '*';
 function noPhotoColumn(error: { code?: string; message?: string } | null): boolean {
   if (!error || !photos || !/photo/i.test(error.message ?? '')) return false;
   photos = false;
@@ -171,7 +175,7 @@ export async function loadTeams(): Promise<Team[]> {
     fail(error, 'Couldn’t load your teams.');
   }
   type Row = { role: 'owner' | 'member'; teams: Omit<Team, 'role'> | Omit<Team, 'role'>[] | null };
-  const teams = ((data ?? []) as Row[])
+  const teams = ((data ?? []) as unknown as Row[])
     .map((r) => {
       const t = Array.isArray(r.teams) ? r.teams[0] : r.teams;
       return t ? { ...t, role: r.role } : null;
@@ -179,6 +183,7 @@ export async function loadTeams(): Promise<Team[]> {
     .filter((t): t is Team => !!t)
     .sort((a, b) => a.name.localeCompare(b.name));
   useTeams.setState({ teams, loaded: true });
+  void loadDmPartners(teams.filter((t) => t.kind === 'dm').map((t) => t.id));
   return teams;
 }
 
@@ -281,24 +286,63 @@ export async function deleteTeam(teamId: string) {
 }
 
 /** For the Teams list: how many people each team has and its latest message. */
-export type TeamActivity = { members: number; last: { body: string; noteTitle: string | null; at: string } | null; notes: number };
+export type TeamActivity = { members: number; last: { body: string; noteTitle: string | null; at: string; author: string | null; agent: string | null } | null; notes: number };
 
 export async function teamActivity(teamIds: string[]): Promise<Record<string, TeamActivity>> {
   if (!teamIds.length) return {};
   const [{ data: members }, { data: messages }] = await Promise.all([
     supabase.from('team_members').select('team_id').in('team_id', teamIds),
-    supabase.from('team_messages').select('team_id, body, note, created_at').in('team_id', teamIds).order('created_at', { ascending: false }).limit(300),
+    supabase.from('team_messages').select('team_id, body, note, created_at, author, agent').in('team_id', teamIds).order('created_at', { ascending: false }).limit(300),
   ]);
   const out: Record<string, TeamActivity> = Object.fromEntries(teamIds.map((id) => [id, { members: 0, last: null, notes: 0 }]));
   for (const m of members ?? []) if (out[m.team_id]) out[m.team_id].members++;
-  for (const m of (messages ?? []) as { team_id: string; body: string; note: SharedNote | null; created_at: string }[]) {
+  for (const m of (messages ?? []) as { team_id: string; body: string; note: SharedNote | null; created_at: string; author: string | null; agent: string | null }[]) {
     const t = out[m.team_id];
     if (!t) continue;
     if (m.note) t.notes++;
-    t.last ??= { body: m.body, noteTitle: m.note?.title ?? null, at: m.created_at };
+    t.last ??= { body: m.body, noteTitle: m.note?.title ?? null, at: m.created_at, author: m.author, agent: m.agent };
   }
   return out;
 }
+
+// ---------- direct messages ----------
+
+/** Who each of your DMs is with (DM id → the other person). */
+export const dmPartners = create<{ byTeam: Record<string, Profile> }>()(() => ({ byTeam: {} }));
+
+async function loadDmPartners(teamIds: string[]): Promise<void> {
+  if (!teamIds.length) return;
+  const mine = await me().catch(() => null);
+  const { data } = await supabase.from('team_members').select('team_id, user_id').in('team_id', teamIds);
+  const rows = (data ?? []).filter((r) => r.user_id !== mine);
+  const byId = await profilesById(rows.map((r) => r.user_id));
+  dmPartners.setState((s) => ({ byTeam: { ...s.byTeam, ...Object.fromEntries(rows.flatMap((r) => (byId[r.user_id] ? [[r.team_id, byId[r.user_id]]] : []))) } }));
+}
+
+/** Opens your DM with someone, making it the first time. Returns its id. */
+export async function startDm(other: Profile): Promise<string> {
+  const { data, error } = await supabase.rpc('start_dm', { other: other.id });
+  if (error || !data) {
+    if (error && /start_dm|function/i.test(error.message) && error.code === 'PGRST202') throw new Error('Direct messages aren’t switched on yet.');
+    return fail(error, 'Couldn’t start the chat.');
+  }
+  const id = data as string;
+  dmPartners.setState((s) => ({ byTeam: { ...s.byTeam, [id]: other } }));
+  track('dm_started');
+  await loadTeams().catch(() => {});
+  return id;
+}
+
+/** When you last looked at each chat, kept on this phone, for the unread dots. */
+export const seen = create<{ at: Record<string, string>; mark: (id: string) => void }>()(
+  persist(
+    (set) => ({ at: {}, mark: (id) => set((s) => ({ at: { ...s.at, [id]: new Date().toISOString() } })) }),
+    { name: 'tentey.seen', storage: createJSONStorage(() => storage) },
+  ),
+);
+/** New in a chat since you last opened it (your own messages don't count). */
+export const unread = (a: TeamActivity | undefined, lastSeen: string | undefined, meId?: string) =>
+  Boolean(a?.last && a.last.author !== meId && (!lastSeen || a.last.at > lastSeen));
 
 // ---------- channels ----------
 

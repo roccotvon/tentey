@@ -22,7 +22,8 @@ export function TentMark({ size = 28, color }: { size?: number; color?: string }
  * The mark in a rounded tile, the app icon in miniature. `live` makes it breathe slowly: Tentey is
  * listening. Nothing else in the app moves on its own.
  */
-export function TentTile({ size = 44, live = false, inverted = false }: { size?: number; live?: boolean; inverted?: boolean }) {
+/** `soft`: a light grey tile with a dark tent, for small marks inside chats. */
+export function TentTile({ size = 44, live = false, inverted = false, soft = false }: { size?: number; live?: boolean; inverted?: boolean; soft?: boolean }) {
   const { colors } = useTheme();
   const pulse = useSharedValue(1);
   useEffect(() => {
@@ -31,8 +32,8 @@ export function TentTile({ size = 44, live = false, inverted = false }: { size?:
       : withTiming(1, { duration: 200 });
   }, [live, pulse]);
   const mark = useAnimatedStyle(() => ({ opacity: pulse.value, transform: [{ scale: 0.94 + pulse.value * 0.06 }] }));
-  const bg = inverted ? colors.bg : colors.text;
-  const fg = inverted ? colors.text : colors.bg;
+  const bg = soft ? colors.surface2 : inverted ? colors.bg : colors.text;
+  const fg = soft || inverted ? colors.text : colors.bg;
   return (
     <Animated.View
       style={{ width: size, height: size, borderRadius: size * 0.28, borderCurve: 'continuous', backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}

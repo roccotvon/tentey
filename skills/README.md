@@ -31,3 +31,17 @@ You don't need any of this to make a skill for your own team: in Tentey, go to a
 then Skills, then New skill, and answer three questions. Skills in this folder are the gallery: every
 team has them, nothing to install. A team can customize one by saving its own copy with the same
 name. To add a skill to the gallery, open a pull request with your folder; `npm run skills` checks it.
+
+## What agents can do
+
+Every skill gets the same abilities, so you write what it's for and it figures out the how:
+
+- **Set up meetings.** It suggests a time as a card in the chat; each person taps "Add to my calendar".
+- **Write docs.** Longer write-ups (a plan, a brief, minutes) arrive as a note card anyone can open.
+- **Draft emails.** Drafts show a "Send as email" button. Nothing goes out until a person sends it.
+- **Pass work along.** A skill can hand off to another one (`@planner` to `@tasks`), up to three in a row.
+- **Make new skills.** Ask "make us a skill that writes Friday updates" and it's added for the team.
+
+In your own chat with Tentey, it can also act for you, using your own accounts on your phone:
+move or cancel events on your calendar, make notes, and send an email. An email waits five seconds
+with a Cancel button before it goes. Your account tokens stay on your phone; the server never has them.

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { TeamAvatar } from '@/components/teams/TeamAvatar';
@@ -16,7 +16,8 @@ export function TeamStrip() {
   const { colors } = useTheme();
   const { user } = useAuth();
   const username = useSettings((s) => s.username);
-  const teams = useTeams((s) => s.teams);
+  const all = useTeams((s) => s.teams);
+  const teams = useMemo(() => all.filter((t) => t.kind !== 'dm'), [all]);
 
   useEffect(() => {
     if (user && username) void loadTeams().catch(() => {});

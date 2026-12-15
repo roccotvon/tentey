@@ -7,7 +7,7 @@ import { Button, Group, Loader, PageHeader, Row, SheetScreen, T } from '@/compon
 import { Copy, Plus, Send, Share2, Users } from '@/components/ui/icons';
 import { noteAsText } from '@/domain/blocks';
 import { useAuth } from '@/services/auth';
-import { loadTeams, postMessage, useTeams } from '@/services/social';
+import { dmPartners, loadTeams, postMessage, useTeams } from '@/services/social';
 import { useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
@@ -21,6 +21,7 @@ export default function ShareNote() {
   const { user } = useAuth();
   const username = useSettings((s) => s.username);
   const teams = useTeams((s) => s.teams);
+  const partners = dmPartners((s) => s.byTeam);
   const loaded = useTeams((s) => s.loaded);
   const [sending, setSending] = useState<string | null>(null);
 
@@ -67,7 +68,7 @@ export default function ShareNote() {
             <Row
               key={t.id}
               icon={Users}
-              label={t.name}
+              label={t.kind === 'dm' ? (partners[t.id]?.name || (partners[t.id] ? `@${partners[t.id].username}` : 'Direct message')) : t.name}
               right={sending === t.id ? <Loader color={colors.textTertiary} size={4} /> : <Send size={16} color={colors.textTertiary} />}
               onPress={() => void send(t.id, t.name)}
             />

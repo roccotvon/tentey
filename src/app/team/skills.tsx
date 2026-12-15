@@ -55,7 +55,7 @@ export default function TeamSkills() {
       <T variant="callout" tone="secondary">
         Type <T variant="callout" weight="600">@</T> in a chat to call one, or use one on a note. They read what’s in the chat and the notes shared there, and can hand work to each other.
       </T>
-      <Button label="New skill" icon={<Plus size={18} color={colors.onAccent} strokeWidth={2} />} onPress={() => open()} />
+      <Button label="New skill" variant="secondary" icon={<Plus size={18} color={colors.text} strokeWidth={2} />} onPress={() => open()} />
       {own.length ? (
         <Group title="Made for this team" index={1}>
           {list(own)}

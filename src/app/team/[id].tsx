@@ -1,16 +1,17 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChannelBar } from '@/components/teams/ChannelBar';
 import { Conversation } from '@/components/teams/Conversation';
+import { PinnedBar } from '@/components/teams/PinnedBar';
 import { shareInvite } from '@/components/teams/invite';
 import { SharedNotesList } from '@/components/teams/SharedNotesList';
 import { Button, IconButton, PressableScale, Segmented, T } from '@/components/ui';
-import { ChevronDown, ChevronLeft, Pin, Settings2 } from '@/components/ui/icons';
+import { ChevronDown, ChevronLeft, Settings2 } from '@/components/ui/icons';
 import { confirm, menu, prompt } from '@/lib/dialog';
 import { useAuth } from '@/services/auth';
 import {
@@ -20,6 +21,7 @@ import {
   GENERAL,
   loadTeams,
   renameChannel,
+  seen,
   useChannels,
   useTeams,
   useThread,
@@ -64,6 +66,10 @@ export default function TeamScreen() {
   useEffect(() => {
     lastChannel.set(id, channelId);
   }, [id, channelId]);
+  // Opening the team (and new messages while it's open) marks it read.
+  useEffect(() => {
+    seen.getState().mark(id);
+  }, [id, messages.length]);
   // The open channel was deleted (here or by someone else): back to General.
   useEffect(() => {
     if (channelsLoaded && channelId && !channels.some((c) => c.id === channelId)) setChannelId(null);
@@ -92,7 +98,7 @@ export default function TeamScreen() {
   const settings = () => router.push({ pathname: '/team/settings', params: { id } });
 
   const switchTeam = () => {
-    const others = teams.filter((t) => t.id !== id);
+    const others = teams.filter((t) => t.id !== id && t.kind !== 'dm');
     menu(
       [
         ...others.map((t) => ({ label: t.name, onPress: () => router.replace({ pathname: '/team/[id]', params: { id: t.id, name: t.name } }) })),
@@ -179,29 +185,7 @@ export default function TeamScreen() {
         {view === 'chat' ? (
           <ChannelBar channels={channels} current={channelId} onSelect={setChannelId} onCreate={() => void newChannel()} onManage={manageChannel} />
         ) : null}
-        {view === 'chat' && pinned.length ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pins}>
-            {pinned.map((m) => (
-              <PressableScale
-                key={m.id}
-                haptic="tick"
-                onPress={() => router.push({ pathname: '/team/thread', params: { id, msg: m.id } })}
-                style={[styles.pin, { backgroundColor: colors.surface }]}
-                accessibilityLabel={`Pinned: ${m.note?.title || m.body}`}
-              >
-                <Pin size={13} color={colors.text} strokeWidth={2} />
-                <T variant="footnote" weight="600" numberOfLines={1} style={{ maxWidth: 190 }}>
-                  {m.note?.title || m.body.replace(/\*\*/g, '')}
-                </T>
-                {replyCounts[m.id] ? (
-                  <T variant="caption" tone="tertiary">
-                    {replyCounts[m.id]}
-                  </T>
-                ) : null}
-              </PressableScale>
-            ))}
-          </ScrollView>
-        ) : null}
+        {view === 'chat' ? <PinnedBar teamId={id} pinned={pinned} replyCounts={replyCounts} /> : null}
       </View>
       {!id ? null : (
         <>
@@ -245,7 +229,5 @@ const styles = StyleSheet.create({
   title: { flex: 1, alignItems: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
   segment: { paddingHorizontal: space.gutter },
-  pins: { gap: 8, paddingHorizontal: space.gutter },
-  pin: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
 });

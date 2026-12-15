@@ -5,7 +5,7 @@ import { OfflinePill } from '@/components/navigation/OfflinePill';
 import { TabBar } from '@/components/navigation/TabBar';
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** Home, Teams, Notes, Ask and Schedule, in a floating capsule. Teams sits right after Home. */
+/** Home, Teams, Notes, Chats (Tentey and your DMs) and Schedule, in a floating capsule. Teams sits right after Home. */
 export default function TabsLayout() {
   const { colors } = useTheme();
   return (
@@ -14,7 +14,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="home" options={{ title: 'Home' }} />
         <Tabs.Screen name="teams" options={{ title: 'Teams' }} />
         <Tabs.Screen name="notes" options={{ title: 'Notes' }} />
-        <Tabs.Screen name="ask" options={{ title: 'Ask Tentey' }} />
+        <Tabs.Screen name="ask" options={{ title: 'Chats' }} />
         <Tabs.Screen name="schedule" options={{ title: 'Schedule' }} />
       </Tabs>
       <OfflinePill />

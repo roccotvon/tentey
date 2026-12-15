@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -18,6 +18,18 @@ type Where = 'both' | 'chat' | 'notes';
 const toPlaces = (w: Where): Place[] => (w === 'both' ? ['chat', 'notes'] : [w]);
 const toWhere = (p: Place[]): Where => (p.length === 2 ? 'both' : p[0]);
 
+function readDraft(raw?: string): { name: string; description: string; instructions: string; icon: string; places: Place[] } | null {
+  if (!raw) return null;
+  try {
+    const d = JSON.parse(raw) as { name?: unknown; description?: unknown; instructions?: unknown; icon?: unknown; places?: unknown };
+    if (typeof d.name !== 'string' || typeof d.instructions !== 'string') return null;
+    const places = Array.isArray(d.places) ? (d.places.filter((p) => p === 'chat' || p === 'notes') as Place[]) : [];
+    return { name: d.name.slice(0, 40), instructions: d.instructions.slice(0, 4000), description: typeof d.description === 'string' ? d.description.slice(0, 200) : '', icon: typeof d.icon === 'string' ? d.icon : 'sparkles', places };
+  } catch {
+    return null;
+  }
+}
+
 /** A one-line description from the instructions when Tentey hasn't written one. */
 const firstLine = (text: string) => {
   const s = text.trim().split(/(?<=[.!?])\s|\n/)[0] ?? '';
@@ -29,17 +41,20 @@ const firstLine = (text: string) => {
  * can use it. Built-in skills can only be read; gallery skills can be customized for this team.
  */
 export default function SkillScreen() {
-  const { id, slug } = useLocalSearchParams<{ id: string; slug?: string }>();
+  const { id, slug, draft: drafted } = useLocalSearchParams<{ id: string; slug?: string; draft?: string }>();
+  // A skill Tentey drafted in your chat: the form starts filled in, for you to check and make.
+  const fromTentey = useMemo(() => readDraft(drafted), [drafted]);
   const { colors } = useTheme();
   const skills = useSkills(id);
   const found = slug ? skills.find((s) => s.slug === slug) : undefined;
   const core = Boolean(slug && isCore(slug));
   const [editing, setEditing] = useState(!slug || Boolean(found?.own));
-  const [name, setName] = useState(found?.name ?? '');
-  const [instructions, setInstructions] = useState(found?.instructions ?? '');
-  const [description, setDescription] = useState(found?.description ?? '');
-  const [icon, setIcon] = useState(found?.icon ?? 'sparkles');
-  const [where, setWhere] = useState<Where>(found ? toWhere(found.places) : 'both');
+  const start = found ?? fromTentey;
+  const [name, setName] = useState(start?.name ?? '');
+  const [instructions, setInstructions] = useState(start?.instructions ?? '');
+  const [description, setDescription] = useState(start?.description ?? '');
+  const [icon, setIcon] = useState(start?.icon ?? 'sparkles');
+  const [where, setWhere] = useState<Where>(start?.places?.length ? toWhere(start.places) : 'both');
   const [polishing, setPolishing] = useState(false);
   const [before, setBefore] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

@@ -140,7 +140,7 @@ export const NotesOut = z.object({
 });
 export type NotesResult = z.infer<typeof NotesOut>;
 
-export type EventIn = { title: string; start: string; end: string; attendees?: string[]; location?: string | null };
+export type EventIn = { ref?: string; title: string; start: string; end: string; attendees?: string[]; location?: string | null };
 
 export async function writeNotes(body: {
   transcript: string;
@@ -172,6 +172,13 @@ const AskOut = z.object({
   answer: z.string(),
   cites: z.array(z.string()).default([]),
   events: z.array(z.object({ title: z.string(), start: z.string(), end: z.string(), location: z.string().optional() })).default([]),
+  changes: z.array(z.object({ ref: z.string(), action: z.enum(['move', 'cancel']), start: z.string().optional(), end: z.string().optional() })).default([]),
+  email: z.object({ to: z.string(), subject: z.string(), body: z.string() }).nullable().default(null),
+  notes: z.array(z.object({ title: z.string(), blocks: z.array(z.object({ type: z.enum(['h', 'p', 'li', 'todo']), text: z.string() })) })).default([]),
+  skill: z
+    .object({ name: z.string(), description: z.string(), instructions: z.string(), icon: z.string(), places: z.array(z.enum(['chat', 'notes'])) })
+    .nullable()
+    .default(null),
 });
 
 export type AskBody = {
@@ -179,6 +186,7 @@ export type AskBody = {
   now: string;
   timezone: string;
   canAddEvents?: boolean;
+  canAct?: boolean;
   history: { role: 'user' | 'assistant'; text: string }[];
   context: { notes: BriefNote[]; events: EventIn[]; memories: string[] };
 };

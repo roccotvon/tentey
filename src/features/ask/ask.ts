@@ -1,13 +1,13 @@
 import { create } from 'zustand';
 
 import { contactLines, learnFromText } from '@/state/contacts';
-import { noteHaystack, noteLines } from '@/domain/blocks';
-import type { AddedEvent, CalEvent, Note } from '@/domain/types';
+import { block, noteHaystack, noteLines } from '@/domain/blocks';
+import type { AddedEvent, CalEvent, ChangedEvent, Note } from '@/domain/types';
 import { uid } from '@/lib/id';
 import { track } from '@/lib/analytics';
 import { addDays, toDateKey } from '@/lib/time';
 import { supabase } from '@/services/auth';
-import { addEvent, eventsOn, lastPlacement } from '@/services/calendar';
+import { addEvent, deleteEvent, eventsOn, lastPlacement, updateEvent } from '@/services/calendar';
 import { ask, explain, timezone, writeDay, type BriefNote, type EventIn } from '@/services/cloud';
 import { notesOn, useChat, useNotes } from '@/state/notes';
 
@@ -115,16 +115,19 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
   const picked = [...new Map([...(shared ? [shared] : []), ...today, ...relevantNotes(q, notes)].map((n) => [n.id, n])).values()].slice(0, 20);
   try {
     const team = scope.teamId ? await teamContext(scope.teamId).catch(() => []) : [];
+    // Each event goes up with a short [ref], so Tentey can say which one to move or cancel.
+    const cal = upcoming();
     const about = scope.teamName ? `\n(They're asking about their team "${scope.teamName}": use its shared notes and chat.)` : '';
     const res = await ask({
       question: (shared ? `${q}\n(They shared the note "${shared.title}", id ${shared.id}.)` : q) + about,
       now: new Date().toISOString(),
       timezone: timezone(),
       canAddEvents: true,
+      canAct: true,
       history,
       context: {
         notes: [...team, ...picked.map(brief)].slice(0, 32),
-        events: upcoming().map(ev),
+        events: cal.map((e, i) => ({ ...ev(e), ref: `e${i + 1}` })),
         memories: [...[...memories].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).slice(0, 40).map((m) => m.text), ...contactLines()],
       },
     });
@@ -141,6 +144,57 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
       useChat.getState().update(replyId, { events: added });
       track('ask_added_events', { count: added.filter((a) => a.id).length, wanted: added.length });
     }
+    // "Move my 3pm to 4", "cancel lunch": only events the calendar lets Tentey change.
+    if (res.changes.length) {
+      const changed: ChangedEvent[] = [];
+      for (const c of res.changes) {
+        const e = cal[Number(c.ref.slice(1)) - 1];
+        if (!e) continue;
+        const id = e.eventId ?? e.id;
+        let done = false;
+        if (e.editable !== false) {
+          try {
+            if (c.action === 'cancel') await deleteEvent(id);
+            else if (c.start && c.end) await updateEvent(id, { start: new Date(c.start), end: new Date(c.end) });
+            done = true;
+          } catch {
+            done = false;
+          }
+        }
+        changed.push({ title: e.title, action: c.action, start: c.start ? Date.parse(c.start) : undefined, done });
+      }
+      useChat.getState().update(replyId, { changed });
+      track('ask_changed_events', { count: changed.filter((x) => x.done).length });
+    }
+    // "Write me a packing list": saved straight into their notes.
+    if (res.notes.length) {
+      const made = res.notes.map((n) => {
+        const now = Date.now();
+        const id = uid('note');
+        useNotes.getState().add({
+          id,
+          status: 'ready',
+          source: 'written',
+          startedAt: now,
+          endedAt: now,
+          updatedAt: now,
+          seconds: 0,
+          title: n.title,
+          kind: 'other',
+          summary: '',
+          blocks: n.blocks.map((b) => block(b.type, b.text)),
+          people: [],
+          remember: [],
+          edited: true,
+        });
+        return { id, title: n.title };
+      });
+      useChat.getState().update(replyId, { made });
+      track('ask_made_notes', { count: made.length });
+    }
+    // An email waits on screen for a few seconds (the card sends it, or you cancel).
+    if (res.email) useChat.getState().update(replyId, { email: { ...res.email, status: 'waiting' } });
+    if (res.skill) useChat.getState().update(replyId, { skill: res.skill });
     track('ask_answered', { notes: picked.length, cites: res.cites.length });
   } catch (e) {
     useChat.getState().update(replyId, { text: explain(e), pending: false, failed: true });

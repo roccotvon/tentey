@@ -136,6 +136,12 @@ export async function channelName(channelId: string | null | undefined): Promise
   return rows?.[0]?.name ?? null;
 }
 
+/** A team's name and whether it's a team or a direct message between two people. */
+export async function teamInfo(teamId: string): Promise<{ name: string; dm: boolean }> {
+  const rows = await rest<{ name: string; kind?: string }[]>(`teams?id=eq.${encodeURIComponent(teamId)}&select=*&limit=1`).catch(() => null);
+  return { name: rows?.[0]?.name ?? 'the team', dm: rows?.[0]?.kind === 'dm' };
+}
+
 export async function teamName(teamId: string): Promise<string> {
   const rows = await rest<{ name: string }[]>(`teams?id=eq.${encodeURIComponent(teamId)}&select=name&limit=1`);
   return rows?.[0]?.name ?? 'the team';
@@ -173,6 +179,40 @@ export async function postAgentMessage(
   const row = { team_id: teamId, author: null, agent, body, note, reply_to: replyTo, ...(channelId ? { channel_id: channelId } : {}), ...(card ? { card } : {}) };
   const rows = await rest<{ id: string }[]>('team_messages?select=id', { method: 'POST', body: JSON.stringify(row) });
   return rows?.[0]?.id ?? null;
+}
+
+/** Adds a skill to a team for `by` (who asked an agent to make it); a taken @name gets a number. */
+export async function addTeamSkill(
+  teamId: string,
+  by: string,
+  s: { name: string; description: string; instructions: string; icon: string; places: string[] },
+): Promise<{ slug: string }> {
+  const base = s.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'skill';
+  for (let i = 0; i < 4; i++) {
+    const slug = i ? `${base}-${i + 1}` : base;
+    if (['tentey', 'recap', 'draft'].includes(slug)) continue;
+    const row = {
+      team_id: teamId,
+      slug,
+      name: s.name.trim().slice(0, 40),
+      description: s.description.trim().slice(0, 200),
+      instructions: s.instructions.trim().slice(0, 4000),
+      icon: s.icon,
+      places: s.places.length ? [...new Set(s.places)] : ['chat', 'notes'],
+      source: 'custom',
+      created_by: by,
+    };
+    const done = await rest('team_skills', { method: 'POST', body: JSON.stringify(row), headers: { Prefer: 'return=minimal' } }).then(
+      () => true,
+      (e: unknown) => {
+        const m = e instanceof Error ? e.message : '';
+        if (m.includes('supabase 409')) return false;
+        throw new Error(m.includes('supabase 404') ? 'skills aren’t switched on yet' : 'the database said no');
+      },
+    );
+    if (done) return { slug };
+  }
+  throw new Error('that name is taken');
 }
 
 export type SkillRow = { slug: string; name: string; description: string; icon: string; places: string[]; instructions: string };
