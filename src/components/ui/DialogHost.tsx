@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
+import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { Easing, FadeInDown, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { closeDialog, useDialog, type Dialog, type DialogButton } from '@/lib/dialog';
@@ -24,6 +24,10 @@ export function DialogHost() {
   const open = useDialog((s) => s.open);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  // Clear of the home indicator with the keyboard down; a small gap above it when it's up.
+  const kb = useReanimatedKeyboardAnimation();
+  const low = Math.max(insets.bottom, 12) + 4;
+  const seat = useAnimatedStyle(() => ({ paddingBottom: low + (12 - low) * kb.progress.value }));
   if (!open) return null;
 
   const dismiss = () => {
@@ -36,11 +40,11 @@ export function DialogHost() {
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={dismiss}>
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} onPress={dismiss} accessibilityLabel="Close" />
-        <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]} pointerEvents="box-none">
+        <Animated.View style={[styles.bottom, seat]} pointerEvents="box-none">
           <Animated.View key={open.id} entering={rise} style={[styles.card, { backgroundColor: colors.bgElevated, borderColor: colors.border }]}>
             <Body dialog={open} />
           </Animated.View>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

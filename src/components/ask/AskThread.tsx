@@ -11,7 +11,7 @@ import { NoteBanner } from '@/components/notes/Banner';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { EdgeFade, IconButton, PressableScale, T } from '@/components/ui';
-import { ArrowUp, ChevronDown, FileText, Paperclip, RotateCcw, X } from '@/components/ui/icons';
+import { ArrowUp, ChevronDown, FileText, Paperclip, X } from '@/components/ui/icons';
 import type { ChatMessage, Note } from '@/domain/types';
 import { sendQuestion, setAskScope, useAskScope } from '@/features/ask/ask';
 import { menu } from '@/lib/dialog';
@@ -19,9 +19,14 @@ import { loadTeams, useTeams } from '@/services/social';
 import { useChat, useNotes } from '@/state/notes';
 import { useUI } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { space, type as typeScale } from '@/theme/tokens';
+import { type as typeScale } from '@/theme/tokens';
 
-const SUGGESTIONS = ['What did I miss today?', 'What do I owe people?', 'What did we decide in my last meeting?', 'What’s next on my calendar?', 'Recap my week'];
+/** Short starters above the typing bar while the chat is empty: the label, and what gets asked. */
+const SUGGESTIONS: [string, string][] = [
+  ['What did I miss?', 'What did I miss today?'],
+  ['My action items', 'What do I owe people?'],
+  ['Recap my week', 'Recap my week'],
+];
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayStamp = (t: number) => {
@@ -150,7 +155,6 @@ export function AskThread() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const messages = useChat((s) => s.messages);
-  const clear = useChat((s) => s.clear);
   const attached = useUI((s) => s.attached);
   const attach = useUI((s) => s.attach);
   const attachedNote = useNotes((s) => (attached ? s.notes.find((n) => n.id === attached) : undefined));
@@ -189,33 +193,31 @@ export function AskThread() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      {/* One ongoing chat with Tentey. The header is its one mark; tap it to choose whose notes it answers from. */}
       <View style={[styles.top, { paddingTop: insets.top + 4, borderBottomColor: colors.border }]}>
-        <View style={{ width: 40 }} />
-        {/* The one Tentey mark on this screen; tap to choose whose notes it answers from. */}
-        <PressableScale haptic="tick" onPress={pickScope} disabled={!teams.length} style={styles.who} accessibilityLabel={`Asking about ${scope ?? 'just you'}. Change`}>
-          <TentTile size={26} />
-          <View>
-            <T variant="subhead" weight="600">
+        <PressableScale haptic="tick" onPress={pickScope} disabled={!teams.length} style={styles.who} accessibilityLabel={`Tentey, asking about ${scope ?? 'just you'}. Change`}>
+          <TentTile size={30} />
+          <View style={styles.scope}>
+            <T variant="caption" weight="600">
               Tentey
             </T>
             {teams.length ? (
-              <View style={styles.scope}>
-                <T variant="caption" tone="secondary" numberOfLines={1} style={{ maxWidth: 160 }}>
-                  {scope ?? 'Just you'}
+              <>
+                <T variant="caption" tone="tertiary" numberOfLines={1} style={{ maxWidth: 170 }}>
+                  {`  ·  ${scope ?? 'Just you'}`}
                 </T>
-                <ChevronDown size={12} color={colors.textSecondary} strokeWidth={2} />
-              </View>
+                <ChevronDown size={11} color={colors.textTertiary} strokeWidth={2} />
+              </>
             ) : null}
           </View>
         </PressableScale>
-        {messages.length ? <IconButton icon={RotateCcw} label="New thread" onPress={clear} /> : <View style={{ width: 40 }} />}
       </View>
 
       <View style={{ flex: 1 }}>
         <ScrollView
           ref={scroll}
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 16, gap: 3, flexGrow: 1, justifyContent: messages.length ? 'flex-end' : 'center' }}
+          contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 16, gap: 3, flexGrow: 1, justifyContent: 'flex-end' }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -239,24 +241,26 @@ export function AskThread() {
               );
             })
           ) : (
-            <View style={styles.hero}>
-              <T variant="serifTitle" align="center">
-                {scope ? `Ask about ${scope}` : 'Ask about your meetings'}
-              </T>
-              <View style={styles.suggestions}>
-                {SUGGESTIONS.map((s) => (
-                  <PressableScale key={s} haptic="tap" onPress={() => send(s)} style={[styles.suggestion, { backgroundColor: colors.surface }]}>
-                    <T variant="subhead">{s}</T>
-                  </PressableScale>
-                ))}
-              </View>
-            </View>
+            <Animated.View entering={FadeIn.duration(200)} style={[styles.theirs, { backgroundColor: colors.surface, borderBottomLeftRadius: 6 }]}>
+              <T variant="body">{scope ? `Ask me anything about ${scope}’s meetings and notes.` : 'Ask me anything about your meetings, notes or calendar.'}</T>
+            </Animated.View>
           )}
         </ScrollView>
         <EdgeFade edge="bottom" color={colors.bg} size={18} />
       </View>
 
       <Animated.View style={[styles.composer, lift]}>
+        {!messages.length && !attachedNote ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestions}>
+            {SUGGESTIONS.map(([label, q]) => (
+              <PressableScale key={label} haptic="tap" onPress={() => send(q)} style={[styles.suggestion, { borderColor: colors.borderStrong }]}>
+                <T variant="footnote" weight="500">
+                  {label}
+                </T>
+              </PressableScale>
+            ))}
+          </ScrollView>
+        ) : null}
         {attachedNote ? (
           <View style={[styles.attached, { backgroundColor: colors.surface }]}>
             <KindIcon note={attachedNote} size={22} />
@@ -267,7 +271,7 @@ export function AskThread() {
           </View>
         ) : null}
         <View style={styles.row}>
-          <IconButton icon={Paperclip} label="Send a note" size={38} onPress={() => router.push({ pathname: '/team/pick', params: { to: 'ask' } })} />
+          <IconButton icon={Paperclip} label="Attach a note" size={38} onPress={() => router.push({ pathname: '/team/pick', params: { to: 'ask' } })} />
           <View style={[styles.field, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <TextInput
               value={text}
@@ -289,12 +293,11 @@ export function AskThread() {
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  who: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  scope: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  hero: { alignItems: 'center', gap: 8, paddingHorizontal: space.gutter, paddingBottom: 30 },
-  suggestions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 16 },
-  suggestion: { height: 38, paddingHorizontal: 14, borderRadius: 19, justifyContent: 'center' },
+  top: { alignItems: 'center', paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  who: { alignItems: 'center', gap: 4 },
+  scope: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  suggestions: { gap: 8, paddingHorizontal: 4, paddingBottom: 2 },
+  suggestion: { height: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
   mine: { maxWidth: '80%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   theirs: { maxWidth: '86%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },
   typing: { flexDirection: 'row', gap: 5, paddingVertical: 14, alignSelf: 'flex-start', borderBottomLeftRadius: 6 },

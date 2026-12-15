@@ -28,11 +28,11 @@ import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 
-type TeamView = 'chat' | 'notes' | 'meetings';
+type TeamView = 'chat' | 'notes' | 'calendar';
 const VIEWS: { value: TeamView; label: string }[] = [
   { value: 'chat', label: 'Chat' },
   { value: 'notes', label: 'Notes' },
-  { value: 'meetings', label: 'Meetings' },
+  { value: 'calendar', label: 'Calendar' },
 ];
 
 /** The channel you last had open in each team, so coming back (or switching teams) lands there. */
@@ -160,9 +160,11 @@ export default function TeamScreen() {
               </T>
               <ChevronDown size={15} color={colors.textSecondary} strokeWidth={2} />
             </View>
-            <T variant="caption" tone="tertiary" numberOfLines={1}>
-              {view === 'chat' ? `#${channelName}` : view === 'notes' ? 'Notes from every channel' : 'Meetings from every channel'}
-            </T>
+            {view === 'chat' ? (
+              <T variant="caption" tone="tertiary" numberOfLines={1}>
+                #{channelName}
+              </T>
+            ) : null}
           </PressableScale>
           <IconButton icon={Settings2} label="Team settings" onPress={settings} />
         </View>
@@ -196,32 +198,37 @@ export default function TeamScreen() {
           </ScrollView>
         ) : null}
       </View>
-      {!id ? null : view === 'chat' ? (
-        <Conversation
-          key={channelId ?? GENERAL}
-          teamId={id}
-          channelId={channelId}
-          channelName={channelName}
-          items={main}
-          replyCounts={replyCounts}
-          loading={loading}
-          onPin={pin}
-          reactions={reactions}
-          onReact={react}
-          empty={
-            <View style={styles.empty}>
-              <T variant="serifSmall">Nothing in #{channelName} yet</T>
-              <T variant="footnote" tone="secondary" align="center" style={{ maxWidth: 290 }}>
-                Share a meeting note with the + button, then tap Tentey to ask about it, recap the channel or draft the follow-up. Long-press anything to pin it.
-              </T>
-              {channelId ? null : <Button label="Invite people with a link" size="sm" style={{ marginTop: 10 }} onPress={() => void shareInvite(id, title)} />}
+      {!id ? null : (
+        <>
+          {/* Chat stays mounted while Notes or Calendar is open, so coming back is instant. */}
+          <View style={{ flex: 1, display: view === 'chat' ? 'flex' : 'none' }}>
+            <Conversation
+              key={channelId ?? GENERAL}
+              teamId={id}
+              channelId={channelId}
+              channelName={channelName}
+              items={main}
+              replyCounts={replyCounts}
+              loading={loading}
+              onPin={pin}
+              reactions={reactions}
+              onReact={react}
+              empty={
+                <View style={styles.empty}>
+                  <T variant="footnote" tone="secondary">
+                    No messages yet
+                  </T>
+                  {channelId ? null : <Button label="Invite people" size="sm" variant="secondary" style={{ marginTop: 8 }} onPress={() => void shareInvite(id, title)} />}
+                </View>
+              }
+            />
+          </View>
+          {view !== 'chat' ? (
+            <View style={{ flex: 1, paddingBottom: insets.bottom }}>
+              <SharedNotesList teamId={id} channels={channels} mode={view} />
             </View>
-          }
-        />
-      ) : (
-        <View style={{ flex: 1, paddingBottom: insets.bottom }}>
-          <SharedNotesList key={view} teamId={id} channels={channels} mode={view} />
-        </View>
+          ) : null}
+        </>
       )}
     </KeyboardAvoidingView>
   );

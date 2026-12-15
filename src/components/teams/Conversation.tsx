@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentTile } from '@/components/brand/TentMark';
@@ -283,6 +284,9 @@ export function Conversation({
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  // The home-indicator gap only matters with the keyboard down; with it up the bar sits right on it.
+  const kb = useReanimatedKeyboardAnimation();
+  const seat = useAnimatedStyle(() => ({ paddingBottom: 8 + insets.bottom * (1 - kb.progress.value) }));
   const { user } = useAuth();
   const [draft, setDraft] = useState('');
   const [thinking, setThinking] = useState<AgentId | null>(null);
@@ -505,7 +509,7 @@ export function Conversation({
           </Pressable>
         ) : null}
       </Modal>
-      <View style={[styles.composer, { paddingBottom: insets.bottom + 8, borderTopColor: colors.border }]}>
+      <Animated.View style={[styles.composer, { borderTopColor: colors.border }, seat]}>
         {replyTo ? null : (
           <IconButton icon={Plus} label="Share a note" onPress={() => router.push({ pathname: '/team/pick', params: { id: teamId, ...(channelId ? { channel: channelId } : {}) } })} />
         )}
@@ -532,7 +536,7 @@ export function Conversation({
           />
         </View>
         <IconButton icon={ArrowUp} label="Send" variant="accent" disabled={!draft.trim()} onPress={() => void send()} />
-      </View>
+      </Animated.View>
     </>
   );
 }

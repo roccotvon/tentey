@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { create } from 'zustand';
 
 import { noteAsText } from '@/domain/blocks';
@@ -345,13 +345,43 @@ export async function deleteChannel(id: string): Promise<void> {
 }
 
 /** A team's channels, live: created, renamed and deleted ones show up for everyone. */
+// ---------- in-memory cache ----------
+
+/**
+ * What each team screen last showed (a channel's thread, the channels, reactions, shared notes),
+ * kept while the app runs. Coming back shows it at once and refreshes quietly underneath, instead
+ * of a blank list and a reload every time you switch views or teams.
+ */
+const memo = new Map<string, unknown>();
+
+function useCached<T>(key: string | null, empty: T) {
+  const read = useCallback((k: string | null) => (k && memo.has(k) ? (memo.get(k) as T) : empty), [empty]);
+  const [state, setState] = useState<{ key: string | null; value: T }>(() => ({ key, value: read(key) }));
+  const value = state.key === key ? state.value : read(key);
+  const set = useCallback(
+    (next: T | ((cur: T) => T)) =>
+      setState((s) => {
+        const base = s.key === key ? s.value : read(key);
+        const v = typeof next === 'function' ? (next as (cur: T) => T)(base) : next;
+        if (key) memo.set(key, v);
+        return { key, value: v };
+      }),
+    [key, read],
+  );
+  return [value, set, key ? memo.has(key) : false] as const;
+}
+
+const NO_MESSAGES: TeamMessage[] = [];
+const NO_CHANNELS: Channel[] = [];
+const NO_REACTIONS: Reaction[] = [];
+
 export function useChannels(teamId: string | undefined) {
-  const [channels, setChannels] = useState<Channel[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [channels, setChannels, cached] = useCached<Channel[]>(teamId ? `channels:${teamId}` : null, NO_CHANNELS);
+  const [fetched, setLoaded] = useState(false);
+  const loaded = cached || fetched;
   useEffect(() => {
     if (!teamId) return;
     let alive = true;
-    setChannels([]);
     setLoaded(false);
     loadChannels(teamId)
       .then((c) => alive && setChannels(c))
@@ -376,7 +406,7 @@ export function useChannels(teamId: string | undefined) {
       alive = false;
       void supabase.removeChannel(sub);
     };
-  }, [teamId]);
+  }, [teamId, setChannels]);
   /** Shows a change you just made at once; the live feed confirms it. */
   const local = {
     add: (c: Channel) => setChannels((cur) => (cur.some((x) => x.id === c.id) ? cur : [...cur, c])),
@@ -404,6 +434,26 @@ export async function loadSharedNotes(teamId: string, limit = 200): Promise<Team
   const list = (data ?? []) as unknown as TeamMessage[];
   await profilesById(list.flatMap((m) => (m.author ? [m.author] : [])));
   return list;
+}
+
+/**
+ * A team's shared notes for the Notes and Meetings views: the cached list at once (null only the
+ * first time), refreshed whenever the view opens and on pull-to-refresh.
+ */
+export function useSharedNotes(teamId: string) {
+  const key = `shared:${teamId}`;
+  const [items, setItems] = useCached<TeamMessage[] | null>(key, null);
+  const refresh = useCallback(
+    () =>
+      loadSharedNotes(teamId)
+        .then((list) => setItems(list))
+        .catch(() => setItems((cur) => cur ?? [])),
+    [teamId, setItems],
+  );
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  return { items, refresh };
 }
 
 // ---------- the thread ----------
@@ -457,14 +507,16 @@ export async function postMessage(teamId: string, body: string, note?: Note, rep
  * teammates post. Switching channels reloads.
  */
 export function useThread(teamId: string | undefined, scope: ThreadScope) {
-  const [messages, setMessages] = useState<TeamMessage[]>([]);
-  const [loading, setLoading] = useState(true);
   const scopeKey = 'parent' in scope ? `p:${scope.parent}` : `c:${scope.channel ?? GENERAL}`;
+  const key = teamId ? `thread:${teamId}:${scopeKey}` : null;
+  const [messages, setMessages, cached] = useCached<TeamMessage[]>(key, NO_MESSAGES);
+  const [fetching, setLoading] = useState(!cached);
+  // Only a list we've never shown counts as loading; a cached one refreshes without a spinner.
+  const loading = fetching && !cached;
   useEffect(() => {
     if (!teamId) return;
     const s: ThreadScope = scopeKey.startsWith('p:') ? { parent: scopeKey.slice(2) } : { channel: scopeKey === `c:${GENERAL}` ? null : scopeKey.slice(2) };
     let alive = true;
-    setMessages([]);
     setLoading(true);
     loadThread(teamId, s)
       .then((m) => alive && setMessages(m))
@@ -493,7 +545,7 @@ export function useThread(teamId: string | undefined, scope: ThreadScope) {
       alive = false;
       void supabase.removeChannel(channel);
     };
-  }, [teamId, scopeKey]);
+  }, [teamId, scopeKey, setMessages]);
   const pin = async (messageId: string, on: boolean) => {
     // Show it right away; the live feed confirms.
     setMessages((cur) => cur.map((x) => (x.id === messageId ? { ...x, pinned_at: on ? new Date().toISOString() : null } : x)));
@@ -509,7 +561,7 @@ export function useThread(teamId: string | undefined, scope: ThreadScope) {
 
 /** Reactions in a team's thread, live, and toggling your own (shown at once, then confirmed). */
 function useReactions(teamId: string | undefined) {
-  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [reactions, setReactions] = useCached<Reaction[]>(teamId ? `reactions:${teamId}` : null, NO_REACTIONS);
   useEffect(() => {
     if (!teamId) return;
     let alive = true;
@@ -535,7 +587,7 @@ function useReactions(teamId: string | undefined) {
       alive = false;
       void supabase.removeChannel(channel);
     };
-  }, [teamId]);
+  }, [teamId, setReactions]);
 
   const react = async (messageId: string, emoji: string) => {
     const { data } = await supabase.auth.getSession();
