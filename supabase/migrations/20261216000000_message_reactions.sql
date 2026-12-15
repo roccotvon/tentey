@@ -1,4 +1,3 @@
-
 -- Push tokens: one row per device, so teammates' messages and agent replies reach your phone.
 -- Only you can see or change your own tokens; the server reads them with the service role.
 create table public.push_tokens (
