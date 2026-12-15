@@ -37,3 +37,15 @@ end;
 $$;
 revoke all on function public.start_dm(uuid) from public, anon;
 grant execute on function public.start_dm(uuid) to authenticated;
+
+-- A chat stays what it was made as: a DM can't become a team (and pick up more people), or the reverse.
+create or replace function public.keep_team_kind() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.kind is distinct from old.kind then raise exception 'A chat''s kind can''t change'; end if;
+  return new;
+end;
+$$;
+revoke all on function public.keep_team_kind() from public, anon, authenticated;
+drop trigger if exists teams_keep_kind on public.teams;
+create trigger teams_keep_kind before update on public.teams for each row execute function public.keep_team_kind();
