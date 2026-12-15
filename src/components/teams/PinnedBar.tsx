@@ -18,9 +18,11 @@ export function PinnedBar({ teamId, pinned, replyCounts }: { teamId: string; pin
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const byId = people((s) => s.byId);
+  // Down to one pin: the list closes (one pin opens straight away).
+  if (open && pinned.length < 2) setOpen(false);
   if (!pinned.length) return null;
   const text = (m: TeamMessage) => m.note?.title || plain(m.body).replace(/\s+/g, ' ');
-  const who = (m: TeamMessage) => (m.agent ? agentName(m.agent) : m.author ? byId[m.author]?.name || (byId[m.author] ? `@${byId[m.author].username}` : '') : '');
+  const who = (m: TeamMessage) => (m.agent ? agentName(m.agent, teamId) : m.author ? byId[m.author]?.name || (byId[m.author] ? `@${byId[m.author].username}` : '') : '');
   const go = (m: TeamMessage) => router.push({ pathname: '/team/thread', params: { id: teamId, msg: m.id } });
 
   return (

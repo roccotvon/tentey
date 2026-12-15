@@ -108,13 +108,15 @@ export function followUpDraft(note: Note, sender = ''): { subject: string; body:
   const { decisions } = splitWriteUp(note.blocks);
   const decided = decisions.filter((b) => b.type !== 'h' && b.text.trim()).map((b) => plain(b.text.trim()));
   const todos = noteTodos(note).filter((t) => !t.done);
-  const lines: string[] = ['Hi all,', '', `Thanks for the time today. Here’s a quick recap of ${note.title.trim() || 'our conversation'}.`];
-  if (note.summary.trim()) lines.push('', plain(note.summary.trim()));
+  // The summary is written to the user ("you said..."), so it stays out of an email to others.
+  const today = new Date(note.startedAt).toDateString() === new Date().toDateString();
+  const day = today ? 'today' : `on ${new Date(note.startedAt).toLocaleDateString([], { weekday: 'long' })}`;
+  const lines: string[] = ['Hi all,', '', `Thanks for the time ${day}. Here’s a quick recap of ${note.title.trim() || 'our conversation'}.`];
   if (decided.length) lines.push('', 'What we decided', ...decided.map((d) => `• ${d}`));
   if (todos.length)
     lines.push(
       '',
-      'Next steps',
+      'Next steps on my side',
       ...todos.map((t) => {
         const due = dueText(t.due);
         return `• ${plain(t.text.trim())}${due ? ` (by ${due})` : ''}`;

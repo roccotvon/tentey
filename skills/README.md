@@ -43,5 +43,6 @@ Every skill gets the same abilities, so you write what it's for and it figures o
 - **Make new skills.** Ask "make us a skill that writes Friday updates" and it's added for the team.
 
 In your own chat with Tentey, it can also act for you, using your own accounts on your phone:
-move or cancel events on your calendar, make notes, and send an email. An email waits five seconds
-with a Cancel button before it goes. Your account tokens stay on your phone; the server never has them.
+move or cancel events on your calendar, make notes, and send an email. Nothing changes and nothing
+is sent until you tap it: a move or cancel waits under the reply with Move it / Keep it, and an email
+waits with Send, Edit and Don't send. Your account tokens stay on your phone; the server never has them.

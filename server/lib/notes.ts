@@ -7,7 +7,7 @@
 import { z } from 'zod';
 
 import { STYLE, tidy, tidyList, words } from './style.js';
-import { cleanDue, IsoDate, localClock, localTime, minutesBetween, TimeZone } from './time.js';
+import { cleanDue, IsoDate, localClock, localDate, localTime, minutesBetween, TimeZone } from './time.js';
 
 const CalendarEvent = z.object({
   title: z.string().max(300),
@@ -64,7 +64,7 @@ export const NoteDraft = z.object({
         due: z.string().describe('YYYY-MM-DD, or YYYY-MM-DDTHH:mm when a time was said, in the user\'s local time; "" if no day was said'),
       }),
     )
-    .describe('real things the user has to do or said they would do. Only real ones; empty if none'),
+    .describe('real things the user has to do or said they would do. Only the user\'s own: what someone else agreed to do goes in a section bullet with their name ("**Priya** sends the deck Friday"). Only real ones; empty if none'),
   people: z.array(z.string()).describe('the other people in it, by first name as said, or a short role ("the landlord") when no name was said. Never the user. Empty if unclear'),
   remember: z
     .array(z.string())
@@ -113,11 +113,12 @@ export function finish(d: NoteDraft): Note {
     if (todos.length === 12) break;
   }
   return {
-    title: words(d.title.replace(/\*\*/g, ''), 7) || 'Untitled',
+    // Empty: the app keeps the note's own title ("Recording at 3:05 PM") rather than "Untitled".
+    title: words(d.title.replace(/\*\*/g, ''), 9),
     kind: d.kind,
     summary: fixBold(tidy(d.summary)),
     sections: d.sections
-      .map((x) => ({ heading: words(x.heading.replace(/\*\*/g, ''), 6), icon: SECTION_ICONS.includes(x.icon) ? x.icon : 'topic', bullets: tidyList(x.bullets, 6).map(fixBold) }))
+      .map((x) => ({ heading: words(x.heading.replace(/\*\*/g, ''), 8), icon: SECTION_ICONS.includes(x.icon) ? x.icon : 'topic', bullets: tidyList(x.bullets, 6).map(fixBold) }))
       .filter((x) => x.heading && x.bullets.length)
       .slice(0, 5),
     todos,
@@ -138,7 +139,9 @@ About the transcript:
 - It's machine speech-to-text from a phone that was recording, with some mistakes. Fix obvious mishearings only when the meaning is clear.
 - It comes in stretches of a few minutes, each under a line like "[Stretch 2]". Lines start with a voice label ("Voice A:"). Labels only tell voices apart inside one stretch: they start over each stretch, and the same person can get a different letter. Work out who's who from names said and from what they say. Never write "Voice A" or "Stretch 2" in the note.
 - The person recording is the user ("you"). Write from their side: "you said you'd send the deck".
-- A calendar event that overlaps the recording is probably what this was: use its title to name the note and its attendees to put names on voices, but only when the talk fits. If the talk clearly isn't that event, ignore it.
+- A calendar event that overlaps the recording is probably what this was: use its title to name the note, but only when the talk fits. Its attendees are who might be there, not who spoke: name a voice only when the name is said or clearly implied, and never list an attendee who didn't speak. If the talk clearly isn't that event, ignore it.
+- Write the note in the language the conversation was in.
+- Only what was really said: a decision only if one was made, an owner only if one was named. Never fill a gap with a guess.
 - It might not be a meeting at all: a class, a chat with a friend, a call on speaker, someone thinking out loud, a tv in the background. Call it what it was.
 - If it's just noise, tv, music or small talk with nothing worth keeping, say so plainly in the summary ("Background TV, nothing to save"), use kind "other" if it was noise, and keep it to 0 or 1 sections with empty lists.
 - Plans and due dates: resolve "tomorrow", "friday", "end of next week" against the recording date. "" when no day was said.
@@ -168,7 +171,8 @@ function overlapping(req: NotesRequest): NotesRequest['events'] {
 function header(req: NotesRequest): string {
   const lines = [
     `Recorded: ${localTime(req.startedAt, req.timezone)} to ${localClock(req.endedAt, req.timezone)} (${req.timezone}), about ${minutesBetween(req.startedAt, req.endedAt)} minutes.`,
-    `Recording date for resolving due dates: ${req.startedAt.slice(0, 10)}.`,
+    // Their own date, not UTC's: a 7:30 PM recording in New York is still that day there.
+    `Recording date for resolving due dates: ${localDate(req.startedAt, req.timezone)}.`,
   ];
   if (req.name) lines.push(`The user (the person recording) is called ${req.name}.`);
   const events = overlapping(req);

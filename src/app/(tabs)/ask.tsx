@@ -9,7 +9,7 @@ import { Button, IconButton, PageHeader, PressableScale, T, TabScreen } from '@/
 import { PenLine } from '@/components/ui/icons';
 import { plain } from '@/domain/blocks';
 import { skillName } from '@/features/skills/skills';
-import { useAuth } from '@/services/auth';
+import { supabase, useAuth } from '@/services/auth';
 import { dmPartners, loadTeams, seen, teamActivity, unread, useTeams, type TeamActivity } from '@/services/social';
 import { useChat } from '@/state/notes';
 import { useSettings } from '@/state/settings';
@@ -84,13 +84,30 @@ export default function Chats() {
   useEffect(() => {
     if (ids) void teamActivity(ids.split(',')).then(setActivity).catch(() => {});
   }, [ids]);
+  // Live: any new message in a chat you can see (the database only sends you your own chats).
+  // A new DM from someone shows up the moment they send their first message.
+  useEffect(() => {
+    if (!user) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sub = supabase
+      .channel(`chats:${user.id}:${Math.random().toString(36).slice(2)}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_messages' }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void refresh(), 400);
+      })
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      void supabase.removeChannel(sub);
+    };
+  }, [user, refresh]);
 
   const sorted = [...dms].sort((a, b) => (activity[b.id]?.last?.at ?? b.created_at).localeCompare(activity[a.id]?.last?.at ?? a.created_at));
-  const preview = (a: TeamActivity | undefined) => {
+  const preview = (a: TeamActivity | undefined, teamId: string) => {
     const l = a?.last;
     if (!l) return 'Say hi';
     const text = l.noteTitle ? `Shared “${l.noteTitle}”` : plain(l.body).replace(/\s+/g, ' ');
-    if (l.agent) return `${skillName(l.agent)}: ${text}`;
+    if (l.agent) return `${skillName(l.agent, teamId)}: ${text}`;
     return l.author === user?.id ? `You: ${text}` : text;
   };
   const canMessage = Boolean(user && username);
@@ -110,7 +127,7 @@ export default function Chats() {
           at={lastAsk?.at}
           onPress={() => router.push('/tentey')}
         />
-        {sorted.map((t, i) => {
+        {(user ? sorted : []).map((t, i) => {
           const p = partners[t.id];
           const name = p?.name || (p ? `@${p.username}` : 'Someone');
           return (
@@ -119,7 +136,7 @@ export default function Chats() {
               index={i + 1}
               avatar={<Monogram text={p?.name || p?.username || '?'} size={48} />}
               name={name}
-              line={preview(activity[t.id])}
+              line={preview(activity[t.id], t.id)}
               at={activity[t.id]?.last?.at}
               fresh={unread(activity[t.id], lastSeen[t.id], user?.id)}
               onPress={() => router.push({ pathname: '/dm/[id]', params: { id: t.id, name } })}
@@ -127,7 +144,7 @@ export default function Chats() {
           );
         })}
       </View>
-      {!dms.length ? (
+      {!dms.length || !user ? (
         <Animated.View entering={FadeIn.duration(220).delay(80)} style={styles.invite}>
           <T variant="callout" tone="secondary" align="center">
             {canMessage ? 'Message anyone on Tentey by their @username. Tentey joins in when you mention it.' : user ? 'Choose your @username to message people.' : 'Sign in to message people on Tentey.'}

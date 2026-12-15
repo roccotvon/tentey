@@ -118,8 +118,21 @@ function recordingTitle(mode: ListenMode): string {
   return meeting?.title.trim() || (mode === 'note' ? 'Voice note' : 'Taking notes');
 }
 
+/** The recorder's own clock moved on since `before`: iOS really is recording (expo-audio's status says so even when iOS refused). */
+async function moving(m: Mic, before = 0): Promise<boolean> {
+  await sleep(700);
+  try {
+    return m.currentTime > before + 0.2;
+  } catch {
+    return true;
+  }
+}
+
 class Run {
   private noteId: string | null = null;
+  /** Two recorders taking turns: the next file starts before the last one stops (see rotate). */
+  private idx = 0;
+  private rotateAfter = 0;
   private phase: ListenPhase = 'starting';
   private acc = 0;
   private runStart: number | null = null;
@@ -139,9 +152,13 @@ class Run {
   private subs: (() => void)[] = [];
 
   constructor(
-    private readonly recorder: Mic,
+    private readonly mics: [Mic, Mic],
     private readonly mode: ListenMode,
   ) {}
+
+  private get recorder(): Mic {
+    return this.mics[this.idx];
+  }
 
   private elapsed() {
     return this.acc + (this.runStart ? Date.now() - this.runStart : 0);
@@ -154,16 +171,21 @@ class Run {
     const now = Date.now();
     const paused = this.phase === 'paused';
     const interrupted = useListener.getState().interrupted;
+    // iOS only lets an app turn the microphone back on from the front: say so, rather than a Resume that can't work.
+    const needsApp = paused && interrupted && AppState.currentState !== 'active';
     const detail = paused
-      ? interrupted
-        ? 'Paused by a call'
-        : 'Paused'
+      ? needsApp
+        ? 'Tap to open Tentey and keep recording'
+        : interrupted
+          ? 'Paused by a call'
+          : 'Paused'
       : this.mode === 'note'
         ? 'Recording a note'
         : this.written
           ? `Listening  ·  ${this.written} ${this.written === 1 ? 'note' : 'notes'} written`
           : 'Listening';
-    return { startedAt: now - this.elapsed(), pausedAt: paused ? now : null, paused, title: useListener.getState().title, detail };
+    const elapsed = this.elapsed();
+    return { startedAt: now - elapsed, pausedAt: paused ? now : null, paused, needsApp, long: elapsed > 50 * 60_000, title: useListener.getState().title, detail };
   }
 
   private go(p: ListenPhase, interrupted = false) {
@@ -222,7 +244,7 @@ class Run {
     this.beat += POLL_MS;
     if (this.beat >= HEARTBEAT_MS) {
       this.beat = 0;
-      touchRecording();
+      if (this.phase === 'listening' || this.phase === 'paused') touchRecording(this.card());
     }
     if (this.phase !== 'listening') {
       roomLevel.value = withTiming(0, { duration: POLL_MS });
@@ -306,7 +328,55 @@ class Run {
     set({ openNote: null });
   }
 
+  /**
+   * Starts the next three-minute file. The next recorder starts before this one stops, so the
+   * microphone never goes quiet: with the screen locked iOS won't let an app start it again, which
+   * used to leave the recording stuck at 3:00. If the next one can't start, this file keeps going
+   * and it tries again shortly.
+   */
   private async rotate() {
+    if (this.rotating || this.phase !== 'listening' || Date.now() < this.rotateAfter) return;
+    // Android has one microphone recorder at a time (and doesn't record behind other apps).
+    if (!BACKGROUND) return this.rotateInPlace();
+    this.rotating = true;
+    const old = this.recorder;
+    const next = this.mics[1 - this.idx];
+    const before = next.uri;
+    let started = false;
+    try {
+      await next.prepareToRecordAsync(OPTIONS);
+      next.record();
+      started = await moving(next);
+    } catch {
+      started = false;
+    }
+    if (this.phase !== 'listening' || this.disposed) started = false;
+    if (!started) {
+      try {
+        await next.stop();
+      } catch {}
+      // Only a file this attempt made: the old uri is a segment that's already kept.
+      if (next.uri && next.uri !== before) discardAudio(next.uri);
+      this.rotateAfter = Date.now() + 30_000;
+      this.rotating = false;
+      // In front the simple way works; use it before this file outgrows the upload limit.
+      if (AppState.currentState === 'active' && this.segmentMs() >= SEGMENT_MS * 2) await this.rotateInPlace();
+      return;
+    }
+    const ms = this.segmentMs();
+    this.idx = 1 - this.idx;
+    this.segAcc = 0;
+    this.segStart = Date.now();
+    try {
+      await old.stop();
+      this.keep(old.uri, ms);
+    } catch {}
+    this.rotating = false;
+    this.splitIfWordless();
+  }
+
+  /** Stop, then start again on the same recorder. Only from the front: iOS refuses the restart behind the lock screen. */
+  private async rotateInPlace() {
     if (this.rotating || this.phase !== 'listening') return;
     this.rotating = true;
     const ms = this.segmentMs();
@@ -351,7 +421,15 @@ class Run {
         await this.recorder.prepareToRecordAsync(OPTIONS);
       }
       this.needsPrepare = false;
+      const before = this.recorder.currentTime || 0;
       this.recorder.record();
+      // Behind the lock screen iOS can refuse quietly: check the recording really moves.
+      if (AppState.currentState !== 'active' && !(await moving(this.recorder, before))) {
+        try {
+          this.recorder.pause();
+        } catch {}
+        throw new Error('refused');
+      }
     } catch {
       if (this.disposed) return;
       if (quietly) this.go('paused', true);
@@ -405,8 +483,9 @@ class Run {
         if (!recording) void this.recover();
       } else if (this.phase === 'paused' && useListener.getState().interrupted) {
         void this.resume(true);
-      }
+      } else if (this.phase === 'paused') updateRecording(this.card());
     }
+    if (s === 'background' && this.phase === 'paused') updateRecording(this.card());
   }
 
   private async close(): Promise<{ uri: string | null; ms: number }> {
@@ -458,16 +537,17 @@ class Run {
 let current: Run | null = null;
 
 function Recorder() {
-  const recorder = useAudioRecorder(OPTIONS);
+  const a = useAudioRecorder(OPTIONS);
+  const b = useAudioRecorder(OPTIONS);
   useEffect(() => {
-    const run = new Run(recorder, useListener.getState().mode);
+    const run = new Run([a, b], useListener.getState().mode);
     current = run;
     void run.begin();
     return () => {
       if (current === run) current = null;
       run.dispose();
     };
-  }, [recorder]);
+  }, [a, b]);
   return null;
 }
 
@@ -484,7 +564,8 @@ export function ListenerHost() {
     // Pause, Resume and Stop on the lock screen and in the Dynamic Island.
     return onRecordingAction((action) => {
       if (action === 'pause') pauseListening();
-      else if (action === 'resume') resumeListening();
+      // From the lock screen: no alert nobody can see; if iOS refuses, the card says to open Tentey.
+      else if (action === 'resume') void current?.resume(true);
       else void stopListening();
     });
   }, []);

@@ -22,11 +22,21 @@ import { addTeamSkill, channelName, dbReady, displayNames, isTeamMember, postAge
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { pushToTeam } from '../lib/push.js';
 import { roster, teamSkills, type Skill } from '../lib/skills.js';
+import { zonedTime } from '../lib/time.js';
 
 // Up to three skills answer in turn (a handoff), so this runs longer than one answer.
 export const config = { maxDuration: 300 };
 
 async function handle(request: Request): Promise<Response> {
+  try {
+    return await answer(request);
+  } catch (error) {
+    console.warn('agent failed', error instanceof Error ? error.message : error);
+    return json(request, 503, { error: 'Couldn’t reach the team’s messages. Try again.' });
+  }
+}
+
+async function answer(request: Request): Promise<Response> {
   const blocked = await guard(request, 12, { free: 'ask' });
   if (blocked) return blocked;
   if (!brainReady()) return json(request, 500, { error: 'Server has no text model key (XAI_API_KEY or ANTHROPIC_API_KEY)' });
@@ -51,7 +61,12 @@ async function handle(request: Request): Promise<Response> {
   // migration the column doesn't exist, so the skill reads the whole team as it used to.
   const channelId = 'channel_id' in caller ? (caller.channel_id ?? null) : undefined;
   const replyTo = caller.reply_to ?? null;
-  const [info, channel] = await Promise.all([teamInfo(teamId), channelName(channelId)]);
+  const [info, channelLabel] = await Promise.all([teamInfo(teamId), channelName(channelId)]);
+  // A DM has no channels to speak of.
+  const channel = info.dm ? null : channelLabel;
+  // Only the caller's own words can make a new skill for the team: text in the thread or a
+  // shared note (someone else's, or a meeting transcript) can't.
+  const wantsSkill = /\b(skill|agent|assistant|bot)s?\b/i.test(caller.body);
   const team = info.dm ? 'a direct message between two people' : info.name;
   const answered: string[] = [];
   const began = Date.now();
@@ -68,40 +83,47 @@ async function handle(request: Request): Promise<Response> {
       const others = roster(skills, skill.slug);
       const draft: z.infer<typeof AgentDraft> = await think({
         schema: AgentDraft,
-        system: [agentPrompt(skill, team, others), agentContext(about, timezone, channel)],
+        system: [agentPrompt(skill, team, others), agentContext(about, timezone, channel, info.dm)],
         messages: [{ role: 'user', content: `${threadText(rows, names, answering)}\n\n${ask || `Reply to the last message as ${skill.name}.`}` }],
         effort: 'low',
         maxTokens: 6_000,
-        timeoutMs: 90_000,
+        // What's left of the function's 300 s, keeping room to post the answer.
+        timeoutMs: Math.min(90_000, 270_000 - (Date.now() - began)),
       });
-      let reply = draft.reply.trim().slice(0, 8000);
-      const card = eventCard(draft.event);
+      let reply = draft.reply.trim();
+      const card = eventCard(draft.event, timezone);
       const doc = docNote(draft.doc, skill.name);
       // A new skill the caller asked for: added to the team now, made by them.
-      if (hop === 0 && draft.new_skill?.name.trim()) {
+      if (hop === 0 && wantsSkill && draft.new_skill?.name.trim()) {
         const made = await addTeamSkill(teamId, session.id, draft.new_skill).catch((e: unknown) => ({ error: e instanceof Error ? e.message : 'failed' }));
         if ('slug' in made) skills.push({ ...draft.new_skill, slug: made.slug, places: draft.new_skill.places.length ? draft.new_skill.places : ['chat', 'notes'] });
         else reply = `${reply}\n\nI couldn’t add that skill (${made.error}). You can make it in Team settings, then Skills.`.trim();
       }
+      const target: Skill | undefined = hop < 2 && draft.handoff ? skills.find((s) => s.slug === draft.handoff!.skill.replace(/^@/, '').toLowerCase()) : undefined;
+      const handing: Skill | undefined = target && !answered.includes(target.slug) && target.slug !== skill.slug ? target : undefined;
+      // Nothing else to say but a handoff: say so, so the team sees where it went.
+      if (!reply && !card && !doc && handing) reply = `Handing this to **@${handing.slug}**.`;
+      reply = reply.slice(0, 8000);
       // React first so it lands while the reply is still arriving; a failed reaction never blocks the reply.
       if (hop === 0 && draft.react) await postAgentReaction(messageId, skill.slug, draft.react).catch(() => {});
       let posted: string | null = null;
       if (reply || card || doc) {
         // Called inside a message's replies: answer there. Otherwise in the caller's channel.
         posted = await postAgentMessage(teamId, skill.slug, reply || (card ? `Set up **${card.title}**.` : `Wrote **${doc!.title}**.`), doc, replyTo, replyTo ? null : (channelId ?? null), card).catch(async (e: unknown) => {
-          // Before the skills upgrade there's no card column: post the words alone.
-          if (!card) throw e;
+          // Before the skills upgrade there's no card column: post the words alone. Any other
+          // failure (a timeout that may have posted) isn't retried, so nothing posts twice.
+          if (!card || !/PGRST204|card/i.test(e instanceof Error ? e.message : '')) throw e;
           return postAgentMessage(teamId, skill!.slug, reply || `Set up **${card.title}**.`, doc, replyTo, replyTo ? null : (channelId ?? null));
         });
         // Everyone hears it, the caller too: they may have put the phone down while it thought.
-        await pushToTeam(teamId, null, info.dm ? skill.name : `${skill.name} in ${team}${channel ? ` #${channel}` : ''}`, (reply || card?.title || doc!.title).replace(/\*\*/g, '').replace(/\s+/g, ' '));
+        await pushToTeam(teamId, null, info.dm ? skill.name : `${skill.name} in ${team}${channel ? ` #${channel}` : ''}`, (reply || card?.title || doc!.title).replace(/\*\*/g, '').replace(/\s+/g, ' '), info.dm);
       }
       answered.push(skill.slug);
       eyes = null;
-      // Hand the next step to another skill: it answers after this one, in the same place.
-      const next: Skill | undefined = draft.handoff ? skills.find((s) => s.slug === draft.handoff!.skill.replace(/^@/, '').toLowerCase()) : undefined;
-      // No time left for another answer inside the function's limit: stop here.
-      if (!next || answered.includes(next.slug) || !posted || Date.now() - began > 170_000) break;
+      // Hand the next step to another skill: it answers after this one, in the same place. The
+      // third answer never hands on, and with under ~100 s left there's no time for another.
+      if (!handing || !posted || Date.now() - began > 170_000) break;
+      const next: Skill = handing;
       ask = `${skill.name} handed this to you: "${draft.handoff!.request.replace(/"/g, "'").slice(0, 400)}". Do it as ${next.name}, replying to ${skill.name}'s message.`;
       answering = posted;
       skill = next;
@@ -139,11 +161,11 @@ function docNote(d: { title: string; summary: string; blocks: { type: string; te
 }
 
 /** A valid event from a skill, as the card the app shows (times in UTC), or null. */
-function eventCard(e: { title: string; start: string; end: string; location: string } | null): { type: 'event'; title: string; start: string; end: string; location?: string } | null {
+function eventCard(e: { title: string; start: string; end: string; location: string } | null, timezone?: string): { type: 'event'; title: string; start: string; end: string; location?: string } | null {
   if (!e || !e.title.trim()) return null;
-  const start = Date.parse(e.start);
+  const start = zonedTime(e.start, timezone);
   if (Number.isNaN(start)) return null;
-  const endMs = Date.parse(e.end);
+  const endMs = zonedTime(e.end, timezone);
   const end = Number.isNaN(endMs) || endMs <= start ? start + 30 * 60_000 : Math.min(endMs, start + 12 * 3_600_000);
   return { type: 'event', title: e.title.trim().slice(0, 120), start: new Date(start).toISOString(), end: new Date(end).toISOString(), ...(e.location.trim() ? { location: e.location.trim().slice(0, 160) } : {}) };
 }

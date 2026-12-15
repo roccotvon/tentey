@@ -44,7 +44,8 @@ let client: Anthropic | null = null;
 function anthropic(): Anthropic {
   const apiKey = env('ANTHROPIC_API_KEY');
   if (!apiKey) throw new BrainError(500, 'Server is missing ANTHROPIC_API_KEY', 'misconfigured');
-  if (!client) client = new Anthropic({ apiKey, maxRetries: 2 });
+  // Retries are ours (withinBudget), so a timeout never runs again past the caller's limit.
+  if (!client) client = new Anthropic({ apiKey, maxRetries: 0 });
   return client;
 }
 
@@ -100,7 +101,7 @@ function toBrainError(error: unknown): BrainError {
     if (error.status === 422) return new BrainError(422, error.message, 'refused');
     return new BrainError(502, `Grok ${error.status}: ${error.message}`, 'bad_output');
   }
-  if (error instanceof Error && error.name === 'TimeoutError') return new BrainError(504, 'The model took too long');
+  if ((error instanceof Error && error.name === 'TimeoutError') || error instanceof Anthropic.APIConnectionTimeoutError) return new BrainError(504, 'The model took too long');
   if (error instanceof Anthropic.RateLimitError) return new BrainError(429, error.message, 'rate_limited');
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
     return new BrainError(500, error.message, 'misconfigured');
@@ -123,6 +124,26 @@ export type ThinkOptions<S extends z.ZodType> = {
   timeoutMs?: number;
 };
 
+/**
+ * Runs `call` with whatever time is left of `budgetMs`, trying again only after a quick failure
+ * (overloaded, rate limited, a 5xx) and only while there's time for a real attempt. A timeout is
+ * never retried: the time is used up.
+ */
+async function withinBudget<T>(budgetMs: number, call: (timeoutMs: number) => Promise<T>): Promise<T> {
+  const deadline = Date.now() + budgetMs;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call(Math.max(1_000, deadline - Date.now()));
+    } catch (error) {
+      const status = error instanceof Anthropic.APIError ? error.status : undefined;
+      const quick = status === 429 || status === 529 || (status !== undefined && status >= 500);
+      const left = deadline - Date.now();
+      if (!quick || attempt >= 2 || left < 20_000) throw error;
+      await new Promise((r) => setTimeout(r, 1_500 * (attempt + 1)));
+    }
+  }
+}
+
 /** One structured Claude call: system + messages -> parsed, schema-valid output. */
 export async function think<S extends z.ZodType>(opts: ThinkOptions<S>): Promise<z.infer<S>> {
   const model = brainModel();
@@ -134,7 +155,7 @@ export async function think<S extends z.ZodType>(opts: ThinkOptions<S>): Promise
     }
   }
   try {
-    const response = await anthropic().beta.messages.parse(
+    const response = await withinBudget(opts.timeoutMs ?? 120_000, (timeout) => anthropic().beta.messages.parse(
       {
         model,
         max_tokens: opts.maxTokens ?? 16_000,
@@ -144,8 +165,8 @@ export async function think<S extends z.ZodType>(opts: ThinkOptions<S>): Promise
         output_config: { effort: opts.effort ?? 'medium', format: betaZodOutputFormat(opts.schema) },
         ...fallback(model),
       },
-      { timeout: opts.timeoutMs ?? 120_000 },
-    );
+      { timeout },
+    ));
     if (response.stop_reason === 'refusal') throw new BrainError(422, 'Claude declined this one', 'refused');
     if (response.stop_reason === 'max_tokens') throw new BrainError(502, 'Answer was cut off', 'bad_output');
     if (response.parsed_output === null || response.parsed_output === undefined) {

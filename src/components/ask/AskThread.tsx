@@ -200,7 +200,7 @@ function Bubble({ m, first, last, fresh }: { m: ChatMessage; first: boolean; las
       ) : null}
       {m.changed?.length || m.email || m.made?.length || m.skill ? (
         <View style={styles.events}>
-          {m.changed?.length ? <ChangedCard items={m.changed} /> : null}
+          {m.changed?.length ? <ChangedCard messageId={m.id} items={m.changed} /> : null}
           {m.made?.length ? <MadeNotes items={m.made} /> : null}
           {m.email ? <EmailCard messageId={m.id} e={m.email} /> : null}
           {m.skill ? <SkillCard s={m.skill} /> : null}

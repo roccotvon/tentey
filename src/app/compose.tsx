@@ -12,6 +12,7 @@ import { connectMail, loadMailAccounts, mailReady, parseAddresses, providerName,
 import { suggestContacts, useContacts } from '@/state/contacts';
 import { useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
+import { confirm } from '@/lib/dialog';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { inputType } from '@/theme/tokens';
@@ -57,6 +58,12 @@ export default function Compose() {
   const [subject, setSubject] = useState(params.subject ?? '');
   const [body, setBody] = useState(params.body ?? '');
   const [drafting, setDrafting] = useState(false);
+  // From a note, the AI draft replaces the quick template once (autosend waits for it).
+  const [aiTried, setAiTried] = useState(!params.noteId);
+  /** The last text Tentey put in: if the body differs, they've edited it. */
+  const written = useRef(params.body ?? '');
+  const bodyNow = useRef(body);
+  bodyNow.current = body;
   const [sending, setSending] = useState(false);
   const [inviting, setInviting] = useState(params.invite === '1');
   const [meeting, setMeeting] = useState(note ? `Follow-up: ${note.title}` : 'Follow-up');
@@ -76,20 +83,26 @@ export default function Compose() {
     if (!from) setFrom(PROVIDERS.find((p) => accounts[p]) ?? null);
   }, [accounts, from]);
 
-  const write = async () => {
+  const edited = () => bodyNow.current.trim() !== '' && bodyNow.current !== written.current;
+  const write = async (again = false) => {
     if (!note) return;
+    if (again && edited() && !(await confirm('Write it again?', 'Tentey’s new draft replaces what you’ve changed.', 'Write it again'))) return;
     setDrafting(true);
     try {
       const d = await draftEmail({
         note: { title: note.title, summary: note.summary, people: note.people ?? [], blocks: note.blocks.map((b) => ({ type: b.type, text: b.text, done: 'done' in b ? Boolean(b.done) : undefined, due: 'due' in b && typeof b.due === 'string' ? b.due : undefined })) },
         sender: me,
       });
+      // They started typing while it wrote: keep their words.
+      if (!again && edited()) return;
+      written.current = d.body;
       setSubject(d.subject);
       setBody(d.body);
     } catch (e) {
       toast(`Couldn’t write it: ${explain(e)}`, { tone: 'warn' });
     } finally {
       setDrafting(false);
+      setAiTried(true);
     }
   };
 
@@ -102,9 +115,10 @@ export default function Compose() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Opened from a note with nothing written yet: draft right away.
+  // Opened from a note: the quick template shows at once, and Tentey writes the real one.
   useEffect(() => {
-    if (note && !params.body) void write();
+    if (note) void write();
+    else setAiTried(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -148,11 +162,11 @@ export default function Compose() {
   const autoTried = useRef(false);
   const ready = Boolean(from && accounts[from] && parseAddresses(to).length && subject.trim() && body.trim());
   useEffect(() => {
-    if (params.autosend !== '1' || autoTried.current || drafting || !body.trim()) return;
+    if (params.autosend !== '1' || autoTried.current || drafting || !aiTried || !body.trim()) return;
     autoTried.current = true;
     if (ready) setCountdown(5);
     else toast('Written. Add who it’s to, then send.');
-  }, [params.autosend, drafting, body, ready]);
+  }, [params.autosend, drafting, aiTried, body, ready]);
   useEffect(() => {
     if (countdown === null) return;
     if (countdown === 0) {
@@ -279,7 +293,7 @@ export default function Compose() {
           </View>
         ) : null}
       </View>
-      {note ? <Button label={drafting ? 'Writing…' : 'Write it again from the note'} icon={<Sparkles size={15} color={colors.text} strokeWidth={1.8} />} variant="secondary" size="sm" loading={drafting} onPress={() => void write()} style={{ alignSelf: 'flex-start' }} /> : null}
+      {note ? <Button label={drafting ? 'Writing…' : 'Write it again from the note'} icon={<Sparkles size={15} color={colors.text} strokeWidth={1.8} />} variant="secondary" size="sm" loading={drafting} onPress={() => void write(true)} style={{ alignSelf: 'flex-start' }} /> : null}
       {countdown !== null ? (
         <View style={[styles.countdown, { backgroundColor: colors.surface }]}>
           <T variant="callout" weight="600" style={{ flex: 1 }}>

@@ -80,9 +80,13 @@ export function updateRecording(patch: Partial<RecordingProps>) {
   push(last);
 }
 
-/** Still recording: pushes the stale time on, so the card only goes stale if the app is gone. */
-export function touchRecording() {
-  if (last && current) void current.update(last, staleAt()).catch(() => {});
+/** Still recording: pushes the stale time on (and the latest state), so the card only goes stale if the app is gone. */
+export function touchRecording(props?: RecordingProps) {
+  if (props && last) last = { ...props, mark: markUri };
+  if (!last) return;
+  if (current && alive(current)) void current.update(last, staleAt()).catch(() => {});
+  // The card went (swiped away, or iOS ended it): bring it back if we're in front.
+  else if (AppState.currentState === 'active') start(last);
 }
 
 export function hideRecording() {
@@ -90,6 +94,11 @@ export function hideRecording() {
   const final = last;
   current = null;
   last = null;
+  // Any other card still up (one we lost track of) goes now, so nothing is left stuck on the lock screen.
+  try {
+    const id = a?.getId();
+    for (const other of RecordingActivity.getInstances()) if (other.getId() !== id) void other.end('immediate').catch(() => {});
+  } catch {}
   if (!a) return;
   if (final) {
     const now = Date.now();
@@ -104,6 +113,9 @@ export function onRecordingAction(handler: (action: RecordingAction) => void): (
   });
   return () => sub.remove();
 }
+
+// A card left from the last run (the app was closed or crashed mid-recording) has nothing behind it now.
+endAll();
 
 // Back in front with recording on but no card (it couldn't start in the background, or it was swiped away).
 AppState.addEventListener('change', (s) => {

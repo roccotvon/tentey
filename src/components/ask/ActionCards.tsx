@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -8,16 +8,14 @@ import { PressableScale, T } from '@/components/ui';
 import { CalendarDays, Check, FileText, Mail } from '@/components/ui/icons';
 import type { AskEmail, ChangedEvent, SkillDraftOut } from '@/domain/types';
 import { slugFor } from '@/features/skills/skills';
-import { hasMail } from '@/features/followUp/start';
 import { menu } from '@/lib/dialog';
-import { connectMail, loadMailAccounts, mailReady, providerName, sendEmail, useMail, type MailProvider } from '@/services/mail';
+import { applyChange, dismissChange, isSending, sendProposedEmail } from '@/features/ask/ask';
+import { connectMail, loadMailAccounts, mailReady, providerName, useMail, type MailProvider } from '@/services/mail';
 import { useTeams } from '@/services/social';
 import { useChat } from '@/state/notes';
-import { useContacts } from '@/state/contacts';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 
-const SECONDS = 5;
 const when = (t: number) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 function Card({ children, dim }: { children: React.ReactNode; dim?: boolean }) {
@@ -25,61 +23,65 @@ function Card({ children, dim }: { children: React.ReactNode; dim?: boolean }) {
   return <Animated.View entering={FadeIn.duration(220)} style={[styles.card, { borderColor: colors.border, opacity: dim ? 0.6 : 1 }]}>{children}</Animated.View>;
 }
 
+function Pill({ label, onPress, strong, busy }: { label: string; onPress: () => void; strong?: boolean; busy?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <PressableScale
+      haptic="tick"
+      disabled={busy}
+      onPress={onPress}
+      hitSlop={6}
+      style={[styles.pill, { backgroundColor: strong ? colors.surface2 : 'transparent', borderColor: colors.border, borderWidth: strong ? 0 : StyleSheet.hairlineWidth, opacity: busy ? 0.6 : 1 }]}
+      accessibilityLabel={label}
+    >
+      <T variant="footnote" weight="600">
+        {label}
+      </T>
+    </PressableScale>
+  );
+}
+
 /**
- * An email Tentey is sending for you: who, the subject and the first lines, then it goes after a
- * few seconds unless you tap Cancel. Without a connected account it asks to connect first.
+ * An email Tentey wrote for you: who it's to, the subject and the first lines. Nothing goes out
+ * until you tap Send (from your connected account); Edit opens it in Compose.
  */
 export function EmailCard({ messageId, e }: { messageId: string; e: AskEmail }) {
   const { colors } = useTheme();
   const accounts = useMail((s) => s.accounts);
   const from = (Object.keys(accounts) as MailProvider[])[0];
-  const [left, setLeft] = useState(SECONDS);
-  const sending = useRef(false);
+  // 'sending' saved from a run that was closed mid-send: it may or may not have gone.
+  const stuck = e.status === 'sending' && !isSending(messageId);
+  const open = e.status === 'proposed' || e.status === 'waiting' || e.status === 'failed' || stuck;
   const set = (patch: Partial<AskEmail>) => {
     const m = useChat.getState().messages.find((x) => x.id === messageId);
     if (m?.email) useChat.getState().update(messageId, { email: { ...m.email, ...patch } });
   };
 
-  useEffect(() => {
-    if (e.status !== 'waiting' || !from) return;
-    if (left <= 0) {
-      if (sending.current) return;
-      sending.current = true;
-      void sendEmail(from, { to: [e.to], subject: e.subject, body: e.body })
-        .then(() => {
-          set({ status: 'sent' });
-          useContacts.getState().remember(e.to);
-        })
-        .catch((err: unknown) => set({ status: 'failed', error: err instanceof Error ? err.message : 'Couldn’t send' }));
-      return;
-    }
-    const t = setTimeout(() => setLeft((n) => n - 1), 1000);
-    return () => clearTimeout(t);
-  }, [left, e.status, from]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const connect = async () => {
     const p: MailProvider | null = mailReady('google') ? 'google' : mailReady('microsoft') ? 'microsoft' : null;
     if (!p) return toast('Email isn’t set up in this build yet.', { tone: 'warn' });
     try {
-      if (await connectMail(p)) {
-        await loadMailAccounts().catch(() => {});
-        setLeft(SECONDS);
-      }
+      if (await connectMail(p)) await loadMailAccounts().catch(() => {});
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Couldn’t connect', { tone: 'warn' });
     }
   };
+  const edit = () => router.push({ pathname: '/compose', params: { to: e.to, subject: e.subject, body: e.body } });
 
   const status =
     e.status === 'sent'
       ? `Sent from ${from ? providerName(from) : 'your email'}`
       : e.status === 'canceled'
         ? 'Not sent'
-        : e.status === 'failed'
-          ? (e.error ?? 'Couldn’t send')
-          : from
-            ? `Sending in ${Math.max(left, 0)}…`
-            : 'Connect your email to send it';
+        : e.status === 'sending' && !stuck
+          ? 'Sending…'
+          : stuck
+            ? 'It may not have sent. Check your Sent folder before sending again.'
+            : e.status === 'failed'
+              ? (e.error ?? 'Couldn’t send')
+              : from
+                ? `Sends from ${providerName(from)}`
+                : 'Connect your email to send it';
 
   return (
     <Card dim={e.status === 'canceled'}>
@@ -92,61 +94,74 @@ export function EmailCard({ messageId, e }: { messageId: string; e: AskEmail }) 
       <T variant="subhead" weight="600" numberOfLines={1}>
         {e.subject || '(no subject)'}
       </T>
-      <T variant="footnote" tone="secondary" numberOfLines={3}>
+      <T variant="footnote" tone="secondary" numberOfLines={4}>
         {e.body}
       </T>
-      <View style={styles.foot}>
-        <View style={styles.status}>
-          {e.status === 'sent' ? <Check size={14} color={colors.text} strokeWidth={2.2} /> : null}
-          <T variant="caption" tone={e.status === 'failed' ? 'secondary' : 'tertiary'} numberOfLines={2} style={{ flexShrink: 1 }}>
-            {status}
-          </T>
-        </View>
-        {e.status === 'waiting' && from ? (
-          <PressableScale haptic="tick" onPress={() => set({ status: 'canceled' })} hitSlop={8} style={[styles.pill, { backgroundColor: colors.surface2 }]} accessibilityLabel="Cancel sending">
-            <T variant="footnote" weight="600">
-              Cancel
-            </T>
-          </PressableScale>
-        ) : e.status === 'waiting' && !hasMail() ? (
-          <PressableScale haptic="tick" onPress={() => void connect()} style={[styles.pill, { backgroundColor: colors.surface2 }]} accessibilityLabel="Connect your email">
-            <T variant="footnote" weight="600">
-              Connect
-            </T>
-          </PressableScale>
-        ) : e.status === 'canceled' || e.status === 'failed' ? (
-          <PressableScale
-            haptic="tick"
-            onPress={() => router.push({ pathname: '/compose', params: { to: e.to, subject: e.subject, body: e.body } })}
-            style={[styles.pill, { backgroundColor: colors.surface2 }]}
-            accessibilityLabel="Edit and send"
-          >
-            <T variant="footnote" weight="600">
-              Edit
-            </T>
-          </PressableScale>
-        ) : null}
+      <View style={styles.status}>
+        {e.status === 'sent' ? <Check size={14} color={colors.text} strokeWidth={2.2} /> : null}
+        <T variant="caption" tone="tertiary" numberOfLines={2} style={{ flexShrink: 1 }}>
+          {status}
+        </T>
       </View>
+      {open ? (
+        <View style={styles.actions}>
+          {from ? <Pill strong label={e.status === 'failed' || stuck ? 'Send again' : 'Send'} onPress={() => void sendProposedEmail(messageId, from)} /> : <Pill strong label="Connect email" onPress={() => void connect()} />}
+          <Pill label="Edit" onPress={edit} />
+          <Pill label="Don’t send" onPress={() => set({ status: 'canceled' })} />
+        </View>
+      ) : e.status === 'canceled' ? (
+        <View style={styles.actions}>
+          <Pill label="Edit and send" onPress={edit} />
+        </View>
+      ) : null}
     </Card>
   );
 }
 
-/** Events Tentey moved or cancelled for you. */
-export function ChangedCard({ items }: { items: ChangedEvent[] }) {
+/** Moves and cancels Tentey set up: each happens when you tap it. */
+export function ChangedCard({ messageId, items }: { messageId: string; items: ChangedEvent[] }) {
   const { colors } = useTheme();
   return (
     <Card>
-      {items.map((c, i) => (
-        <View key={`${c.title}-${i}`} style={styles.head}>
-          <CalendarDays size={15} color={colors.textSecondary} strokeWidth={1.8} />
-          <T variant="footnote" numberOfLines={2} style={{ flex: 1, textDecorationLine: c.action === 'cancel' && c.done ? 'line-through' : 'none' }}>
-            <T variant="footnote" weight="600">
-              {c.title}
-            </T>
-            {c.done ? (c.action === 'cancel' ? '  cancelled' : `  moved to ${c.start ? when(c.start) : 'the new time'}`) : '  couldn’t be changed (that calendar doesn’t allow it)'}
-          </T>
-        </View>
-      ))}
+      {items.map((c, i) => {
+        // Older builds made the change straight away and saved `done`.
+        const status = c.status ?? (c.done ? 'done' : 'failed');
+        const what = c.action === 'cancel' ? 'Cancel' : `Move to ${c.start ? when(c.start) : 'the new time'}`;
+        const line =
+          status === 'done'
+            ? c.action === 'cancel'
+              ? 'Cancelled'
+              : `Moved to ${c.start ? when(c.start) : 'the new time'}`
+            : status === 'failed'
+              ? (c.error ?? 'Couldn’t change it')
+              : status === 'dismissed'
+                ? 'Left as it is'
+                : status === 'working'
+                  ? 'Changing…'
+                  : what;
+        return (
+          <View key={`${c.title}-${i}`} style={[styles.change, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <View style={styles.head}>
+              <CalendarDays size={15} color={colors.textSecondary} strokeWidth={1.8} />
+              <View style={{ flex: 1 }}>
+                <T variant="footnote" weight="600" numberOfLines={1} style={{ textDecorationLine: status === 'done' && c.action === 'cancel' ? 'line-through' : 'none' }}>
+                  {c.title}
+                </T>
+                <T variant="caption" tone={status === 'proposed' ? 'secondary' : 'tertiary'} numberOfLines={2}>
+                  {line}
+                </T>
+              </View>
+              {status === 'done' ? <Check size={15} color={colors.text} strokeWidth={2.2} /> : null}
+            </View>
+            {status === 'proposed' || status === 'working' ? (
+              <View style={styles.actions}>
+                <Pill strong busy={status === 'working'} label={c.action === 'cancel' ? 'Cancel it' : 'Move it'} onPress={() => void applyChange(messageId, i)} />
+                <Pill label="Keep it" onPress={() => dismissChange(messageId, i)} />
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
     </Card>
   );
 }
@@ -219,7 +234,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 12, gap: 6, width: '100%' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 4 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  change: { gap: 6, paddingVertical: 4 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
   pill: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7 },
   wide: { alignItems: 'center', marginTop: 4 },

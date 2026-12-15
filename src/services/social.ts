@@ -63,7 +63,7 @@ export const QUICK_REACTIONS = ['❤️', '👍', '😂', '🔥', '🎉', '👀'
 
 /** An agent is one of the team's skills (src/features/skills), named by its @name. */
 export type AgentId = string;
-export const agentName = (id: AgentId) => skillName(id);
+export const agentName = (id: AgentId, teamId?: string | null) => skillName(id, teamId);
 
 /** A card an agent attaches to its message: an event the team can add to their calendars. */
 export type EventCard = { type: 'event'; title: string; start: string; end: string; location?: string };
@@ -288,8 +288,25 @@ export async function deleteTeam(teamId: string) {
 /** For the Teams list: how many people each team has and its latest message. */
 export type TeamActivity = { members: number; last: { body: string; noteTitle: string | null; at: string; author: string | null; agent: string | null } | null; notes: number };
 
+type Latest = { team_id: string; body: string; note_title: string | null; created_at: string; author: string | null; agent: string | null; members: number; notes: number };
+
 export async function teamActivity(teamIds: string[]): Promise<Record<string, TeamActivity>> {
   if (!teamIds.length) return {};
+  // One latest message per chat, so a busy chat can't push the others' out of view. Leaves out
+  // people you've blocked. Falls back to the newest 300 messages on a database without it.
+  const latest = await supabase.rpc('latest_messages', { ids: teamIds });
+  if (!latest.error) {
+    const { data: members } = await supabase.from('team_members').select('team_id').in('team_id', teamIds);
+    const out: Record<string, TeamActivity> = Object.fromEntries(teamIds.map((id) => [id, { members: 0, last: null, notes: 0 }]));
+    for (const m of members ?? []) if (out[m.team_id]) out[m.team_id].members++;
+    for (const m of (latest.data ?? []) as Latest[]) {
+      const t = out[m.team_id];
+      if (!t) continue;
+      t.notes = m.notes;
+      t.last = { body: m.body, noteTitle: m.note_title, at: m.created_at, author: m.author, agent: m.agent };
+    }
+    return out;
+  }
   const [{ data: members }, { data: messages }] = await Promise.all([
     supabase.from('team_members').select('team_id').in('team_id', teamIds),
     supabase.from('team_messages').select('team_id, body, note, created_at, author, agent').in('team_id', teamIds).order('created_at', { ascending: false }).limit(300),
@@ -300,6 +317,7 @@ export async function teamActivity(teamIds: string[]): Promise<Record<string, Te
     const t = out[m.team_id];
     if (!t) continue;
     if (m.note) t.notes++;
+    if (blocks.getState().ids.has(m.author ?? '')) continue;
     t.last ??= { body: m.body, noteTitle: m.note?.title ?? null, at: m.created_at, author: m.author, agent: m.agent };
   }
   return out;
@@ -333,10 +351,26 @@ export async function startDm(other: Profile): Promise<string> {
   return id;
 }
 
+// Signing out (or into another account) clears whose teams and chats are on screen.
+supabase.auth.onAuthStateChange((event) => {
+  if (event !== 'SIGNED_OUT') return;
+  useTeams.setState({ teams: [], loaded: false });
+  dmPartners.setState({ byTeam: {} });
+  people.setState({ byId: {} });
+});
+
 /** When you last looked at each chat, kept on this phone, for the unread dots. */
-export const seen = create<{ at: Record<string, string>; mark: (id: string) => void }>()(
+export const seen = create<{ at: Record<string, string>; mark: (id: string, at?: string) => void }>()(
   persist(
-    (set) => ({ at: {}, mark: (id) => set((s) => ({ at: { ...s.at, [id]: new Date().toISOString() } })) }),
+    // `at` is the newest message's server time, so a phone clock running slow can't leave a dot.
+    (set) => ({
+      at: {},
+      mark: (id, at) =>
+        set((s) => {
+          const t = at ?? new Date().toISOString();
+          return s.at[id] && s.at[id] >= t ? s : { at: { ...s.at, [id]: t } };
+        }),
+    }),
     { name: 'tentey.seen', storage: createJSONStorage(() => storage) },
   ),
 );

@@ -19,6 +19,8 @@ import {
   createChannel,
   deleteChannel,
   GENERAL,
+  blocks,
+  hidden,
   loadTeams,
   renameChannel,
   seen,
@@ -67,9 +69,16 @@ export default function TeamScreen() {
     lastChannel.set(id, channelId);
   }, [id, channelId]);
   // Opening the team (and new messages while it's open) marks it read.
+  const newest = messages.at(-1)?.created_at;
   useEffect(() => {
-    seen.getState().mark(id);
-  }, [id, messages.length]);
+    seen.getState().mark(id, newest);
+  }, [id, newest]);
+  // A direct message opened as a team (an old link, a push): show it as the DM it is.
+  useEffect(() => {
+    if (team?.kind === 'dm') router.replace({ pathname: '/dm/[id]', params: { id } });
+  }, [team?.kind, id]);
+  const blocked = blocks((b) => b.ids);
+  const reported = hidden((h) => h.ids);
   // The open channel was deleted (here or by someone else): back to General.
   useEffect(() => {
     if (channelsLoaded && channelId && !channels.some((c) => c.id === channelId)) setChannelId(null);
@@ -92,8 +101,9 @@ export default function TeamScreen() {
     const counts: Record<string, number> = {};
     for (const m of messages) if (m.reply_to) counts[m.reply_to] = (counts[m.reply_to] ?? 0) + 1;
     const top = messages.filter((m) => !m.reply_to);
-    return { main: top, replyCounts: counts, pinned: top.filter((m) => m.pinned_at).sort((a, b) => Date.parse(b.pinned_at!) - Date.parse(a.pinned_at!)) };
-  }, [messages]);
+    const shown = (m: (typeof top)[number]) => !reported.has(m.id) && !(m.author && blocked.has(m.author));
+    return { main: top, replyCounts: counts, pinned: top.filter((m) => m.pinned_at && shown(m)).sort((a, b) => Date.parse(b.pinned_at!) - Date.parse(a.pinned_at!)) };
+  }, [messages, blocked, reported]);
 
   const settings = () => router.push({ pathname: '/team/settings', params: { id } });
 

@@ -73,7 +73,10 @@ async function postJson<T>(path: string, body: unknown, timeoutMs: number): Prom
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    throw e instanceof CloudError ? e : new CloudError(0, 'Could not reach the server');
+    if (e instanceof CloudError) throw e;
+    // Our own time limit, not the network: it was reached but took too long.
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new CloudError(504, `${path} took too long`);
+    throw new CloudError(0, 'Could not reach the server');
   }
   if (!res.ok) {
     const why = (await res.json().catch(() => null)) as { code?: string } | null;
@@ -119,6 +122,9 @@ export async function transcribe(uri: string, hint: string[] = []): Promise<{ te
     throw new CloudError(res.status, `Transcribe returned ${res.status}`, why?.code);
   }
   const body = (await res.json().catch(() => null)) as { text?: unknown; turns?: unknown } | null;
+  // A reply we can't read is a failure (the audio is kept to try again), never silence: silence
+  // would throw the recording away.
+  if (!body || typeof body.text !== 'string') throw new CloudError(502, 'Transcribe sent back something unreadable');
   const turns = Turns.safeParse(body?.turns);
   return {
     text: typeof body?.text === 'string' ? body.text.trim() : '',
@@ -140,7 +146,7 @@ export const NotesOut = z.object({
 });
 export type NotesResult = z.infer<typeof NotesOut>;
 
-export type EventIn = { ref?: string; title: string; start: string; end: string; attendees?: string[]; location?: string | null };
+export type EventIn = { ref?: string; title: string; start: string; end: string; attendees?: string[]; location?: string | null; allDay?: boolean };
 
 export async function writeNotes(body: {
   transcript: string;
@@ -151,7 +157,7 @@ export async function writeNotes(body: {
   name?: string;
   folders?: string[];
 }): Promise<NotesResult> {
-  const raw = await postJson<unknown>('/api/notes', body, 290_000);
+  const raw = await postJson<unknown>('/api/notes', body, 305_000);
   const parsed = NotesOut.safeParse(unwrap(raw, 'notes'));
   if (!parsed.success) throw new CloudError(502, 'Notes came back in the wrong shape');
   return parsed.data;
@@ -192,7 +198,7 @@ export type AskBody = {
 };
 
 export async function ask(body: AskBody): Promise<z.infer<typeof AskOut>> {
-  const raw = await postJson<unknown>('/api/ask', body, 120_000);
+  const raw = await postJson<unknown>('/api/ask', body, 125_000);
   const parsed = AskOut.safeParse(unwrap(raw, 'ask'));
   if (!parsed.success) throw new CloudError(502, 'The answer came back in the wrong shape');
   return parsed.data;
@@ -211,7 +217,7 @@ export async function draftEmail(body: {
   sender: string;
   instruction?: string;
 }): Promise<{ subject: string; body: string }> {
-  return postJson('/api/email', body, 70_000);
+  return postJson('/api/email', body, 95_000);
 }
 
 /** Which calendar a new event belongs on, chosen from what usually lives on each. */
@@ -235,7 +241,7 @@ export async function mergeIfSame(teamId: string, messageId: string): Promise<vo
  */
 export async function callAgent(teamId: string, messageId: string, opts: { agent: string; about?: string }): Promise<void> {
   const about = opts.about?.trim();
-  await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), ...(about ? { about: about.slice(0, 280) } : {}) }, 290_000);
+  await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), ...(about ? { about: about.slice(0, 280) } : {}) }, 305_000);
 }
 
 /** Tells the rest of the team about a message you just posted (a push to their phones). Best effort. */
@@ -251,6 +257,7 @@ export function explain(e: unknown): string {
   if (status === 429) return 'Tentey is getting a lot of requests. Try again in a minute.';
   if (status === 413) return 'That part of the recording was too big to send.';
   if (status === 0) return 'Couldn’t reach Tentey’s server. Check your connection and try again.';
+  if (status === 504) return 'Tentey took too long on this one. Your audio is kept; try again.';
   // The code tells us (and support) which step failed.
   return `Tentey couldn’t finish this (error ${status}). Your audio is kept; try again.`;
 }
@@ -273,7 +280,7 @@ export type SkillResult = {
 
 /** Uses a skill on a note (a team's own skill needs its teamId). */
 export async function runSkillOnNote(skill: string, note: Parameters<typeof draftEmail>[0]['note'], teamId?: string): Promise<SkillResult> {
-  return postJson<SkillResult>('/api/skill', { action: 'note', skill, note, timezone: timezone(), ...(teamId ? { teamId } : {}) }, 90_000);
+  return postJson<SkillResult>('/api/skill', { action: 'note', skill, note, timezone: timezone(), ...(teamId ? { teamId } : {}) }, 95_000);
 }
 
 /** "Make it clearer": tidies a skill someone typed, keeping what they meant. */

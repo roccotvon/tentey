@@ -20,7 +20,8 @@ export class XaiError extends Error {
 export async function transcribeWithGrok(file: Blob, name: string, keyterms: string[], apiKey: string): Promise<string> {
   const form = new FormData();
   form.set('model', env('XAI_TRANSCRIBE_MODEL') ?? 'grok-voice-transcribe-2.0');
-  form.set('language', 'en');
+  const language = env('XAI_TRANSCRIBE_LANGUAGE');
+  if (language) form.set('language', language);
   for (const term of keyterms.slice(0, 100)) form.append('keyterm', term.slice(0, 50));
   form.set('file', file, name); // xAI wants the file last
 
@@ -35,7 +36,9 @@ export async function transcribeWithGrok(file: Blob, name: string, keyterms: str
     throw new XaiError(res.status, detail);
   }
   const body = (await res.json().catch(() => null)) as { text?: unknown } | null;
-  return typeof body?.text === 'string' ? body.text.trim() : '';
+  // Unreadable is an error, not silence (silence makes the app throw the recording away).
+  if (!body || typeof body.text !== 'string') throw new XaiError(502, 'Transcription came back unreadable');
+  return body.text.trim();
 }
 
 /** One stretch of a conversation said by one voice. `speaker` only means something within one recording. */
@@ -98,7 +101,8 @@ export async function transcribeMeetingWithGrok(
 ): Promise<{ text: string; turns: Turn[] }> {
   const form = new FormData();
   form.set('model', env('XAI_TRANSCRIBE_MODEL') ?? 'grok-voice-transcribe-2.0');
-  form.set('language', 'en');
+  const language = env('XAI_TRANSCRIBE_LANGUAGE');
+  if (language) form.set('language', language);
   form.set('format', 'true');
   form.set('diarize', 'true');
   for (const term of keyterms.slice(0, 100)) form.append('keyterm', term.slice(0, 50));
@@ -115,7 +119,8 @@ export async function transcribeMeetingWithGrok(
     throw new XaiError(res.status, detail);
   }
   const body = (await res.json().catch(() => null)) as { text?: unknown; words?: unknown } | null;
-  const text = typeof body?.text === 'string' ? body.text.trim() : '';
+  if (!body || typeof body.text !== 'string') throw new XaiError(502, 'Transcription came back unreadable');
+  const text = body.text.trim();
   const words = Array.isArray(body?.words) ? (body.words as { text?: unknown; speaker?: unknown }[]) : [];
   return { text, turns: toTurns(words, text) };
 }

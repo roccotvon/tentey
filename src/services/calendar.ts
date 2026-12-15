@@ -486,11 +486,18 @@ export async function addEvent(e: NewEvent): Promise<string | null> {
 }
 
 /** Moves or renames an event they own, wherever it lives. */
-export async function updateEvent(eventId: string, patch: { title?: string; start?: Date; end?: Date; notes?: string }): Promise<void> {
+/** A phone-calendar event, or for a repeating one the occurrence that starts at `occurrence`. */
+async function deviceEvent(eventId: string, occurrence?: Date) {
+  const ev = await Calendar.ExpoCalendarEvent.get(eventId);
+  return occurrence ? ev.getOccurrenceSync({ instanceStartDate: occurrence, futureEvents: false }) : ev;
+}
+
+/** `occurrence`: for a repeating event, which one (by its start); only that one changes. */
+export async function updateEvent(eventId: string, patch: { title?: string; start?: Date; end?: Date; notes?: string }, occurrence?: Date): Promise<void> {
   if (isRemoteId(eventId)) {
     await guard(eventId, () => updateRemoteEvent(eventId, patch));
   } else {
-    const ev = await Calendar.ExpoCalendarEvent.get(eventId);
+    const ev = await deviceEvent(eventId, occurrence);
     await ev.update({
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.start ? { startDate: patch.start } : {}),
@@ -501,11 +508,11 @@ export async function updateEvent(eventId: string, patch: { title?: string; star
   refresh();
 }
 
-export async function deleteEvent(eventId: string): Promise<void> {
+export async function deleteEvent(eventId: string, occurrence?: Date): Promise<void> {
   if (isRemoteId(eventId)) {
     await guard(eventId, () => deleteRemoteEvent(eventId));
   } else {
-    const ev = await Calendar.ExpoCalendarEvent.get(eventId);
+    const ev = await deviceEvent(eventId, occurrence);
     await ev.delete();
   }
   refresh();

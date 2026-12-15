@@ -14,12 +14,13 @@ type Push = { to: string; title: string; body: string; data: Record<string, stri
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** Sends one notification to every device of every team member except `exceptUser`. Never throws. */
-export async function pushToTeam(teamId: string, exceptUser: string | null, title: string, body: string): Promise<void> {
+/** `dm`: it's a direct message, so tapping it opens the DM. */
+export async function pushToTeam(teamId: string, exceptUser: string | null, title: string, body: string, dm = false): Promise<void> {
   try {
     const tokens = await memberPushTokens(teamId, exceptUser);
     if (!tokens.length) return;
-    const url = `/team/${teamId}`;
-    const messages: Push[] = tokens.map((to) => ({ to, title: clip(title, 80), body: clip(body, 180), data: { url, kind: 'team' }, sound: 'default', threadId: url }));
+    const url = dm ? `/dm/${teamId}` : `/team/${teamId}`;
+    const messages: Push[] = tokens.map((to) => ({ to, title: clip(title, 80), body: clip(body, 180), data: { url, kind: dm ? 'dm' : 'team' }, sound: 'default', threadId: url }));
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     const access = env('EXPO_ACCESS_TOKEN');
     if (access) headers.Authorization = `Bearer ${access}`;

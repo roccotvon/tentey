@@ -70,7 +70,7 @@ export default function ShareNote() {
               icon={Users}
               label={t.kind === 'dm' ? (partners[t.id]?.name || (partners[t.id] ? `@${partners[t.id].username}` : 'Direct message')) : t.name}
               right={sending === t.id ? <Loader color={colors.textTertiary} size={4} /> : <Send size={16} color={colors.textTertiary} />}
-              onPress={() => void send(t.id, t.name)}
+              onPress={() => void send(t.id, t.kind === 'dm' ? partners[t.id]?.name || (partners[t.id] ? `@${partners[t.id].username}` : 'them') : t.name)}
             />
           ))}
           <Row icon={Plus} label="New team" onPress={() => router.push('/team/new')} last />

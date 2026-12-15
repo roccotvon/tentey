@@ -29,9 +29,10 @@ export default function DirectMessage() {
     if (!loaded) void loadTeams().catch(() => {});
   }, [loaded]);
   // Opening it (and every new message while it's open) marks it read.
+  const newest = messages.at(-1)?.created_at;
   useEffect(() => {
-    seen.getState().mark(id);
-  }, [id, messages.length]);
+    seen.getState().mark(id, newest);
+  }, [id, newest]);
 
   const { main, replyCounts } = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -61,7 +62,7 @@ export default function DirectMessage() {
       <Conversation
         teamId={id}
         channelId={null}
-        channelName={them?.name?.split(' ')[0] || 'them'}
+        channelName={them?.name?.split(' ')[0] || (them ? `@${them.username}` : 'them')}
         items={main}
         replyCounts={replyCounts}
         loading={loading}

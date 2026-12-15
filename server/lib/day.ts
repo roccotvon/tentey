@@ -9,7 +9,7 @@ export const NoteRef = z.object({
   id: z.string().min(1).max(120),
   title: z.string().max(300),
   summary: z.string().max(2_000).default(''),
-  bullets: z.array(z.string().max(500)).max(30).default([]),
+  bullets: z.array(z.string().transform((s) => s.slice(0, 500))).max(30).default([]),
   startedAt: IsoDate,
 });
 

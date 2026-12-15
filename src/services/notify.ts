@@ -31,7 +31,7 @@ export const setCurrentPath = (p: string) => {
   path = p;
 };
 const currentPath = () => path;
-type Kind = 'meeting' | 'note' | 'todo' | 'digest' | 'team';
+type Kind = 'meeting' | 'note' | 'todo' | 'digest' | 'team' | 'dm';
 
 if (!web) {
   Notifications.setNotificationHandler({
@@ -39,9 +39,9 @@ if (!web) {
       // In the app, a finished note shows as a toast (see noteReady); everything else still banners.
       const data = n.request.content.data as { kind?: Kind; url?: string } | undefined;
       // A team message for the chat that's already open shows up in the chat itself, not as a banner.
-      const inThatChat = data?.kind === 'team' && Boolean(data.url) && currentPath() === data.url;
+      const inThatChat = (data?.kind === 'team' || data?.kind === 'dm') && Boolean(data.url) && currentPath() === data.url;
       const show = data?.kind !== 'note' && !inThatChat;
-      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: data?.kind === 'team' && show, shouldSetBadge: false };
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: (data?.kind === 'team' || data?.kind === 'dm') && show, shouldSetBadge: false };
     },
   });
 }

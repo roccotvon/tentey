@@ -69,9 +69,28 @@ export type Memory = { id: string; text: string; noteId?: string; createdAt: num
 /** An event Ask put on their calendar; `id` is set when it was added, `calendar` names where. */
 export type AddedEvent = { title: string; start: number; end: number; location?: string; id?: string | null; calendar?: string; removed?: boolean };
 /** An email Tentey is sending for you from Ask: it waits a few seconds so you can cancel. */
-export type AskEmail = { to: string; subject: string; body: string; status: 'waiting' | 'sent' | 'canceled' | 'failed'; error?: string };
-/** A change Tentey made to an event on your calendar. */
-export type ChangedEvent = { title: string; action: 'move' | 'cancel'; start?: number; done: boolean };
+/**
+ * An email Tentey wrote for you. It waits ('proposed') until you tap Send. 'waiting' is how older
+ * builds saved it; it reads as 'proposed' and never sends on its own.
+ */
+export type AskEmail = { to: string; subject: string; body: string; status: 'proposed' | 'waiting' | 'sending' | 'sent' | 'canceled' | 'failed'; error?: string };
+/**
+ * A move or cancel Tentey set up on your calendar. It happens only when you tap ('proposed' →
+ * 'done' or 'failed'). Older builds saved `done` instead of a status.
+ */
+export type ChangedEvent = {
+  title: string;
+  action: 'move' | 'cancel';
+  start?: number;
+  end?: number;
+  /** The event's id in its calendar, and for a repeating phone-calendar event, which occurrence. */
+  eventId?: string;
+  occurrence?: number;
+  status?: 'proposed' | 'working' | 'done' | 'failed' | 'dismissed';
+  error?: string;
+  /** Older builds: the change was already made. */
+  done?: boolean;
+};
 /** A skill Tentey drafted in Ask, for you to add to a team. */
 export type SkillDraftOut = { name: string; description: string; instructions: string; icon: string; places: ('chat' | 'notes')[] };
 

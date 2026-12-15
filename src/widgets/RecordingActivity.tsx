@@ -35,6 +35,10 @@ export type RecordingProps = {
   ended?: boolean;
   /** The tent artwork (a file:// URI in the shared app group). The SF Symbol tent stands in until it's there. */
   mark?: string | null;
+  /** Paused and iOS won't let it start again from the lock screen: Stop only, and tap the card to open Tentey. */
+  needsApp?: boolean;
+  /** Over 50 minutes: the clock has hours, so it gets more room in the Dynamic Island. */
+  long?: boolean;
 };
 
 /**
@@ -96,7 +100,9 @@ const RecordingView: LiveActivityComponent<RecordingProps> = (props, env) => {
     );
 
   const controls = (color: string) =>
-    props.ended || stale ? null : (
+    props.ended || stale ? null : props.needsApp ? (
+      <Button target="stop" label="Stop" systemImage="stop.fill" modifiers={[buttonStyle('bordered'), buttonBorderShape('capsule'), controlSize('small'), tint(color)]} />
+    ) : (
       <HStack spacing={8}>
         <Button
           target={props.paused ? 'resume' : 'pause'}
@@ -150,7 +156,7 @@ const RecordingView: LiveActivityComponent<RecordingProps> = (props, env) => {
     compactTrailing: (
       <HStack spacing={5}>
         {dot(6)}
-        {clock(14, islandInk, 44)}
+        {clock(14, islandInk, props.long ? 62 : 44)}
       </HStack>
     ),
     minimal: mark(islandInk, 17),

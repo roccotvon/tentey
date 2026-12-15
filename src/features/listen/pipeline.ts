@@ -156,15 +156,21 @@ export async function finishNote(id: string, seconds?: number): Promise<void> {
     });
     const tidy = (l: string[]) => l.map((s) => s.trim()).filter(Boolean);
     const remember = tidy(out.remember).slice(0, 5);
+    // The note as it is now: writing takes a while, and they may have typed, renamed or filed it
+    // meanwhile. What they changed stays; what they wrote is kept above Tentey's notes.
+    const now = find(id);
+    if (!now) return;
+    const renamed = now.title !== note.title;
+    const refiled = now.folder !== note.folder;
     notes.update(id, {
       status: 'ready',
-      title: out.title.trim() || note.title,
+      title: renamed ? now.title : out.title.trim() || now.title,
       kind: out.kind,
       summary: out.summary.trim(),
-      blocks: note.edited ? note.blocks : blocksFrom(out),
+      blocks: now.edited && now.blocks.some((b) => b.text.trim()) ? [...now.blocks, ...blocksFrom(out)] : blocksFrom(out),
       people: tidy(out.people).slice(0, 12),
       remember,
-      folder: fileIn(out.folder) ?? note.folder,
+      folder: refiled ? now.folder : (fileIn(out.folder) ?? now.folder),
       plans: out.plans.map((p) => ({ id: uid('plan'), title: p.title.trim(), start: p.start, minutes: p.minutes })),
       updatedAt: Date.now(),
       eventTitle: events[0]?.title,

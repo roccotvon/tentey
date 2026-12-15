@@ -12,7 +12,7 @@ import { PlanRow } from '@/components/notes/PlanRow';
 import { Rich } from '@/components/notes/Rich';
 import { Rise } from '@/components/notes/Rise';
 import { TodoRow } from '@/components/notes/TodoRow';
-import { RecordingNow, WritingSkeleton } from '@/components/notes/WritingState';
+import { RecordingNow, TypeIn, typingMs, useJustWritten, WritingSkeleton } from '@/components/notes/WritingState';
 import { Button, Chip, Collapse, IconButton, PressableScale, SectionLabel, T } from '@/components/ui';
 import { CalendarDays, ChevronDown, ChevronLeft, CircleCheck, Ellipsis, FileText, Mail, Plus, Share } from '@/components/ui/icons';
 import { noteAsText } from '@/domain/blocks';
@@ -118,6 +118,8 @@ export default function NoteScreen() {
   const structured = note?.source === 'heard';
   const parts = useMemo(() => (structured ? splitWriteUp(blocks) : { decisions: [], actions: [], body: blocks }), [structured, blocks]);
   const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: withTiming(showTranscript ? '180deg' : '0deg', { duration: 200 }) }] }));
+  // Watched it finish: the note writes itself in, the summary first, then each part in turn.
+  const revealing = useJustWritten(note?.status);
 
   if (!note) {
     return (
@@ -134,6 +136,7 @@ export default function NoteScreen() {
   }
 
   const busy = note.status === 'listening' || note.status === 'transcribing' || note.status === 'writing';
+  const late = (i: number) => (revealing ? Math.round((note.summary ? typingMs(note.summary) : 0) * 0.7) + i * 160 : 0);
   const ready = note.status === 'ready';
   const transcript = segments ? readableTranscript(segments) : '';
   const editing = focused !== null;
@@ -314,12 +317,12 @@ export default function NoteScreen() {
         {note.summary ? (
           <Rise i={0} style={{ gap: 8 }}>
             <SectionLabel>Summary</SectionLabel>
-            <Rich text={note.summary} variant="prose" />
+            {revealing ? <TypeIn text={note.summary} /> : <Rich text={note.summary} variant="prose" />}
           </Rise>
         ) : null}
 
         {todos.length ? (
-          <Rise i={1} style={{ gap: 8 }}>
+          <Rise i={1} after={late(1)} style={{ gap: 8 }}>
             <SectionLabel
               right={
                 <T variant="caption" tone="tertiary">
@@ -344,7 +347,7 @@ export default function NoteScreen() {
         ) : null}
 
         {decisions.length ? (
-          <Rise i={2} style={{ gap: 8 }}>
+          <Rise i={2} after={late(2)} style={{ gap: 8 }}>
             <SectionLabel>Decisions</SectionLabel>
             <View style={[styles.card, { backgroundColor: colors.surface }]}>
               {decisions.map((d, i) => (
@@ -364,7 +367,7 @@ export default function NoteScreen() {
         ) : null}
 
         {structured && ready && (note.summary || todos.length || decisions.length) ? (
-          <Rise i={3} style={[styles.followUp, { backgroundColor: colors.surface }]}>
+          <Rise i={3} after={late(3)} style={[styles.followUp, { backgroundColor: colors.surface }]}>
             <View style={styles.followHead}>
               <Mail size={17} color={colors.text} strokeWidth={1.8} />
               <T variant="headline" style={{ flex: 1 }}>
@@ -418,7 +421,7 @@ export default function NoteScreen() {
         ) : null}
 
         {busy && !blocks.length ? null : (
-          <View style={{ gap: 10 }}>
+          <Rise i={4} after={late(4)} style={{ gap: 10 }}>
             {structured && parts.body.length && (note.summary || todos.length || decisions.length) ? <SectionLabel>Notes</SectionLabel> : null}
             <BlockEditor
               ref={editor}
@@ -436,7 +439,7 @@ export default function NoteScreen() {
                 </T>
               </PressableScale>
             ) : null}
-          </View>
+          </Rise>
         )}
 
         {transcript ? (

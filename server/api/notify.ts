@@ -35,7 +35,7 @@ async function handle(request: Request): Promise<Response> {
   const who = names[session.id] ?? 'Someone';
   const body = message.note ? `Shared a note: ${message.note.title || 'Untitled'}` : message.body.replace(/\*\*/g, '');
   // A direct message reads like a text: just their name.
-  await pushToTeam(teamId, session.id, team.dm ? who : `${who} in ${team.name}`, body);
+  await pushToTeam(teamId, session.id, team.dm ? who : `${who} in ${team.name}`, body, team.dm);
   return json(request, 200, { ok: true });
 }
 

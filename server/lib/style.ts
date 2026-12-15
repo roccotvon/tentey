@@ -34,8 +34,22 @@ export function tidyList(items: string[], max: number): string[] {
 }
 
 /** At most `n` words. */
+const DANGLING = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'with', 'of', 'to', 'for', 'in', 'on', 'at', 'by', 'from', 'about', 'vs', '&', 'your', 'our', 'their', 'my']);
+
+/** The first `n` words, ending on a word that finishes the phrase (never "...with the"). */
 export function words(s: string, n: number): string {
   const parts = tidy(s).split(' ');
-  return parts.length <= n ? parts.join(' ') : parts.slice(0, n).join(' ');
+  if (parts.length <= n) return parts.join(' ');
+  const cut = parts.slice(0, n);
+  while (cut.length > 1 && DANGLING.has(cut[cut.length - 1].toLowerCase().replace(/[^a-z&]/g, ''))) cut.pop();
+  return cut.join(' ').replace(/[,;:\-–—]+$/, '').trim();
 }
 
+
+/** Text with the note's markup taken out (bold marks, heading hashes), for plain-text emails. */
+export function plain(s: string): string {
+  return s
+    .replace(/\*\*/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .trim();
+}

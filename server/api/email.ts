@@ -5,6 +5,7 @@
 
 import { brainFailure, brainReady, think } from '../lib/brain.js';
 import { EmailDraft, emailInput, EMAIL_PROMPT, EmailRequest } from '../lib/email.js';
+import { plain } from '../lib/style.js';
 import { guard, json, readJson } from '../lib/http.js';
 
 export const config = { maxDuration: 90 };
@@ -18,6 +19,9 @@ async function handle(request: Request): Promise<Response> {
   if ('error' in read) return read.error;
   try {
     const d = await think({ schema: EmailDraft, system: EMAIL_PROMPT, messages: [{ role: 'user', content: emailInput(read.data) }], effort: 'low', maxTokens: 4_000, timeoutMs: 60_000 });
+    // Plain text for an inbox, whatever the model slipped in.
+    d.subject = plain(d.subject).replace(/\s+/g, ' ').slice(0, 200);
+    d.body = plain(d.body);
     return json(request, 200, { subject: d.subject.trim().slice(0, 200), body: d.body.trim().slice(0, 10_000) });
   } catch (error) {
     const { status, body } = brainFailure(error, 'Email');

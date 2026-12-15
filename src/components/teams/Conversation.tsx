@@ -149,7 +149,7 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
   const { colors } = useTheme();
   const author = people((s) => (m.author ? s.byId[m.author] : undefined));
   const view = useUI((s) => s.view);
-  const seen = useSeenSkill(m.agent ?? 'tentey');
+  const seen = useSeenSkill(m.agent ?? 'tentey', m.team_id);
   const agent = m.agent ? { slug: m.agent, name: seen.name } : undefined;
   const who = agent ? agent.name : mine ? 'You' : author?.name || (author ? `@${author.username}` : 'Someone');
   if (agent) {
@@ -385,7 +385,7 @@ export function Conversation({
         setTimeout(() => setThinking((cur) => (cur === agent ? null : cur)), 1500);
       } catch (e) {
         setThinking(null);
-        if (e instanceof CloudError) toast(`${agentName(agent)} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
+        if (e instanceof CloudError) toast(`${agentName(agent, teamId)} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
         else {
           // The message itself didn't post: give back what was typed.
           setDraft(body);
@@ -487,9 +487,9 @@ export function Conversation({
           ListFooterComponent={
             working ? (
               <Animated.View key={working} entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.agentHead}>
-                <WorkingMark slug={working} />
+                <WorkingMark slug={working} teamId={teamId} />
                 <T variant="caption" tone="secondary">
-                  {thinking ? `${agentName(working)} is reading ${replyTo ? 'the thread' : direct ? 'the chat' : `#${channelName}`}…` : `${agentName(working)} is on it…`}
+                  {thinking ? `${agentName(working, teamId)} is reading ${replyTo ? 'the thread' : direct ? 'the chat' : `#${channelName}`}…` : `${agentName(working, teamId)} is on it…`}
                 </T>
               </Animated.View>
             ) : undefined
@@ -653,7 +653,7 @@ const styles = StyleSheet.create({
 });
 
 /** The working agent's tile, pulsing. */
-function WorkingMark({ slug }: { slug: string }) {
-  const seen = useSeenSkill(slug);
+function WorkingMark({ slug, teamId }: { slug: string; teamId: string }) {
+  const seen = useSeenSkill(slug, teamId);
   return <AgentMark slug={slug} icon={seen.icon} size={20} live />;
 }

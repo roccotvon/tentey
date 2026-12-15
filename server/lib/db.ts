@@ -182,6 +182,8 @@ export async function postAgentMessage(
 }
 
 /** Adds a skill to a team for `by` (who asked an agent to make it); a taken @name gets a number. */
+import { GALLERY } from './gallery.gen.js';
+
 export async function addTeamSkill(
   teamId: string,
   by: string,
@@ -190,7 +192,8 @@ export async function addTeamSkill(
   const base = s.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'skill';
   for (let i = 0; i < 4; i++) {
     const slug = i ? `${base}-${i + 1}` : base;
-    if (['tentey', 'recap', 'draft'].includes(slug)) continue;
+    // Never the core skills, and never a gallery skill's name: that would quietly replace it for the team.
+    if (['tentey', 'recap', 'draft'].includes(slug) || GALLERY.some((g) => g.slug === slug)) continue;
     const row = {
       team_id: teamId,
       slug,
@@ -225,8 +228,13 @@ export async function teamSkillRows(teamId: string): Promise<SkillRow[]> {
 
 /** Push tokens of everyone in a team but one person (the author, who doesn't need telling). */
 export async function memberPushTokens(teamId: string, exceptUser: string | null): Promise<string[]> {
-  const members = await rest<{ user_id: string }[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&select=user_id`);
-  const ids = (members ?? []).map((m) => m.user_id).filter((id) => id !== exceptUser);
+  const [members, blockers] = await Promise.all([
+    rest<{ user_id: string }[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&select=user_id`),
+    // People who blocked the sender don't hear from them.
+    exceptUser ? rest<{ blocker: string }[]>(`user_blocks?blocked=eq.${encodeURIComponent(exceptUser)}&select=blocker`).catch(() => []) : Promise.resolve([]),
+  ]);
+  const skip = new Set((blockers ?? []).map((b) => b.blocker));
+  const ids = (members ?? []).map((m) => m.user_id).filter((id) => id !== exceptUser && !skip.has(id));
   if (!ids.length) return [];
   const rows = await rest<{ token: string }[]>(`push_tokens?user_id=in.(${ids.map(encodeURIComponent).join(',')})&select=token`);
   return [...new Set((rows ?? []).map((r) => r.token))];
