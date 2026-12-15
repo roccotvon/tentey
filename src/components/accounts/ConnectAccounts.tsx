@@ -124,7 +124,7 @@ export function ConnectAccounts({ bare }: { bare?: boolean }) {
                 />
                 <Service
                   title={NAMES[p].mail}
-                  sub={mail[p] ?? 'Send only'}
+                  sub={mail[p]}
                   action={action(Boolean(mail[p]), `${p}.mail`, () => connect(p, 'mail'), () => disconnect(p, 'mail'))}
                 />
               </Animated.View>

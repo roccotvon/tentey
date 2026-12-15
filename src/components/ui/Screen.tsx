@@ -4,6 +4,8 @@ import Animated, { Easing, FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
+
+import { DialogHost } from './DialogHost';
 import { layout, space } from '@/theme/tokens';
 
 type Props = Omit<ScrollViewProps, 'contentContainerStyle'> & {
@@ -25,7 +27,7 @@ function make(kind: 'tab' | 'sheet') {
     const insets = useSafeAreaInsets();
     const top = kind === 'tab' ? insets.top + 6 : process.env.EXPO_OS === 'web' ? insets.top + 14 : 14;
     const bottom = kind === 'tab' ? insets.bottom + layout.tabBarHeight + 36 : insets.bottom + 32;
-    return (
+    const page = (
       <ScrollView
         ref={ref}
         style={[{ flex: 1, backgroundColor: colors.bg }, style]}
@@ -46,6 +48,15 @@ function make(kind: 'tab' | 'sheet') {
               ))
           : children}
       </ScrollView>
+    );
+    // Popups opened from a sheet have to draw inside it (see DialogHost).
+    return kind === 'sheet' ? (
+      <>
+        {page}
+        <DialogHost nested />
+      </>
+    ) : (
+      page
     );
   });
 }

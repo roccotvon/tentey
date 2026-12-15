@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 
 import { Button, IconButton, PageHeader, PressableScale, SectionLabel, SkeletonRow, T, TabScreen } from '@/components/ui';
 import { ChevronRight, FileText, MessageCircle, Plus } from '@/components/ui/icons';
-import { Monogram } from '@/components/teams/Monogram';
+import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { rise } from '@/components/teams/motion';
 import { useAuth } from '@/services/auth';
 import { loadTeams, myProfile, teamActivity, useTeams, type TeamActivity } from '@/services/social';
@@ -89,7 +89,7 @@ export default function Teams() {
                     style={[styles.card, { backgroundColor: colors.surface }]}
                   >
                     <View style={styles.cardTop}>
-                      <Monogram text={t.name} size={44} />
+                      <TeamAvatar name={t.name} photo={t.photo} size={44} />
                       <View style={{ flex: 1 }}>
                         <T variant="headline" numberOfLines={1}>
                           {t.name}

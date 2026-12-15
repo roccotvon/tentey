@@ -235,7 +235,7 @@ export default function TeamScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 10, gap: 10 },
+  top: { paddingBottom: 6, gap: 10 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.gutter },
   title: { flex: 1, alignItems: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },

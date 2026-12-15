@@ -56,7 +56,11 @@ export async function readJson<T>(
     return { error: json(request, 400, { error: 'Body must be JSON' }) };
   }
   const r = schema.safeParse(body);
-  if (!r.success) return { error: json(request, 400, { error: 'Invalid request', issues: r.error.issues.slice(0, 5) }) };
+  if (!r.success) {
+    // Logged so a request the app built wrong shows up in the runtime errors, not just on the phone.
+    console.error(`[request] ${new URL(request.url).pathname} rejected: ${JSON.stringify(r.error.issues.slice(0, 3)).slice(0, 500)}`);
+    return { error: json(request, 400, { error: 'Invalid request', issues: r.error.issues.slice(0, 5) }) };
+  }
   return { data: r.data };
 }
 

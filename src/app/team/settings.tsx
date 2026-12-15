@@ -4,14 +4,16 @@ import { StyleSheet, TextInput, View } from 'react-native';
 
 import { shareInvite } from '@/components/teams/invite';
 import { Monogram } from '@/components/teams/Monogram';
+import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { Button, Group, PageHeader, PressableScale, Row, SheetScreen, T } from '@/components/ui';
-import { Link, LogOut, Trash2, UserPlus } from '@/components/ui/icons';
+import { ImagePlus, Link, LogOut, Trash2, UserPlus } from '@/components/ui/icons';
+import { pickTeamPhoto } from '@/lib/teamPhoto';
 import { showMenu } from '@/lib/menu';
 import { useAuth } from '@/services/auth';
-import { deleteTeam, leaveTeam, removeMember, renameTeam, resetInviteLink, teamMembers, useTeams, type Profile } from '@/services/social';
+import { deleteTeam, leaveTeam, removeMember, renameTeam, resetInviteLink, setTeamPhoto, teamMembers, useTeams, type Profile } from '@/services/social';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { type as typeScale } from '@/theme/tokens';
+import { inputType } from '@/theme/tokens';
 import { alert } from '@/lib/dialog';
 
 type Member = Profile & { role: string };
@@ -61,6 +63,27 @@ export default function TeamSettings() {
       { text: 'Leave', style: 'destructive', onPress: () => void leaveTeam(id).then(() => router.dismissTo('/teams')) },
     ]);
 
+  const changePhoto = async (photo?: string | null) => {
+    if (!id) return;
+    try {
+      const next = photo === undefined ? await pickTeamPhoto() : photo;
+      if (next === null && photo === undefined) return;
+      await setTeamPhoto(id, next);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t change the picture', { tone: 'warn' });
+    }
+  };
+  const photoMenu = () =>
+    team?.photo
+      ? showMenu(
+          [
+            { label: 'Choose a new picture', onPress: () => void changePhoto() },
+            { label: 'Remove picture', destructive: true, onPress: () => void changePhoto(null) },
+          ],
+          'Team picture',
+        )
+      : void changePhoto();
+
   const remove = () =>
     alert('Delete this team?', 'The thread and every note shared in it are deleted for everyone. Your own notes stay in your notes.', [
       { text: 'Cancel', style: 'cancel' },
@@ -72,7 +95,14 @@ export default function TeamSettings() {
       <PageHeader close title="Team settings" />
 
       <View style={styles.hero}>
-        <Monogram text={team?.name ?? 'Team'} size={64} />
+        <PressableScale haptic="tick" disabled={!owner} onPress={photoMenu} accessibilityLabel={owner ? 'Change the team picture' : undefined}>
+          <TeamAvatar name={team?.name ?? 'Team'} photo={team?.photo} size={72} />
+          {owner ? (
+            <View style={[styles.photoBadge, { backgroundColor: colors.accent, borderColor: colors.bg }]}>
+              <ImagePlus size={13} color={colors.onAccent} strokeWidth={2.2} />
+            </View>
+          ) : null}
+        </PressableScale>
         <T variant="caption" tone="tertiary">
           {owner ? 'You run this team' : 'You’re a member'}
           {members ? ` · ${members.length} ${members.length === 1 ? 'person' : 'people'}` : ''}
@@ -91,7 +121,7 @@ export default function TeamSettings() {
               onSubmitEditing={() => void saveName()}
               maxLength={60}
               returnKeyType="done"
-              style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
+              style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
             />
             {name.trim() && name.trim() !== team?.name ? <Button label="Save" size="sm" onPress={() => void saveName()} /> : null}
           </View>
@@ -156,6 +186,7 @@ export default function TeamSettings() {
 
 const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 10, paddingTop: 4 },
+  photoBadge: { position: 'absolute', right: -4, bottom: -4, width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   input: { flex: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },

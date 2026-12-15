@@ -52,6 +52,8 @@ create policy "you delete your notes" on public.notes for delete to authenticate
 create table public.teams (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 60),
+  -- A small square JPEG as a data URI (the app shrinks it to 256 px first).
+  photo text check (photo is null or (photo like 'data:image/jpeg;base64,%' and char_length(photo) <= 120000)),
   created_by uuid not null default auth.uid() references auth.users (id) on delete cascade,
   created_at timestamptz not null default now()
 );

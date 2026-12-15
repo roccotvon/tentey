@@ -16,7 +16,6 @@ import { ArrowUpRight, CalendarDays, Settings2 } from '@/components/ui/icons';
 import { noteTodos } from '@/domain/blocks';
 import type { CalEvent } from '@/domain/types';
 import { recapDay, sendQuestion } from '@/features/ask/ask';
-import { record, useListener } from '@/features/listen/listener';
 import { addDays, todayKey } from '@/lib/time';
 import { useCalendarsOn, useDayEvents } from '@/services/calendar';
 import { loadMailAccounts, useMail } from '@/services/mail';
@@ -67,7 +66,6 @@ export default function Home() {
   useEffect(() => {
     void loadMailAccounts().catch(() => {});
   }, []);
-  const recording = useListener((s) => s.phase !== 'off');
   const notes = useNotes((s) => s.notes);
   const recap = useNotes((s) => s.recaps[todayKey()]);
   const next = useNextMeeting();
@@ -163,7 +161,6 @@ export default function Home() {
                     {next.location ? `  ·  ${next.location}` : ''}
                   </T>
                 </View>
-                {!recording ? <Button label="Record" size="sm" onPress={() => void record('note')} /> : null}
               </View>
             </Card>
           </Rise>

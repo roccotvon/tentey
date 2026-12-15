@@ -8,7 +8,7 @@ import { addDays, fromDateKey, toDateKey, todayKey } from '@/lib/time';
 import { addEvent, deleteEvent, lastPlacement, updateEvent, useCalendar } from '@/services/calendar';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { type as typeScale } from '@/theme/tokens';
+import { inputType } from '@/theme/tokens';
 import { alert } from '@/lib/dialog';
 
 
@@ -81,21 +81,38 @@ export default function EventSheet() {
 
   return (
     <SheetScreen gap={18}>
-      <PageHeader close title={existing ? (readOnly ? 'Event' : 'Edit event') : 'New event'} sub={where} />
-      <TextInput
-        value={title}
-        onChangeText={setTitle}
-        editable={!readOnly}
-        placeholder="Title"
-        placeholderTextColor={colors.textTertiary}
-        style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-      />
-      {readOnly ? (
-        <T variant="footnote" tone="secondary">
-          {start.toLocaleString([], { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {minutes} min{'\n'}This calendar doesn’t let Tentey make changes.
-        </T>
+      <PageHeader close title={existing ? (readOnly ? 'Event' : 'Edit event') : 'New event'} />
+      {readOnly && existing ? (
+        <View style={styles.group}>
+          <T variant="title3">{existing.title || 'Untitled'}</T>
+          <View style={[styles.card, { backgroundColor: colors.surface }]}>
+            <Detail label="Day" value={start.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} />
+            <Detail label="Time" value={`${clock(existing.start)} – ${clock(existing.end)}`} />
+            {existing.location ? <Detail label="Where" value={existing.location} /> : null}
+            {where ? <Detail label="Calendar" value={where} last /> : null}
+          </View>
+          <T variant="footnote" tone="tertiary">
+            This calendar doesn’t let Tentey make changes.
+          </T>
+        </View>
       ) : (
-        <>
+        <View style={styles.group}>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Title"
+            placeholderTextColor={colors.textTertiary}
+            style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
+          />
+          {where ? (
+            <T variant="footnote" tone="secondary">
+              {where}
+            </T>
+          ) : null}
+        </View>
+      )}
+      {readOnly ? null : (
+        <View style={styles.group}>
           <Stepper label="Day" value={start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} onPrev={() => shiftDay(-1)} onNext={() => shiftDay(1)} />
           <Stepper label="Starts" value={start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} onPrev={() => shiftTime(-15)} onNext={() => shiftTime(15)} />
           <View style={styles.lengths}>
@@ -105,13 +122,32 @@ export default function EventSheet() {
           </View>
           <Button label={existing ? 'Save changes' : 'Add to calendar'} loading={busy} disabled={!title.trim()} onPress={save} />
           {existing ? <Button label="Delete event" variant="danger" onPress={cancel} /> : null}
-        </>
+        </View>
       )}
     </SheetScreen>
   );
 }
 
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+function Detail({ label, value, last }: { label: string; value: string; last?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.detail, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
+      <T variant="footnote" tone="secondary" style={{ width: 76 }}>
+        {label}
+      </T>
+      <T variant="callout" weight="500" style={{ flex: 1 }}>
+        {value}
+      </T>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  group: { gap: 14 },
+  card: { borderRadius: 16, borderCurve: 'continuous', paddingHorizontal: 16 },
+  detail: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 13 },
   input: { height: 52, borderRadius: 14, paddingHorizontal: 16 },
   lengths: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

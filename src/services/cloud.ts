@@ -238,7 +238,8 @@ export function explain(e: unknown): string {
   if (status === 429) return 'Tentey is getting a lot of requests. Try again in a minute.';
   if (status === 413) return 'That part of the recording was too big to send.';
   if (status === 0) return 'Couldn’t reach Tentey’s server. Check your connection and try again.';
-  return 'Tentey couldn’t finish this. Your audio is kept; try again.';
+  // The code tells us (and support) which step failed.
+  return `Tentey couldn’t finish this (error ${status}). Your audio is kept; try again.`;
 }
 
 export const timezone = () => {

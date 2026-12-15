@@ -180,3 +180,22 @@ export async function teamMessage(teamId: string, id: string): Promise<ThreadRow
   );
   return rows?.[0] ?? null;
 }
+
+// ---------- invite link previews ----------
+
+export type InviteTeam = { id: string; name: string; photo: string | null; members: number };
+
+/**
+ * What an invite link is for, for its link preview: the team's name, picture and size. Only for a
+ * live code, so a reset link stops previewing too. Works before the `photo` column exists.
+ */
+export async function teamByInvite(code: string): Promise<InviteTeam | null> {
+  if (!/^[A-Za-z0-9]{6,32}$/.test(code)) return null;
+  type Row = { id: string; name: string; photo?: string | null };
+  const q = (cols: string) => rest<Row[]>(`teams?invite_code=eq.${encodeURIComponent(code)}&select=${cols}&limit=1`);
+  const rows = await q('id,name,photo').catch(() => q('id,name'));
+  const team = rows?.[0];
+  if (!team) return null;
+  const members = await rest<{ user_id: string }[]>(`team_members?team_id=eq.${team.id}&select=user_id&limit=500`).catch(() => []);
+  return { id: team.id, name: team.name, photo: team.photo ?? null, members: members?.length ?? 0 };
+}

@@ -23,7 +23,7 @@ import { myProfile } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, space, type as typeScale } from '@/theme/tokens';
+import { inputType, radius, space } from '@/theme/tokens';
 
 type Step = 'signup' | 'profile' | 'source' | 'team' | 'ai' | 'notifications' | 'calendar' | 'email';
 const SETUP: Step[] = ['source', 'team', 'ai', 'notifications', 'calendar', 'email'];
@@ -366,7 +366,7 @@ function TeamStep({ onDone }: { onDone: () => void }) {
           returnKeyType="done"
           submitBehavior="blurAndSubmit"
           onSubmitEditing={() => Keyboard.dismiss()}
-          style={[typeScale.body, styles.field, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+          style={[inputType.body, styles.field, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
         />
       </View>
       <View style={{ gap: 10 }}>

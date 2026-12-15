@@ -4,10 +4,10 @@ import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-nati
 import Animated, { Easing, FadeInDown, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { closeDialog, useDialog, type Dialog, type DialogButton } from '@/lib/dialog';
+import { closeDialog, registerDialogHost, useDialog, useDialogHosts, type Dialog, type DialogButton } from '@/lib/dialog';
 import { haptics } from '@/theme/haptics';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, type as typeScale } from '@/theme/tokens';
+import { inputType, radius } from '@/theme/tokens';
 
 import { Button } from './Button';
 import { PressableScale } from './PressableScale';
@@ -19,9 +19,18 @@ const rise = FadeInDown.duration(220).easing(Easing.out(Easing.cubic)).withIniti
 /**
  * Draws whatever popup `@/lib/dialog` has open: a card that rises from the bottom over a dimmed
  * (never blurred) screen. Alerts and prompts stack their buttons full width, in thumb reach.
+ * The app's root has one host; each sheet adds a `nested` one, and only the newest host draws.
  */
-export function DialogHost() {
-  const open = useDialog((s) => s.open);
+export function DialogHost({ nested = false }: { nested?: boolean }) {
+  const [me, setMe] = useState(0);
+  useEffect(() => {
+    if (!nested) return;
+    const h = registerDialogHost();
+    setMe(h.id);
+    return h.unregister;
+  }, [nested]);
+  const active = useDialogHosts((s) => (s.ids.length ? s.ids[s.ids.length - 1] : 0));
+  const open = useDialog((s) => (active === me ? s.open : null));
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   // Clear of the home indicator with the keyboard down; a small gap above it when it's up.
@@ -151,7 +160,7 @@ function PromptBody({ dialog }: { dialog: Extract<Dialog, { kind: 'prompt' }> })
         autoFocus
         returnKeyType="done"
         onSubmitEditing={done}
-        style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+        style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
       />
       <View style={styles.buttons}>
         <Button label={dialog.confirm} size="md" disabled={!text.trim()} onPress={done} />

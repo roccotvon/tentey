@@ -13,7 +13,7 @@ import { addDays, todayKey } from '@/lib/time';
 import { noteDay, useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
-import { layout, radius, space, type as typeScale } from '@/theme/tokens';
+import { inputType, layout, radius, space } from '@/theme/tokens';
 
 function dayTitle(key: string): string {
   const [y, m, d] = key.split('-').map(Number);
@@ -80,7 +80,7 @@ export default function Notes() {
                 placeholder="Search people, topics, numbers"
                 placeholderTextColor={colors.textTertiary}
                 returnKeyType="search"
-                style={[typeScale.callout, { flex: 1, color: colors.text, paddingVertical: 0 }]}
+                style={[inputType.callout, { flex: 1, color: colors.text, paddingVertical: 0 }]}
               />
             </Rise>
           ) : null}

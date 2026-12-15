@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TentTile } from '@/components/brand/TentMark';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
-import { IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
+import { EdgeFade, IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
 import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Trash2, X } from '@/components/ui/icons';
 import { alert, menu, prompt } from '@/lib/dialog';
 import { haptics } from '@/theme/haptics';
@@ -37,7 +37,7 @@ import {
 import { useSettings } from '@/state/settings';
 import { useUI, toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { space, type as typeScale } from '@/theme/tokens';
+import { inputType, space } from '@/theme/tokens';
 
 import { appear, dimIn, dimOut, rise } from './motion';
 
@@ -411,41 +411,46 @@ export function Conversation({
 
   return (
     <>
-      <FlatList
-        ref={list}
-        data={shown}
-        keyExtractor={(m) => m.id}
-        contentContainerStyle={{ padding: space.gutter, gap: 12, flexGrow: 1 }}
-        ListHeaderComponent={header}
-        renderItem={({ item, index }) => {
-          const prev = shown[index - 1];
-          const showAuthor = !prev || prev.author !== item.author || prev.agent !== item.agent || Date.parse(item.created_at) - Date.parse(prev.created_at) > 10 * 60_000;
-          return (
-            <Message
-              m={item}
-              mine={!!user && item.author === user.id}
-              showAuthor={showAuthor}
-              replies={replyCounts?.[item.id]}
-              reactions={byMessage[item.id]}
-              me={user?.id}
-              onReact={onReact ? react : undefined}
-              onActions={actions}
-              onOpenReplies={replyTo ? undefined : openReplies}
-            />
-          );
-        }}
-        ListFooterComponent={
-          thinking ? (
-            <View style={styles.agentHead}>
-              <TentTile size={20} live />
-              <T variant="caption" tone="secondary">
-                {agentName(thinking)} is reading {replyTo ? 'the thread' : `#${channelName}`}…
-              </T>
-            </View>
-          ) : undefined
-        }
-        ListEmptyComponent={loading ? <SkeletonChat /> : empty}
-      />
+      {/* Messages fade out under the header and the typing bar instead of being cut off by a line. */}
+      <View style={{ flex: 1 }}>
+        <FlatList
+          ref={list}
+          data={shown}
+          keyExtractor={(m) => m.id}
+          contentContainerStyle={{ padding: space.gutter, gap: 12, flexGrow: 1 }}
+          ListHeaderComponent={header}
+          renderItem={({ item, index }) => {
+            const prev = shown[index - 1];
+            const showAuthor = !prev || prev.author !== item.author || prev.agent !== item.agent || Date.parse(item.created_at) - Date.parse(prev.created_at) > 10 * 60_000;
+            return (
+              <Message
+                m={item}
+                mine={!!user && item.author === user.id}
+                showAuthor={showAuthor}
+                replies={replyCounts?.[item.id]}
+                reactions={byMessage[item.id]}
+                me={user?.id}
+                onReact={onReact ? react : undefined}
+                onActions={actions}
+                onOpenReplies={replyTo ? undefined : openReplies}
+              />
+            );
+          }}
+          ListFooterComponent={
+            thinking ? (
+              <View style={styles.agentHead}>
+                <TentTile size={20} live />
+                <T variant="caption" tone="secondary">
+                  {agentName(thinking)} is reading {replyTo ? 'the thread' : `#${channelName}`}…
+                </T>
+              </View>
+            ) : undefined
+          }
+          ListEmptyComponent={loading ? <SkeletonChat /> : empty}
+        />
+        <EdgeFade edge="top" color={colors.bg} size={14} />
+        <EdgeFade edge="bottom" color={colors.bg} size={14} />
+      </View>
       <Modal visible={Boolean(menuFor)} transparent animationType="none" onRequestClose={() => setMenuFor(null)}>
         {menuFor ? (
           <Pressable style={styles.scrim} onPress={() => setMenuFor(null)} accessibilityLabel="Close">
@@ -509,7 +514,7 @@ export function Conversation({
           </Pressable>
         ) : null}
       </Modal>
-      <Animated.View style={[styles.composer, { borderTopColor: colors.border }, seat]}>
+      <Animated.View style={[styles.composer, seat]}>
         {replyTo ? null : (
           <IconButton icon={Plus} label="Share a note" onPress={() => router.push({ pathname: '/team/pick', params: { id: teamId, ...(channelId ? { channel: channelId } : {}) } })} />
         )}
@@ -532,7 +537,7 @@ export function Conversation({
             placeholder={replyTo ? 'Reply' : `Message #${channelName}`}
             placeholderTextColor={colors.textTertiary}
             multiline
-            style={[typeScale.callout, { flex: 1, color: colors.text, maxHeight: 120, paddingVertical: 8 }]}
+            style={[inputType.callout, { flex: 1, color: colors.text, maxHeight: 120, paddingVertical: 8 }]}
           />
         </View>
         <IconButton icon={ArrowUp} label="Send" variant="accent" disabled={!draft.trim()} onPress={() => void send()} />
@@ -551,7 +556,7 @@ const styles = StyleSheet.create({
   agentBubble: { maxWidth: '90%', borderWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 6 },
   tentey: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   agentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 8 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 6 },
   field: { flex: 1, borderRadius: 20, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center' },
   reactions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -2, paddingHorizontal: 4 },
   reaction: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 9, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },

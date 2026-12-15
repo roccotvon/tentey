@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { contactLines, learnFromText } from '@/state/contacts';
 import { noteHaystack, noteLines } from '@/domain/blocks';
 import type { CalEvent, Note } from '@/domain/types';
 import { uid } from '@/lib/id';
@@ -104,6 +105,8 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
     .slice(-12)
     .map((m) => ({ role: m.role, text: m.noteId ? `${m.text}\n[Shared a note: ${useNotes.getState().notes.find((n) => n.id === m.noteId)?.title ?? 'a note'}]`.trim() : m.text }));
   chat.push({ id: uid('msg'), role: 'user', text: typed, at: Date.now(), ...(shared ? { noteId: shared.id } : {}) });
+  // "Jack's email is jack@atlas.com": kept in the address book for good.
+  learnFromText(typed);
   const replyId = uid('msg');
   chat.push({ id: replyId, role: 'assistant', text: '', at: Date.now(), pending: true });
   const { notes, memories } = useNotes.getState();
@@ -121,7 +124,7 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
       context: {
         notes: [...team, ...picked.map(brief)].slice(0, 32),
         events: upcoming().map(ev),
-        memories: [...memories].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).slice(0, 40).map((m) => m.text),
+        memories: [...[...memories].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).slice(0, 40).map((m) => m.text), ...contactLines()],
       },
     });
     useChat.getState().update(replyId, { text: res.answer.trim(), cites: res.cites, pending: false });

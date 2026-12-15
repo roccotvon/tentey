@@ -19,6 +19,18 @@ export type Dialog =
 
 type State = { open: (Dialog & { id: number }) | null; queue: (Dialog & { id: number })[] };
 
+/**
+ * Where popups draw. On iPhone a popup can't open over a sheet (Settings, an event, a new team)
+ * from the root of the app, so every sheet mounts its own host and the newest one draws.
+ */
+export const useDialogHosts = create<{ ids: number[] }>(() => ({ ids: [] }));
+let hostId = 0;
+export function registerDialogHost() {
+  const me = ++hostId;
+  useDialogHosts.setState((s) => ({ ids: [...s.ids, me] }));
+  return { id: me, unregister: () => useDialogHosts.setState((s) => ({ ids: s.ids.filter((x) => x !== me) })) };
+}
+
 let id = 0;
 export const useDialog = create<State>()(() => ({ open: null, queue: [] }));
 

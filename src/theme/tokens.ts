@@ -116,6 +116,21 @@ const mono = (weight: '400' | '500' | '600') => ({ fontFamily: fontFor(weight, t
 const serif = { fontFamily: SERIF, fontWeight: '400' } as const;
 const text = (weight: '400' | '600' = '400') => ({ fontFamily: TEXT_SERIF, fontWeight: weight });
 
+/**
+ * Text styles for TextInput. Same faces as `type`, without lineHeight: on iPhone a lineHeight in a
+ * one-line input pushes the text off centre and clips it, and in a growing one it jumps as you type.
+ */
+export const inputType = {
+  get body() {
+    const { lineHeight: _l, ...t } = type.body;
+    return t;
+  },
+  get callout() {
+    const { lineHeight: _l, ...t } = type.callout;
+    return t;
+  },
+};
+
 /** Tentey's type scale: Geist for reading and UI, Instrument Serif for titles, Geist Mono for small labels. */
 export const type = {
   /** Serif titles: the note's name, screen titles, onboarding headlines. */

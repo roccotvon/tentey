@@ -67,5 +67,5 @@ export default function MessageThread() {
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.gutter, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.gutter, paddingBottom: 6 },
 });

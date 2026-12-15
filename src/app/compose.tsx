@@ -9,11 +9,12 @@ import { addDays, fromDateKey, toDateKey } from '@/lib/time';
 import { addEvent, lastPlacement } from '@/services/calendar';
 import { draftEmail, explain } from '@/services/cloud';
 import { connectMail, loadMailAccounts, mailReady, parseAddresses, providerName, sendEmail, useMail, type MailProvider } from '@/services/mail';
+import { suggestContacts, useContacts } from '@/state/contacts';
 import { useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { type as typeScale } from '@/theme/tokens';
+import { inputType } from '@/theme/tokens';
 
 const PROVIDERS: MailProvider[] = ['google', 'microsoft'];
 
@@ -38,6 +39,20 @@ export default function Compose() {
   const accounts = useMail((s) => s.accounts);
   const [from, setFrom] = useState<MailProvider | null>(null);
   const [to, setTo] = useState('');
+  // Address book suggestions: people from this note first when the field is empty, else matches for what's being typed.
+  useContacts((s) => s.contacts.length);
+  const typedTo = parseAddresses(to);
+  const lastBit = to.split(/[,;\s]+/).pop() ?? '';
+  const suggestions = (() => {
+    if (lastBit.includes('@') && typedTo.includes(lastBit.toLowerCase())) return [];
+    if (lastBit) return suggestContacts(lastBit, typedTo);
+    const fromNote = (note?.people ?? []).flatMap((p) => suggestContacts(p.split(' ')[0], typedTo, 1));
+    return [...new Map([...fromNote, ...suggestContacts('', typedTo)].map((c) => [c.email, c])).values()].slice(0, 4);
+  })();
+  const pickContact = (email: string) => {
+    const kept = to.slice(0, to.length - lastBit.length).replace(/[,;\s]+$/, '');
+    setTo(`${kept ? `${kept}, ` : ''}${email}, `);
+  };
   const [subject, setSubject] = useState(params.subject ?? '');
   const [body, setBody] = useState(params.body ?? '');
   const [drafting, setDrafting] = useState(false);
@@ -101,6 +116,12 @@ export default function Compose() {
     try {
       const invite = inviting ? { title: meeting.trim() || subject.trim(), start, minutes } : undefined;
       await sendEmail(from, { to: parseAddresses(to), subject: subject.trim(), body: body.trim(), invite });
+      // Everyone you email is remembered, named after the person in the note when it's clearly them.
+      for (const addr of parseAddresses(to)) {
+        const first = addr.split('@')[0].split(/[._-]/)[0].toLowerCase();
+        const person = note?.people.find((p) => p.split(' ')[0].toLowerCase() === first);
+        useContacts.getState().remember(addr, person);
+      }
       // Put it on your own calendar too, so it's on your schedule with everyone else's.
       if (invite) await addEvent({ title: invite.title, start, end: new Date(start.getTime() + minutes * 60_000), attendees: parseAddresses(to), notes: note ? `Follow-up to ${note.title}` : undefined }).catch(() => false);
       if (note) updateNote(note.id, { followUp: 'sent' });
@@ -114,7 +135,7 @@ export default function Compose() {
   };
 
   const available = PROVIDERS.filter((p) => accounts[p] || mailReady(p));
-  const input = [typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }];
+  const input = [inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }];
 
   return (
     <SheetScreen gap={14} stagger={false}>
@@ -150,7 +171,25 @@ export default function Compose() {
         </View>
       </View>
 
-      <TextInput value={to} onChangeText={setTo} placeholder="To: name@company.com" placeholderTextColor={colors.textTertiary} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" style={input} />
+      <View style={{ gap: 8 }}>
+        <TextInput value={to} onChangeText={setTo} placeholder="To: name@company.com" placeholderTextColor={colors.textTertiary} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" style={input} />
+        {suggestions.length ? (
+          <View style={styles.row}>
+            {suggestions.map((c) => (
+              <PressableScale key={c.email} haptic="tick" onPress={() => pickContact(c.email)} style={[styles.suggest, { backgroundColor: colors.surface }]} accessibilityLabel={`Send to ${c.name || c.email}`}>
+                <T variant="subhead" weight="600" numberOfLines={1}>
+                  {c.name || c.email}
+                </T>
+                {c.name ? (
+                  <T variant="caption" tone="tertiary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {c.email}
+                  </T>
+                ) : null}
+              </PressableScale>
+            ))}
+          </View>
+        ) : null}
+      </View>
       <TextInput value={subject} onChangeText={setSubject} placeholder="Subject" placeholderTextColor={colors.textTertiary} maxLength={200} style={input} />
       <TextInput
         value={body}
@@ -159,7 +198,7 @@ export default function Compose() {
         placeholderTextColor={colors.textTertiary}
         multiline
         textAlignVertical="top"
-        style={[typeScale.body, styles.body, { color: colors.text, backgroundColor: colors.surface }]}
+        style={[inputType.body, styles.body, { color: colors.text, backgroundColor: colors.surface }]}
       />
       <View style={[styles.invite, { backgroundColor: colors.surface }]}>
         <View style={styles.inviteTop}>
@@ -171,7 +210,7 @@ export default function Compose() {
         </View>
         {inviting ? (
           <View style={{ gap: 10 }}>
-            <TextInput value={meeting} onChangeText={setMeeting} placeholder="Meeting title" placeholderTextColor={colors.textTertiary} maxLength={120} style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.bg }]} />
+            <TextInput value={meeting} onChangeText={setMeeting} placeholder="Meeting title" placeholderTextColor={colors.textTertiary} maxLength={120} style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.bg }]} />
             <Stepper label="Day" value={start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} onPrev={() => shiftDay(-1)} onNext={() => shiftDay(1)} />
             <Stepper label="Starts" value={start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} onPrev={() => setStart((d) => new Date(d.getTime() - 15 * 60_000))} onNext={() => setStart((d) => new Date(d.getTime() + 15 * 60_000))} />
             <View style={styles.row}>
@@ -195,6 +234,7 @@ const styles = StyleSheet.create({
   input: { height: 50, borderRadius: 14, paddingHorizontal: 16 },
   body: { minHeight: 220, borderRadius: 14, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  suggest: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12, borderRadius: 17, maxWidth: '100%' },
   invite: { borderRadius: 16, padding: 14, gap: 12 },
   inviteTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 38, paddingHorizontal: 14, borderRadius: 19, maxWidth: '100%' },

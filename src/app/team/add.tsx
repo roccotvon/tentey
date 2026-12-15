@@ -9,7 +9,7 @@ import { addMembers, findPeople, type Profile } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { type as typeScale } from '@/theme/tokens';
+import { inputType } from '@/theme/tokens';
 
 /** Add someone to a team by @username (team owners only; the server checks). */
 export default function AddPeople() {
@@ -46,7 +46,7 @@ export default function AddPeople() {
         placeholderTextColor={colors.textTertiary}
         autoCapitalize="none"
         autoCorrect={false}
-        style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
+        style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
       />
       {found.map((p) => (
         <PressableScale key={p.id} haptic="tick" onPress={() => void add(p)} style={styles.person}>

@@ -17,7 +17,7 @@ import { callAgent, mergeIfSame, notifyTeam } from './cloud';
  */
 
 export type Profile = { id: string; username: string; name: string };
-export type Team = { id: string; name: string; created_by: string; created_at: string; role: 'owner' | 'member' };
+export type Team = { id: string; name: string; photo?: string | null; created_by: string; created_at: string; role: 'owner' | 'member' };
 export type SharedNote = Pick<Note, 'id' | 'title' | 'summary' | 'kind' | 'startedAt' | 'people' | 'folder' | 'banner'> & {
   blocks: Block[];
   endedAt?: number;
@@ -158,12 +158,21 @@ export const people = create<{ byId: Record<string, Profile> }>()(() => ({ byId:
 
 export const useTeams = create<{ teams: Team[]; loaded: boolean }>()(() => ({ teams: [], loaded: false }));
 
+// Team pictures need the `photo` column (supabase/upgrades/20261215_team_photos.sql). Until a
+// database has it, teams load and save without pictures instead of failing.
+let photos = true;
+const teamCols = () => (photos ? 'id, name, photo, created_by, created_at' : 'id, name, created_by, created_at');
+function noPhotoColumn(error: { code?: string; message?: string } | null): boolean {
+  if (!error || !photos || !/photo/i.test(error.message ?? '')) return false;
+  photos = false;
+  return true;
+}
+
 export async function loadTeams(): Promise<Team[]> {
   const id = await me();
-  const { data, error } = await supabase
-    .from('team_members')
-    .select('role, teams ( id, name, created_by, created_at )')
-    .eq('user_id', id);
+  const query = () => supabase.from('team_members').select(`role, teams ( ${teamCols()} )`).eq('user_id', id);
+  let { data, error } = await query();
+  if (noPhotoColumn(error)) ({ data, error } = await query());
   if (error) {
     // Stop the placeholders: the list shows what it has and pull-to-refresh tries again.
     useTeams.setState({ loaded: true });
@@ -181,13 +190,31 @@ export async function loadTeams(): Promise<Team[]> {
   return teams;
 }
 
-export async function createTeam(name: string, members: Profile[]): Promise<Team> {
-  const { data, error } = await supabase.from('teams').insert({ name: name.trim() }).select('id, name, created_by, created_at').single();
+export async function createTeam(name: string, members: Profile[], photo?: string | null): Promise<Team> {
+  const insert = () =>
+    supabase
+      .from('teams')
+      .insert({ name: name.trim(), ...(photo && photos ? { photo } : {}) })
+      .select(teamCols())
+      .single<Omit<Team, 'role'>>();
+  let { data, error } = await insert();
+  if (noPhotoColumn(error)) ({ data, error } = await insert());
   if (error || !data) return fail(error, 'Couldn’t make the team.');
   if (members.length) await addMembers(data.id, members);
   track('team_created', { members: members.length + 1 });
   await loadTeams();
   return { ...data, role: 'owner' };
+}
+
+/** Owners: a new team picture (a data URI from pickTeamPhoto), or null to go back to initials. */
+export async function setTeamPhoto(teamId: string, photo: string | null): Promise<void> {
+  if (!photos) throw new Error('Team pictures aren’t set up on this server yet.');
+  const { error } = await supabase.from('teams').update({ photo }).eq('id', teamId);
+  if (error) {
+    if (noPhotoColumn(error)) throw new Error('Team pictures aren’t set up on this server yet.');
+    fail(error, 'Couldn’t change the picture.');
+  }
+  useTeams.setState((s) => ({ teams: s.teams.map((t) => (t.id === teamId ? { ...t, photo } : t)) }));
 }
 
 export async function addMembers(teamId: string, members: Profile[]) {

@@ -6,7 +6,7 @@ import { cleanUsername, myProfile, saveProfile, USERNAME, usernameFree } from '@
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { type as typeScale } from '@/theme/tokens';
+import { inputType } from '@/theme/tokens';
 
 /** Your name and the @username teammates find you by. Used by the profile sheet and onboarding. */
 export function ProfileForm({ onSaved, cta = 'Save' }: { onSaved: () => void; cta?: string }) {
@@ -65,7 +65,7 @@ export function ProfileForm({ onSaved, cta = 'Save' }: { onSaved: () => void; ct
           placeholder="Your name"
           placeholderTextColor={colors.textTertiary}
           textContentType="name"
-          style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
+          style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
         />
       </View>
       <View style={{ gap: 8 }}>
@@ -85,7 +85,7 @@ export function ProfileForm({ onSaved, cta = 'Save' }: { onSaved: () => void; ct
             autoCorrect={false}
             textContentType="username"
             maxLength={20}
-            style={[typeScale.body, { flex: 1, color: colors.text, paddingVertical: 0 }]}
+            style={[inputType.body, { flex: 1, color: colors.text, paddingVertical: 0 }]}
           />
         </View>
         <T variant="caption" tone={valid && free === false ? 'danger' : 'tertiary'}>

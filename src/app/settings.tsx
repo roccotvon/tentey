@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Linking, View } from 'react-native';
@@ -9,12 +8,12 @@ import { canLock, unlock } from '@/features/lock/AppLock';
 import { startListening, stopListening, useListener } from '@/features/listen/listener';
 import { config } from '@/lib/config';
 import { askText } from '@/lib/menu';
-import { deleteAccount, signOut, useAuth } from '@/services/auth';
+import { signOut, useAuth } from '@/services/auth';
 import { ConnectAccounts } from '@/components/accounts/ConnectAccounts';
 import { useCalendar, useCalendarsOn } from '@/services/calendar';
 import { notifyPermission } from '@/services/notify';
 import { AI_DISCLOSURE } from '@/services/cloud';
-import { claudeLinkStatus, makeClaudeLink, phoneLinkCode, phoneLinkStatus, phoneUnlink, removeClaudeLink } from '@/services/social';
+import { phoneLinkCode, phoneLinkStatus, phoneUnlink } from '@/services/social';
 import { useChat, useNotes, useSegments } from '@/state/notes';
 import { useSettings, type ThemePref } from '@/state/settings';
 import { toast } from '@/state/ui';
@@ -22,63 +21,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { alert, menu } from '@/lib/dialog';
 
 const TEXT_NUMBER = process.env.EXPO_PUBLIC_SENDBLUE_NUMBER ?? '';
-
-/** Connect Claude: a private link that lets Claude (or any MCP app) read your notes. */
-function ConnectClaude() {
-  const [status, setStatus] = useState<{ on: boolean; lastUsed: string | null } | null>(null);
-  const [link, setLink] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useFocusEffect(
-    useCallback(() => {
-      void claudeLinkStatus()
-        .then(setStatus)
-        .catch(() => {});
-    }, []),
-  );
-
-  const make = async () => {
-    setBusy(true);
-    try {
-      const url = await makeClaudeLink();
-      setLink(url);
-      setStatus({ on: true, lastUsed: null });
-      await Clipboard.setStringAsync(url);
-      toast('Link copied');
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Couldn’t make a link', { tone: 'warn' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Group title="Connect Claude" footer="Claude can search and read your notes, read-only. The link is private: anyone with it can read your notes, so only paste it into your own Claude. Making a new link turns the old one off.">
-      {link ? (
-        <View style={{ paddingVertical: 14, gap: 10 }}>
-          <T variant="footnote" weight="600">
-            Your link is copied. In Claude:
-          </T>
-          {['Open Settings › Connectors', 'Tap Add custom connector', 'Name it Tentey and paste the link'].map((s, i) => (
-            <T key={s} variant="footnote" tone="secondary">
-              {i + 1}. {s}
-            </T>
-          ))}
-          <Button label="Copy link again" size="sm" variant="secondary" style={{ alignSelf: 'flex-start' }} onPress={() => void Clipboard.setStringAsync(link).then(() => toast('Link copied'))} />
-        </View>
-      ) : null}
-      {status?.on ? (
-        <>
-          <Row icon={Sparkles} label="Claude can read your notes" detail={status.lastUsed ? `Used ${new Date(status.lastUsed).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : 'Not used yet'} />
-          {!link ? <Row label="Make a new link" onPress={() => void make()} /> : null}
-          <Row label="Turn off" onPress={() => void removeClaudeLink().then(() => (setStatus({ on: false, lastUsed: null }), setLink(null)))} last />
-        </>
-      ) : (
-        <Row icon={Sparkles} label={busy ? 'Making your link…' : 'Get your Claude link'} onPress={() => void make()} last />
-      )}
-    </Group>
-  );
-}
 
 function TextAgain() {
   const { colors } = useTheme();
@@ -173,24 +115,6 @@ export default function Settings() {
       },
     ]);
 
-  const removeAccount = () =>
-    alert('Delete your account?', 'Your account, your synced notes, teams you run and your profile are deleted. This can’t be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete account',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await stopListening();
-            await deleteAccount();
-            toast('Account deleted');
-          } catch (e) {
-            toast(e instanceof Error ? e.message : 'Couldn’t delete the account', { tone: 'warn' });
-          }
-        },
-      },
-    ]);
-
   const writable = calendars.filter((c) => c.writable);
   const target = writable.find((c) => c.id === s.defaultCalendarId);
 
@@ -260,7 +184,6 @@ export default function Settings() {
 
       {user ? <TextAgain /> : null}
 
-      {user ? <ConnectClaude /> : null}
 
       <Group title="Appearance" index={5}>
         <View style={{ paddingVertical: 12 }}>
@@ -299,7 +222,7 @@ export default function Settings() {
         <Row icon={Info} label="Terms" onPress={() => void Linking.openURL(config.links.terms)} />
         <Row icon={Mail} label="Contact support" onPress={() => void Linking.openURL(`mailto:${config.links.supportEmail}`)} last={!user} />
         {user ? <Row icon={LogOut} label="Sign out" onPress={() => void signOut().then(() => router.replace('/onboarding'))} /> : null}
-        {user ? <Row icon={Trash2} label="Delete account" onPress={removeAccount} last /> : null}
+        {user ? <Row icon={Trash2} label="Delete account" onPress={() => router.push('/delete-account')} last /> : null}
       </Group>
 
       <T variant="caption" tone="tertiary" align="center">

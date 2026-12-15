@@ -19,7 +19,7 @@ import { loadTeams, useTeams } from '@/services/social';
 import { useChat, useNotes } from '@/state/notes';
 import { useUI } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { type as typeScale } from '@/theme/tokens';
+import { inputType } from '@/theme/tokens';
 
 /** Short starters above the typing bar while the chat is empty: the label, and what gets asked. */
 const SUGGESTIONS: [string, string][] = [
@@ -246,7 +246,8 @@ export function AskThread() {
             </Animated.View>
           )}
         </ScrollView>
-        <EdgeFade edge="bottom" color={colors.bg} size={18} />
+        <EdgeFade edge="top" color={colors.bg} size={14} />
+        <EdgeFade edge="bottom" color={colors.bg} size={14} />
       </View>
 
       <Animated.View style={[styles.composer, lift]}>
@@ -271,7 +272,7 @@ export function AskThread() {
           </View>
         ) : null}
         <View style={styles.row}>
-          <IconButton icon={Paperclip} label="Attach a note" size={38} onPress={() => router.push({ pathname: '/team/pick', params: { to: 'ask' } })} />
+          <IconButton icon={Paperclip} label="Attach a note" size={40} variant="plain" style={styles.side} onPress={() => router.push({ pathname: '/team/pick', params: { to: 'ask' } })} />
           <View style={[styles.field, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <TextInput
               value={text}
@@ -279,12 +280,9 @@ export function AskThread() {
               placeholder={attachedNote ? 'Add a message, or just send' : 'Text Tentey'}
               placeholderTextColor={colors.textTertiary}
               multiline
-              onSubmitEditing={() => send()}
-              submitBehavior="submit"
-              returnKeyType="send"
-              style={[typeScale.body, { flex: 1, color: colors.text, maxHeight: 140, paddingVertical: 8 }]}
+              style={[inputType.body, styles.input, { color: colors.text }]}
             />
-            <IconButton icon={ArrowUp} label="Send" variant="accent" size={32} disabled={(!text.trim() && !attached) || waiting} onPress={() => send()} />
+            <IconButton icon={ArrowUp} label="Send" variant="accent" size={32} disabled={(!text.trim() && !attached) || waiting} onPress={() => send()} style={styles.send} />
           </View>
         </View>
       </Animated.View>
@@ -293,7 +291,7 @@ export function AskThread() {
 }
 
 const styles = StyleSheet.create({
-  top: { alignItems: 'center', paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  top: { alignItems: 'center', paddingBottom: 6 },
   who: { alignItems: 'center', gap: 4 },
   scope: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   suggestions: { gap: 8, paddingHorizontal: 4, paddingBottom: 2 },
@@ -312,5 +310,10 @@ const styles = StyleSheet.create({
   composer: { paddingHorizontal: 8, paddingTop: 6, gap: 6 },
   attached: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 46, marginRight: 4, paddingLeft: 10, borderRadius: 14 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
-  field: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 8, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 14, paddingRight: 4, paddingVertical: 4 },
+  // One line: a 44 pt pill with the text and both buttons on its centre line. Taller text grows
+  // upward and the buttons stay at the bottom, like Messages.
+  field: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 8, minHeight: 44, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 16, paddingRight: 6 },
+  input: { flex: 1, maxHeight: 140, paddingTop: 11, paddingBottom: 11 },
+  send: { marginBottom: 6 },
+  side: { marginBottom: 2 },
 });

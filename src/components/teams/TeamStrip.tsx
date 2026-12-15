@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { Monogram } from '@/components/teams/Monogram';
+import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { PressableScale, SectionLabel, T } from '@/components/ui';
 import { ArrowUpRight, Plus, Users } from '@/components/ui/icons';
 import { useAuth } from '@/services/auth';
@@ -61,7 +61,7 @@ export function TeamStrip() {
             onPress={() => router.push({ pathname: '/team/[id]', params: { id: t.id, name: t.name } })}
             style={[styles.team, { backgroundColor: colors.surface }]}
           >
-            <Monogram text={t.name} size={36} />
+            <TeamAvatar name={t.name} photo={t.photo} size={36} />
             <T variant="footnote" weight="500" numberOfLines={1} style={{ maxWidth: 120 }}>
               {t.name}
             </T>

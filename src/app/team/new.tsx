@@ -4,13 +4,15 @@ import { StyleSheet, TextInput, View } from 'react-native';
 
 import { shareInvite } from '@/components/teams/invite';
 import { Monogram } from '@/components/teams/Monogram';
+import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { Button, PageHeader, PressableScale, SheetScreen, T } from '@/components/ui';
-import { Check, Plus, X } from '@/components/ui/icons';
+import { Check, ImagePlus, Plus, X } from '@/components/ui/icons';
+import { pickTeamPhoto } from '@/lib/teamPhoto';
 import { createTeam, findPeople, type Profile } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { type as typeScale } from '@/theme/tokens';
+import { inputType } from '@/theme/tokens';
 
 /** Name a team and add people by @username. */
 export default function NewTeam() {
@@ -21,6 +23,7 @@ export default function NewTeam() {
   const [found, setFound] = useState<Profile[]>([]);
   const [picked, setPicked] = useState<Profile[]>([]);
   const [saving, setSaving] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => void findPeople(query).then((p) => setFound(p.filter((x) => x.username !== me))).catch(() => setFound([])), 250);
@@ -32,7 +35,7 @@ export default function NewTeam() {
   const create = async () => {
     setSaving(true);
     try {
-      const team = await createTeam(name, picked);
+      const team = await createTeam(name, picked, photo);
       router.replace({ pathname: '/team/[id]', params: { id: team.id, name: team.name } });
       // Nobody added by username: go straight to sharing the invite link.
       if (!picked.length) setTimeout(() => void shareInvite(team.id, team.name), 450);
@@ -46,14 +49,30 @@ export default function NewTeam() {
   return (
     <SheetScreen gap={22}>
       <PageHeader close title="New team" />
-      <TextInput
-        value={name}
-        onChangeText={setName}
-        placeholder="Team name, like “Project Atlas”"
-        placeholderTextColor={colors.textTertiary}
-        maxLength={60}
-        style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-      />
+      <View style={styles.top}>
+        <PressableScale
+          haptic="tick"
+          onPress={() => void pickTeamPhoto().then((p) => p && setPhoto(p)).catch(() => toast('Couldn’t use that picture', { tone: 'warn' }))}
+          accessibilityLabel={photo ? 'Change the team picture' : 'Add a team picture'}
+        >
+          {photo ? (
+            <TeamAvatar name={name} photo={photo} size={64} />
+          ) : (
+            <View style={[styles.addPhoto, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
+              <ImagePlus size={22} color={colors.textSecondary} strokeWidth={1.7} />
+            </View>
+          )}
+        </PressableScale>
+        <TextInput
+          value={name}
+          onChangeText={setName}
+          placeholder="Team name"
+          placeholderTextColor={colors.textTertiary}
+          maxLength={60}
+          autoFocus
+          style={[inputType.body, styles.input, { flex: 1, color: colors.text, backgroundColor: colors.surface }]}
+        />
+      </View>
       {picked.length ? (
         <View style={styles.picked}>
           {picked.map((p) => (
@@ -75,7 +94,7 @@ export default function NewTeam() {
           placeholderTextColor={colors.textTertiary}
           autoCapitalize="none"
           autoCorrect={false}
-          style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
+          style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
         />
         {found.map((p) => {
           const on = picked.some((x) => x.id === p.id);
@@ -107,6 +126,8 @@ export default function NewTeam() {
 
 const styles = StyleSheet.create({
   input: { height: 52, borderRadius: 14, paddingHorizontal: 16 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  addPhoto: { width: 64, height: 64, borderRadius: 19, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
   picked: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },

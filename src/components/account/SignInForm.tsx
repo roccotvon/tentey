@@ -10,7 +10,7 @@ import { appleSignInAvailable, sendEmailCode, signInWithApple, signInWithGitHub,
 import { myProfile } from '@/services/social';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, type as typeScale } from '@/theme/tokens';
+import { inputType, radius, type as typeScale } from '@/theme/tokens';
 
 /** The user closed Apple's, Google's or GitHub's sheet: not an error worth a toast. */
 const cancelled = (e: unknown) => {
@@ -153,7 +153,7 @@ export function SignInForm({
                 returnKeyType="send"
                 autoFocus
                 onSubmitEditing={() => void sendCode()}
-                style={[typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+                style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
               />
               <Button label="Email me a code" loading={busy} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onPress={() => void sendCode()} />
               <Button label="Back" variant="ghost" onPress={() => (Keyboard.dismiss(), setByEmail(false))} />

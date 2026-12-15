@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/join/:code",
-      "destination": "/join/index.html"
+      "destination": "https://tentey-api.vercel.app/api/join-page?code=:code"
     }
   ],
   "headers": [
