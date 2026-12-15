@@ -266,7 +266,8 @@
   // ---- inputs ----
   function readScroll() {
     const r = hero.getBoundingClientRect();
-    scrollP = Math.max(0, Math.min(1, -r.top / (r.height * 0.75)));
+    // On phones the head stays whole while scrolling, so the words and buttons under it stay readable.
+    scrollP = innerWidth < 640 ? 0 : Math.max(0, Math.min(1, -r.top / (r.height * 0.75)));
     if (scrollP !== lastScrollP) { lastScrollP = scrollP; wake(); }
   }
   addEventListener('scroll', readScroll, { passive: true });
