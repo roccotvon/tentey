@@ -880,3 +880,102 @@ details[open] summary:active::after { transform: rotate(135deg) scale(0.88); }
 .tile-mark { border-radius: 50%; }
 .todo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ac-art .mail .m-to b { display: inline; margin: 0; font-size: 12px; font-weight: 500; }
+
+/* ---------- app-icon shape: the rounded square every app icon uses ---------- */
+.brand-mark, .tile-mark, .inline-mark { border-radius: 28%; }
+@supports (corner-shape: squircle) {
+  .brand-mark, .tile-mark, .inline-mark { border-radius: 42%; corner-shape: squircle; }
+}
+.tile-mark img { width: 100%; height: 100%; filter: none; }
+.tile-mark:has(img) { background: none; }
+
+/* ---------- text highlighting ---------- */
+::selection { background: var(--ink); color: #fafaf7; }
+.bubble.me ::selection, .bubble.me::selection, .tile.dark ::selection, .ip-rec ::selection, .w-screen ::selection,
+.mac-screen ::selection, .pill-ink::selection, .pill-ink ::selection, .tag::selection, .sendchip::selection { background: #fafaf7; color: var(--ink); }
+img::selection, svg::selection { background: transparent; }
+input, textarea { caret-color: var(--ink); }
+
+/* ---------- hero cards: icon on top, words at the bottom, nothing on top of anything ---------- */
+.orbit .tile { left: -94px; top: -62px; width: 188px; height: 124px; justify-content: space-between; gap: 0; }
+.orbit .tile .ti, .orbit .tile .mono { position: static; }
+.orbit .tile .ti + b { margin-top: auto; padding-top: 10px; }
+.orbit .tile small { margin-top: 2px; line-height: 1.35; }
+.orbit .tile:has(> .tent-w:only-child) { justify-content: center; align-items: center; }
+@media (max-width: 640px) { .orbit .tile { left: -84px; top: -60px; width: 168px; height: 120px; padding: 12px 14px; } .orbit .tile small { font-size: 11px; } }
+
+/* ---------- loading screen ---------- */
+.loader {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; align-content: center; gap: 26px;
+  background: var(--bg); pointer-events: none;
+  animation: loader-out 0.6s 3s cubic-bezier(0.7, 0, 0.2, 1) forwards; /* never stuck, even without scripts */
+}
+.no-loader .loader { display: none; }
+.loaded .loader { animation: loader-out 0.6s cubic-bezier(0.7, 0, 0.2, 1) forwards; }
+.loader-mark {
+  width: 76px; height: 76px; border-radius: 28%; background: var(--ink); display: grid; place-items: center;
+  box-shadow: 0 24px 60px rgba(17, 17, 16, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  animation: loader-in 0.7s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+@supports (corner-shape: squircle) { .loader-mark { border-radius: 42%; corner-shape: squircle; } }
+.loader-mark svg { width: 42px; height: 34px; fill: #fafaf7; }
+.loader-bar { width: 88px; height: 3px; border-radius: 3px; background: var(--line-strong); overflow: hidden; animation: fade-in 0.4s 0.3s both; }
+.loader-bar i { display: block; width: 40%; height: 100%; border-radius: inherit; background: var(--ink); animation: loader-run 1.1s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+.loaded .loader-mark { animation: loader-lift 0.6s cubic-bezier(0.7, 0, 0.2, 1) forwards; }
+@keyframes loader-in { from { transform: scale(0.6); opacity: 0; } }
+@keyframes loader-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes loader-lift { to { transform: scale(0.86) translateY(-12px); opacity: 0; } }
+@keyframes loader-out { to { opacity: 0; visibility: hidden; } }
+@keyframes fade-in { from { opacity: 0; } }
+html:not(.loaded):not(.no-loader) body { overflow: hidden; }
+
+/* ---------- skeletons ---------- */
+.sk, .head-skeleton {
+  background: linear-gradient(100deg, rgba(17, 17, 16, 0.06) 30%, rgba(17, 17, 16, 0.12) 50%, rgba(17, 17, 16, 0.06) 70%) 0 0 / 300% 100%;
+  animation: sk-shine 1.4s linear infinite;
+}
+@keyframes sk-shine { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.stars.sk { color: transparent !important; border-radius: 999px; min-width: 22px; }
+.pill-ink .stars.sk { background: linear-gradient(100deg, rgba(255, 255, 255, 0.14) 30%, rgba(255, 255, 255, 0.3) 50%, rgba(255, 255, 255, 0.14) 70%) 0 0 / 300% 100%; }
+/* the photo's placeholder: a soft head-and-shoulders shape where he'll appear */
+.head-skeleton {
+  position: absolute; left: 50%; bottom: 0; z-index: 4; transform: translateX(-50%);
+  height: min(100%, 780px); aspect-ratio: 900 / 1194; border-radius: 50% 50% 18% 18% / 34% 34% 0 0;
+  -webkit-mask: radial-gradient(ellipse 30% 26% at 50% 30%, #000 98%, transparent) , radial-gradient(ellipse 62% 40% at 50% 100%, #000 98%, transparent);
+  mask: radial-gradient(ellipse 30% 26% at 50% 30%, #000 98%, transparent), radial-gradient(ellipse 62% 40% at 50% 100%, #000 98%, transparent);
+  transition: opacity 0.6s ease;
+}
+.head-ready .head-skeleton { opacity: 0; animation: none; }
+@media (max-width: 900px) { .head-skeleton { height: min(100%, 520px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .loader, .loaded .loader, .loader-mark, .loaded .loader-mark, .loader-bar i, .sk, .head-skeleton { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; }
+  .loader { animation-delay: 1.5s; }
+}
+.brand img { border-radius: 28%; }
+
+/* ---------- 404 ---------- */
+.lost { min-height: 100svh; display: grid; place-items: center; text-align: center; padding: 120px 24px 80px; position: relative; overflow: hidden; }
+.lost-art { position: relative; width: 220px; height: 170px; margin: 0 auto 34px; }
+.lost-art .tile-mark { position: absolute; left: 50%; top: 18px; margin: 0; transform: translateX(-50%); animation: lost-bob 4.5s ease-in-out infinite; }
+.lost-art .shadow { position: absolute; left: 50%; bottom: 6px; width: 90px; height: 12px; border-radius: 50%; background: rgba(17, 17, 16, 0.12); transform: translateX(-50%); filter: blur(3px); animation: lost-shadow 4.5s ease-in-out infinite; }
+.lost-art .q { position: absolute; font: 500 12px var(--mono); padding: 5px 10px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line-strong); box-shadow: var(--shadow, 0 8px 20px rgba(20, 18, 14, 0.08)); animation: lost-float 6s ease-in-out infinite; }
+.lost-art .q1 { left: -6px; top: 8px; transform: rotate(-8deg); }
+.lost-art .q2 { right: -10px; top: 40px; transform: rotate(7deg); animation-delay: -2s; }
+.lost-art .q3 { left: 8px; bottom: 34px; transform: rotate(4deg); animation-delay: -4s; }
+.lost .code { display: inline-block; font: 500 12px var(--mono); letter-spacing: 0.08em; color: var(--ink3); margin-bottom: 14px; }
+.lost h1 { font-family: 'Instrument Serif', serif; font-weight: 400; font-size: clamp(44px, 7vw, 76px); line-height: 0.98; letter-spacing: -0.02em; margin: 0 0 16px; }
+.lost h1 em { font-style: italic; }
+.lost .sub { max-width: 380px; margin: 0 auto 28px; color: var(--ink2); }
+.lost .cta { justify-content: center; }
+@keyframes lost-bob { 50% { transform: translateX(-50%) translateY(-12px) rotate(-3deg); } }
+@keyframes lost-shadow { 50% { transform: translateX(-50%) scaleX(0.78); opacity: 0.6; } }
+@keyframes lost-float { 50% { translate: 0 -8px; } }
+@media (prefers-reduced-motion: reduce) { .lost-art * { animation: none !important; } }
+
+/* headline word swap: the old word is gone before the new one lands, so they never sit on top of each other */
+.flip > .out { animation: swap-out 0.26s cubic-bezier(0.3, 0, 0.6, 1) forwards; }
+.flip > .in { animation: swap-in 0.6s 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes swap-out { to { opacity: 0; transform: translateY(-0.32em) rotateX(48deg); filter: blur(6px); } }
+@keyframes swap-in { from { opacity: 0; transform: translateY(0.42em) rotateX(-52deg); filter: blur(8px); } }
+@media (prefers-reduced-motion: reduce) { .flip > .in, .flip > .out { animation: none; } .flip > .out { display: none; } }

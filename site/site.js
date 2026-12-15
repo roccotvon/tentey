@@ -22,16 +22,37 @@ if (clocks.length) {
   }, 1000);
 }
 
-// Live GitHub star count, shown once it loads.
+// The loading screen: gone once the page and its picture are in, and never longer than 2.4s.
+(() => {
+  const root = document.documentElement;
+  if (root.classList.contains('no-loader')) return root.classList.add('loaded');
+  const start = performance.now();
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    setTimeout(() => root.classList.add('loaded'), Math.max(0, 450 - (performance.now() - start)));
+  };
+  const check = () => root.classList.contains('head-ready') && document.readyState === 'complete' && finish();
+  addEventListener('load', check);
+  new MutationObserver(check).observe(root, { attributes: true, attributeFilter: ['class'] });
+  setTimeout(finish, 2400);
+  check();
+})();
+
+// Live GitHub star count: a shimmer while it loads, then the number (or nothing).
+const starEls = document.querySelectorAll('[data-stars]');
+starEls.forEach((el) => ((el.hidden = false), el.classList.add('sk'), (el.textContent = '00')));
+const noStars = () => starEls.forEach((el) => ((el.hidden = true), el.classList.remove('sk')));
 fetch('https://api.github.com/repos/roccotvon/tentey')
   .then((r) => (r.ok ? r.json() : null))
   .then((repo) => {
     const n = repo?.stargazers_count;
-    if (typeof n !== 'number' || n < 1) return;
+    if (typeof n !== 'number' || n < 1) return noStars();
     const text = n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
-    document.querySelectorAll('[data-stars]').forEach((el) => ((el.textContent = text), (el.hidden = false)));
+    starEls.forEach((el) => ((el.textContent = text), el.classList.remove('sk')));
   })
-  .catch(() => {});
+  .catch(noStars);
 
 // Smooth scrolling for mouse wheels and trackpads. Touch, keyboard and the
 // scrollbar keep the browser's own scrolling.
@@ -96,7 +117,7 @@ fetch('https://api.github.com/repos/roccotvon/tentey')
     old.className = 'out';
     flip.append(next);
     flip.style.width = `${measure(next)}px`;
-    setTimeout(() => old.remove(), 520);
+    setTimeout(() => old.remove(), 360);
   }, 2200);
 })();
 

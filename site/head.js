@@ -16,6 +16,10 @@
   const img = new Image();
   img.decoding = 'async';
   img.src = '/head.webp?v=2';
+  // The placeholder and the loading screen wait for this picture.
+  const ready = () => document.documentElement.classList.add('head-ready');
+  img.addEventListener('load', ready, { once: true });
+  img.addEventListener('error', ready, { once: true });
 
   let dpr = 1, cw = 0, ch = 0; // canvas size in CSS px
   let hx0 = 0, hy0 = 0, hw = 0, hh = 0; // head box inside the canvas
@@ -52,7 +56,7 @@
     // A band that wraps his head at eye level, just wider than his hair.
     const w = innerWidth;
     const rx = Math.min(hw * 0.56 + 64, w * (w < 640 ? 0.42 : 0.38), 400);
-    return { rx, ry: rx * (w < 640 ? 0.2 : 0.15) };
+    return { rx, ry: rx * (w < 640 ? 0.22 : 0.19) };
   }
 
   // ---- the fragments ----
@@ -223,7 +227,8 @@
       const scale = (small ? 0.52 : 0.8) + depth * (small ? 0.18 : 0.26);
       const el = tiles[i];
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) perspective(620px) rotateY(${(-s * 58).toFixed(1)}deg) scale(${scale.toFixed(3)})`;
-      el.style.zIndex = c > 0 ? 7 : 3;
+      // In front of his head: ordered by depth, so the nearest card is always on top.
+      el.style.zIndex = c > 0 ? 6 + Math.round(depth * 20) : 1 + Math.round(depth * 3);
       el.style.setProperty('--sheen', `${(50 + s * 50).toFixed(1)}%`);
       el.style.opacity = (0.62 + depth * 0.38) * (1 - smooth.p * 0.8);
       el.style.filter = c < -0.3 ? `blur(${((-c - 0.3) * 2.2).toFixed(2)}px)` : 'none';

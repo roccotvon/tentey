@@ -6,20 +6,25 @@
   <title>Tentey: every meeting, under one tent</title>
   <meta name="description" content="Record meetings with your phone in your pocket, get the action items, send the follow-up in one tap, and talk it through with your team and AI agents. Free and open source." />
   <meta name="theme-color" content="#f4f2ee" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="icon" type="image/png" href="/favicon.png?v=2" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+  <link rel="icon" type="image/png" href="/favicon.png?v=3" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
   <meta property="og:title" content="Tentey: every meeting, under one tent" />
   <meta property="og:description" content="Record every meeting, share the notes, and talk them through with your team and AI agents. Free and open source." />
-  <meta property="og:image" content="https://tentey.com/icon.png?v=2" />
+  <meta property="og:image" content="https://tentey.com/icon.png?v=3" />
   <meta property="og:url" content="https://tentey.com" />
   <meta name="twitter:card" content="summary" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=19" />
+  <link rel="stylesheet" href="/style.css?v=20" />
 </head>
 <body>
+  <script>try{if(sessionStorage.getItem('tentey-seen'))document.documentElement.classList.add('no-loader');sessionStorage.setItem('tentey-seen','1')}catch(e){}</script>
+  <div class="loader" aria-hidden="true">
+    <div class="loader-mark"><svg viewBox="-1 -1 102 82"><use href="#tent" /></svg></div>
+    <span class="loader-bar"><i></i></span>
+  </div>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <g id="i-github" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></g>
@@ -74,6 +79,7 @@
       </div>
 
       <div class="stage">
+        <div class="head-skeleton" aria-hidden="true"></div>
         <div class="head-slot" id="head-slot" role="img" aria-label="A person with eyes closed, calm, while cards for recording, action items and follow-ups circle around them"></div>
         <div class="orbit" aria-hidden="true">
           <div class="tile glass"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-mic" /></svg></span><b>Record</b><small>Keeps going in your pocket.</small></div>
@@ -82,8 +88,6 @@
           <div class="tile dark"><span class="mono">FRI 10:00</span><b class="w">Atlas follow-up</b></div>
           <div class="tile glass"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-send" /></svg></span><b>Send</b><small>From your own Gmail.</small></div>
           <div class="tile dark"><svg viewBox="-1 -1 102 82" class="tent-w"><use href="#tent" /></svg></div>
-          <div class="tile glass"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-chat" /></svg></span><b>@recap</b><small>Catch everyone up.</small></div>
-          <div class="tile glass"><span class="ti"><svg viewBox="0 0 24 24"><use href="#i-cal" /></svg></span><b>Invite</b><small>On every calendar.</small></div>
         </div>
       </div>
 
@@ -421,7 +425,7 @@
     <div class="wrap foot-base"><span>&copy; 2026 Tentey &middot; MIT licensed &middot; Built in the open</span><a href="https://github.com/roccotvon/tentey" target="_blank" rel="noopener" aria-label="Tentey on GitHub"><svg viewBox="0 0 24 24"><use href="#i-github" /></svg></a></div>
   </footer>
 
-  <script src="/head.js?v=6" defer></script>
-  <script src="/site.js?v=14" defer></script>
+  <script src="/head.js?v=7" defer></script>
+  <script src="/site.js?v=15" defer></script>
 </body>
 </html>
