@@ -105,19 +105,35 @@ export type ThreadRow = {
   created_at: string;
   /** Set on a reply: the message it continues. */
   reply_to?: string | null;
+  /** The team channel it was posted in; null is General. Missing before the channels migration. */
+  channel_id?: string | null;
 };
+
+/** PostgREST filter for one channel of a team (null is General). */
+const channelFilter = (channelId: string | null) => (channelId ? `&channel_id=eq.${encodeURIComponent(channelId)}` : '&channel_id=is.null');
 
 export async function isTeamMember(teamId: string, userId: string): Promise<boolean> {
   const rows = await rest<unknown[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&user_id=eq.${encodeURIComponent(userId)}&select=user_id&limit=1`);
   return Boolean(rows?.length);
 }
 
-/** The thread's latest messages, oldest first. */
-export async function teamThread(teamId: string, limit = 60): Promise<ThreadRow[]> {
+/**
+ * The thread's latest messages, oldest first. With `channelId` (null is General), only that
+ * channel's messages; without it, the whole team's.
+ */
+export async function teamThread(teamId: string, limit = 60, channelId?: string | null): Promise<ThreadRow[]> {
+  const only = channelId === undefined ? '' : channelFilter(channelId);
   const rows = await rest<ThreadRow[]>(
-    `team_messages?team_id=eq.${encodeURIComponent(teamId)}&select=id,author,agent,body,note,created_at,reply_to&order=created_at.desc&limit=${limit}`,
+    `team_messages?team_id=eq.${encodeURIComponent(teamId)}${only}&select=*&order=created_at.desc&limit=${limit}`,
   );
   return (rows ?? []).reverse();
+}
+
+/** A channel's name, or null for General (or a channel that's gone). */
+export async function channelName(channelId: string | null | undefined): Promise<string | null> {
+  if (!channelId) return null;
+  const rows = await rest<{ name: string }[]>(`team_channels?id=eq.${encodeURIComponent(channelId)}&select=name&limit=1`);
+  return rows?.[0]?.name ?? null;
 }
 
 export async function teamName(teamId: string): Promise<string> {
@@ -137,8 +153,10 @@ export async function postAgentReaction(messageId: string, agent: string, emoji:
   await rest('team_reactions', { method: 'POST', body: JSON.stringify({ message_id: messageId, agent, emoji }), headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' } });
 }
 
-export async function postAgentMessage(teamId: string, agent: string, body: string, note: unknown = null, replyTo: string | null = null): Promise<void> {
-  await rest('team_messages', { method: 'POST', body: JSON.stringify({ team_id: teamId, author: null, agent, body, note, reply_to: replyTo }), headers: { Prefer: 'return=minimal' } });
+/** Posts an agent's message. A reply lands in its parent's channel (the database sees to it); otherwise in `channelId` (none is General). */
+export async function postAgentMessage(teamId: string, agent: string, body: string, note: unknown = null, replyTo: string | null = null, channelId: string | null = null): Promise<void> {
+  const row = { team_id: teamId, author: null, agent, body, note, reply_to: replyTo, ...(channelId ? { channel_id: channelId } : {}) };
+  await rest('team_messages', { method: 'POST', body: JSON.stringify(row), headers: { Prefer: 'return=minimal' } });
 }
 
 /** Push tokens of everyone in a team but one person (the author, who doesn't need telling). */
@@ -158,7 +176,7 @@ export async function dropPushTokens(tokens: string[]): Promise<void> {
 /** One message, to check who wrote it before telling the team about it. */
 export async function teamMessage(teamId: string, id: string): Promise<ThreadRow | null> {
   const rows = await rest<ThreadRow[]>(
-    `team_messages?team_id=eq.${encodeURIComponent(teamId)}&id=eq.${encodeURIComponent(id)}&select=id,author,agent,body,note,created_at,reply_to&limit=1`,
+    `team_messages?team_id=eq.${encodeURIComponent(teamId)}&id=eq.${encodeURIComponent(id)}&select=*&limit=1`,
   );
   return rows?.[0] ?? null;
 }

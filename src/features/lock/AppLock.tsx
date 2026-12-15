@@ -1,4 +1,3 @@
-import { BlurView } from 'expo-blur';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
@@ -36,11 +35,11 @@ export async function unlock(reason = 'Unlock your notes'): Promise<boolean> {
 
 /**
  * Keeps notes private. With the lock on, Tentey opens behind Face ID and locks again after a minute
- * away. Whether or not it's on, the app's snapshot in the app switcher is blurred, so notes never
- * show over someone's shoulder.
+ * away, and the app switcher shows a plain Tentey cover instead of your notes. Nothing covers the
+ * screen for system sheets (sign-in, permissions, Control Center): only when the app really leaves.
  */
 export function AppLock() {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const enabled = useSettings((s) => s.appLock);
   const [locked, setLocked] = useState(enabled && native);
   const [hidden, setHidden] = useState(false);
@@ -61,8 +60,8 @@ export function AppLock() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'inactive' || s === 'background') {
-        setHidden(true);
+      if (s === 'background') {
+        setHidden(useSettings.getState().appLock);
         if (s === 'background' && !asking.current) leftAt.current = Date.now();
       } else if (s === 'active') {
         setHidden(false);
@@ -90,9 +89,9 @@ export function AppLock() {
   if (!hidden || !native) return null;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <BlurView intensity={60} tint={isDark ? 'dark' : 'light'} style={[StyleSheet.absoluteFill, styles.center]}>
+      <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: colors.bg }]}>
         <TentTile size={56} />
-      </BlurView>
+      </View>
     </View>
   );
 }

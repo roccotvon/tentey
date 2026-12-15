@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from 'react-native';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import { ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentTile } from '@/components/brand/TentMark';
@@ -10,9 +11,11 @@ import { NoteBanner } from '@/components/notes/Banner';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { EdgeFade, IconButton, PressableScale, T } from '@/components/ui';
-import { ArrowUp, FileText, Paperclip, RotateCcw, X } from '@/components/ui/icons';
+import { ArrowUp, ChevronDown, FileText, Paperclip, RotateCcw, X } from '@/components/ui/icons';
 import type { ChatMessage, Note } from '@/domain/types';
-import { sendQuestion } from '@/features/ask/ask';
+import { sendQuestion, setAskScope, useAskScope } from '@/features/ask/ask';
+import { menu } from '@/lib/dialog';
+import { loadTeams, useTeams } from '@/services/social';
 import { useChat, useNotes } from '@/state/notes';
 import { useUI } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -110,7 +113,7 @@ function Bubble({ m, first, last }: { m: ChatMessage; first: boolean; last: bool
     ? { borderTopRightRadius: first ? 20 : 6, borderBottomRightRadius: last ? 6 : 20 }
     : { borderTopLeftRadius: first ? 20 : 6, borderBottomLeftRadius: last ? 6 : 20 };
   return (
-    <Animated.View entering={FadeInDown.duration(220)} style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
+    <Animated.View entering={FadeIn.duration(180)} style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
       {shared ? <NoteChip note={shared} /> : null}
       {m.text ? (
         <View style={[mine ? styles.mine : styles.theirs, corner, { backgroundColor: mine ? colors.text : colors.surface }]}>
@@ -154,13 +157,22 @@ export function AskThread() {
   const [text, setText] = useState('');
   const scroll = useRef<ScrollViewInstance>(null);
   const waiting = messages.some((m) => m.pending);
-  const [keyboard, setKeyboard] = useState(false);
+  const scope = useAskScope((s) => s.teamName);
+  const teams = useTeams((s) => s.teams);
+
+  // The composer rides the keyboard frame by frame: above the tab bar when it's down, on the keyboard when it's up.
+  const kb = useReanimatedKeyboardAnimation();
+  const rest = tabBarSpace(insets.bottom) + 10;
+  const lift = useAnimatedStyle(() => ({ paddingBottom: rest + (8 - rest) * kb.progress.value + Math.max(0, -kb.height.value) }));
 
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardWillShow', () => setKeyboard(true));
-    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboard(false));
-    return () => (show.remove(), hide.remove());
+    void loadTeams().catch(() => {});
   }, []);
+  const pickScope = () =>
+    menu(
+      [{ label: 'Just you', onPress: () => setAskScope(null) }, ...teams.map((t) => ({ label: t.name, onPress: () => setAskScope({ id: t.id, name: t.name }) }))],
+      'Ask about',
+    );
 
   useEffect(() => {
     const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 60);
@@ -176,15 +188,26 @@ export function AskThread() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.top, { paddingTop: insets.top + 6, borderBottomColor: colors.border }]}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={[styles.top, { paddingTop: insets.top + 4, borderBottomColor: colors.border }]}>
         <View style={{ width: 40 }} />
-        <View style={styles.who}>
-          <TentTile size={34} />
-          <T variant="caption" weight="600">
-            Tentey
-          </T>
-        </View>
+        {/* The one Tentey mark on this screen; tap to choose whose notes it answers from. */}
+        <PressableScale haptic="tick" onPress={pickScope} disabled={!teams.length} style={styles.who} accessibilityLabel={`Asking about ${scope ?? 'just you'}. Change`}>
+          <TentTile size={26} />
+          <View>
+            <T variant="subhead" weight="600">
+              Tentey
+            </T>
+            {teams.length ? (
+              <View style={styles.scope}>
+                <T variant="caption" tone="secondary" numberOfLines={1} style={{ maxWidth: 160 }}>
+                  {scope ?? 'Just you'}
+                </T>
+                <ChevronDown size={12} color={colors.textSecondary} strokeWidth={2} />
+              </View>
+            ) : null}
+          </View>
+        </PressableScale>
         {messages.length ? <IconButton icon={RotateCcw} label="New thread" onPress={clear} /> : <View style={{ width: 40 }} />}
       </View>
 
@@ -217,12 +240,8 @@ export function AskThread() {
             })
           ) : (
             <View style={styles.hero}>
-              <TentTile size={60} />
-              <T variant="serifTitle" align="center" style={{ marginTop: 16 }}>
-                Text Tentey
-              </T>
-              <T variant="callout" tone="secondary" align="center" style={{ maxWidth: 300 }}>
-                Ask about your meetings, notes and calendar. Send it a note and it’ll tell you what matters.
+              <T variant="serifTitle" align="center">
+                {scope ? `Ask about ${scope}` : 'Ask about your meetings'}
               </T>
               <View style={styles.suggestions}>
                 {SUGGESTIONS.map((s) => (
@@ -237,7 +256,7 @@ export function AskThread() {
         <EdgeFade edge="bottom" color={colors.bg} size={18} />
       </View>
 
-      <View style={[styles.composer, { paddingBottom: keyboard ? 8 : tabBarSpace(insets.bottom) + 10 }]}>
+      <Animated.View style={[styles.composer, lift]}>
         {attachedNote ? (
           <View style={[styles.attached, { backgroundColor: colors.surface }]}>
             <KindIcon note={attachedNote} size={22} />
@@ -264,16 +283,17 @@ export function AskThread() {
             <IconButton icon={ArrowUp} label="Send" variant="accent" size={32} disabled={(!text.trim() && !attached) || waiting} onPress={() => send()} />
           </View>
         </View>
-      </View>
-    </KeyboardAvoidingView>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  who: { alignItems: 'center', gap: 3 },
+  who: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  scope: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   hero: { alignItems: 'center', gap: 8, paddingHorizontal: space.gutter, paddingBottom: 30 },
-  suggestions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 18 },
+  suggestions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 16 },
   suggestion: { height: 38, paddingHorizontal: 14, borderRadius: 19, justifyContent: 'center' },
   mine: { maxWidth: '80%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   theirs: { maxWidth: '86%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },

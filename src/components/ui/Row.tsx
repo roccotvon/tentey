@@ -1,7 +1,7 @@
 import type { LucideIcon } from '@/components/ui/icons';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { ChevronRight } from '@/components/ui/icons';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -50,11 +50,11 @@ export function Row({
   );
 }
 
-/** Grouped rows. Groups rise in one after another as the sheet opens (pass index for the stagger). */
+/** Grouped rows. Groups fade in as the sheet opens (pass index for the stagger). */
 export function Group({ title, children, footer, index = 0 }: { title?: string; children: ReactNode; footer?: string; index?: number }) {
   const { colors } = useTheme();
   return (
-    <Animated.View entering={FadeInDown.delay(60 + index * 45).duration(280)} style={{ gap: 8 }}>
+    <Animated.View entering={FadeIn.duration(200).delay(Math.min(index, 4) * 20)} style={{ gap: 8 }}>
       {title ? (
         <T variant="footnote" weight="600" tone="tertiary" style={{ paddingLeft: 4 }}>
           {title}

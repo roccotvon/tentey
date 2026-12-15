@@ -60,7 +60,7 @@ async function handle(request: Request): Promise<Response> {
     const body =
       `${them} and ${me} both recorded this meeting, so here's one note from both recordings.` +
       (d.differences.length ? ` The recordings differ on ${d.differences.length === 1 ? 'one thing' : `${d.differences.length} things`}, listed at the bottom.` : '');
-    await postAgentMessage(teamId, 'tentey', body, note);
+    await postAgentMessage(teamId, 'tentey', body, note, null, (shared as { channel_id?: string | null }).channel_id ?? null);
     return json(request, 200, { merged: true });
   } catch (error) {
     const { status, body } = brainFailure(error, 'Merge');

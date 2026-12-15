@@ -4,6 +4,7 @@ import { Button, T } from '@/components/ui';
 import { CalendarDays, Check } from '@/components/ui/icons';
 import type { Plan } from '@/domain/types';
 import { addEvent, connectDeviceCalendars, lastPlacement, planTimes, useCalendar } from '@/services/calendar';
+import { connectedCalendarProviders } from '@/services/calendarAccounts';
 import { useNotes } from '@/state/notes';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -19,7 +20,8 @@ export function PlanRow({ noteId, plan, last }: { noteId: string; plan: Plan; la
   const { colors } = useTheme();
   const added = Boolean(plan.eventId);
   const add = async () => {
-    if (useCalendar.getState().status !== 'granted' && !(await connectDeviceCalendars())) {
+    // A connected Google or Outlook account is enough; only fall back to asking for the iPhone's calendars.
+    if (useCalendar.getState().status !== 'granted' && !connectedCalendarProviders().length && !(await connectDeviceCalendars())) {
       toast('Allow calendar access in Settings to add events', { tone: 'warn' });
       return;
     }

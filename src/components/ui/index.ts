@@ -21,3 +21,4 @@ export * from './EdgeFade';
 export * from './PageHeader';
 export * from './Screen';
 export * from './Skeleton';
+export * from './DialogHost';

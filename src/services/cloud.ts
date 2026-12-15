@@ -3,10 +3,11 @@ import { z } from 'zod';
 
 import { SECTION_ICONS, type Turn } from '@/domain/types';
 import { config } from '@/lib/config';
-import { Alert } from 'react-native';
+
 
 import { accessToken } from '@/services/auth';
 import { useSettings } from '@/state/settings';
+import { alert } from '@/lib/dialog';
 
 /**
  * Tentey's AI server (server/). One brain model writes everything; a speech model turns audio to
@@ -48,7 +49,7 @@ export function aiAllowed(): Promise<boolean> {
   if (useSettings.getState().aiConsent) return Promise.resolve(true);
   if (declined) return Promise.resolve(false);
   asking ??= new Promise<boolean>((resolve) =>
-    Alert.alert('Use Tentey’s AI?', AI_DISCLOSURE, [
+    alert('Use Tentey’s AI?', AI_DISCLOSURE, [
       { text: 'Not now', style: 'cancel', onPress: () => ((declined = true), resolve(false)) },
       { text: 'Allow', onPress: () => (useSettings.getState().set({ aiConsent: true }), resolve(true)) },
     ]),
@@ -214,9 +215,14 @@ export async function mergeIfSame(teamId: string, messageId: string): Promise<vo
   await postJson('/api/merge', { teamId, messageId }, 110_000).catch(() => {});
 }
 
-/** Calls an agent into a team thread; its reply arrives through the thread's live feed. */
-export async function callAgent(teamId: string, messageId: string, about?: string): Promise<void> {
-  await postJson('/api/agent', { teamId, messageId, timezone: timezone(), ...(about?.trim() ? { about: about.trim().slice(0, 280) } : {}) }, 100_000);
+/**
+ * Calls an agent into a team channel to answer `messageId` (your own message). The agent is named
+ * here, not typed into the message; it reads only that message's channel, and its reply arrives
+ * through the channel's live feed.
+ */
+export async function callAgent(teamId: string, messageId: string, opts: { agent: 'tentey' | 'recap' | 'draft'; about?: string }): Promise<void> {
+  const about = opts.about?.trim();
+  await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), ...(about ? { about: about.slice(0, 280) } : {}) }, 100_000);
 }
 
 /** Tells the rest of the team about a message you just posted (a push to their phones). Best effort. */

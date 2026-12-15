@@ -117,7 +117,7 @@ export default function Compose() {
   const input = [typeScale.body, styles.input, { color: colors.text, backgroundColor: colors.surface }];
 
   return (
-    <SheetScreen gap={16}>
+    <SheetScreen gap={14} stagger={false}>
       <PageHeader close title="Email" />
 
       <View style={{ gap: 8 }}>

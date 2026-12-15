@@ -1,10 +1,12 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { Button, IconButton, PageHeader, PressableScale, Reveal, SectionLabel, SkeletonRow, T, TabScreen } from '@/components/ui';
+import { Button, IconButton, PageHeader, PressableScale, SectionLabel, SkeletonRow, T, TabScreen } from '@/components/ui';
 import { ChevronRight, FileText, MessageCircle, Plus } from '@/components/ui/icons';
 import { Monogram } from '@/components/teams/Monogram';
+import { rise } from '@/components/teams/motion';
 import { useAuth } from '@/services/auth';
 import { loadTeams, myProfile, teamActivity, useTeams, type TeamActivity } from '@/services/social';
 import { useSettings } from '@/state/settings';
@@ -80,7 +82,7 @@ export default function Teams() {
               const a = activity[t.id];
               const last = a?.last ? (a.last.noteTitle ? `Shared “${a.last.noteTitle}”` : a.last.body) : 'No messages yet. Share a note to start.';
               return (
-                <Reveal key={t.id} i={i}>
+                <Animated.View key={t.id} entering={i < 12 ? rise : undefined}>
                   <PressableScale
                     scaleTo={0.985}
                     onPress={() => router.push({ pathname: '/team/[id]', params: { id: t.id, name: t.name } })}
@@ -113,7 +115,7 @@ export default function Teams() {
                       </T>
                     </View>
                   </PressableScale>
-                </Reveal>
+                </Animated.View>
               );
             })}
           </View>

@@ -3,13 +3,14 @@ import { Fragment, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
+import { ConnectCalendars } from '@/components/calendar/ConnectCalendars';
 import { NoteCard, timeOf } from '@/components/notes/NoteCard';
 import { WeekStrip } from '@/components/today/WeekStrip';
-import { Button, IconButton, PageHeader, PressableScale, SectionLabel, T, TabScreen } from '@/components/ui';
+import { IconButton, PageHeader, PressableScale, SectionLabel, T, TabScreen } from '@/components/ui';
 import { CalendarDays, MapPin, Plus } from '@/components/ui/icons';
 import type { CalEvent } from '@/domain/types';
 import { formatLongDate, todayKey, type DateKey } from '@/lib/time';
-import { connectDeviceCalendars, useCalendar, useCalendarsOn, useDayEvents } from '@/services/calendar';
+import { useCalendarsOn, useDayEvents } from '@/services/calendar';
 import { notesOn, useNotes } from '@/state/notes';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -72,11 +73,9 @@ function NowLine() {
   );
 }
 
-/** Before calendar access: one button, plus how to bring Google or Outlook in. */
+/** Before any calendar is connected: Google, Outlook or the iPhone's own, one tap each. */
 function Connect() {
   const { colors } = useTheme();
-  const denied = useCalendar((s) => s.status === 'denied');
-  const steps = ['Open iPhone Settings › Apps › Calendar', 'Tap Calendar Accounts › Add Account', 'Pick Google or Outlook and sign in'];
   return (
     <Animated.View entering={FadeInDown.duration(380)} style={[styles.connect, { backgroundColor: colors.surface }]}>
       <View style={[styles.connectIcon, { backgroundColor: colors.bg }]}>
@@ -86,23 +85,8 @@ function Connect() {
       <T variant="callout" tone="secondary">
         Tentey names notes after your meetings, nudges you before they start, and can add events for you.
       </T>
-      <Button label={denied ? 'Turn on in iPhone Settings' : 'Connect calendars'} onPress={() => void connectDeviceCalendars()} style={{ marginTop: 4 }} />
-      <View style={[styles.steps, { borderTopColor: colors.border }]}>
-        <T variant="footnote" weight="600">
-          Using Google or Outlook?
-        </T>
-        {steps.map((s, i) => (
-          <View key={s} style={styles.step}>
-            <View style={[styles.stepNum, { backgroundColor: colors.bg }]}>
-              <T variant="caption" weight="600">
-                {i + 1}
-              </T>
-            </View>
-            <T variant="footnote" tone="secondary" style={{ flex: 1 }}>
-              {s}
-            </T>
-          </View>
-        ))}
+      <View style={[styles.sources, { borderTopColor: colors.border }]}>
+        <ConnectCalendars bare />
       </View>
     </Animated.View>
   );
@@ -195,7 +179,5 @@ const styles = StyleSheet.create({
   empty: { paddingVertical: 28, alignItems: 'center' },
   connect: { borderRadius: 22, borderCurve: 'continuous', padding: 20, gap: 8 },
   connectIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  steps: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 10, paddingTop: 14, gap: 8 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stepNum: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  sources: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 6 },
 });

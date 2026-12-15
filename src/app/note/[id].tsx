@@ -1,7 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NoteBanner } from '@/components/notes/Banner';
@@ -9,24 +10,22 @@ import { BlockEditor, BlockToolbar, type BlockEditorHandle } from '@/components/
 import { timeOf } from '@/components/notes/NoteCard';
 import { PlanRow } from '@/components/notes/PlanRow';
 import { Rich } from '@/components/notes/Rich';
-import { Button, Chip, IconButton, Loader, PressableScale, SectionLabel, T } from '@/components/ui';
-import { CalendarDays, ChevronDown, ChevronLeft, Ellipsis, FileText, ImagePlus, Mail, Share, Users } from '@/components/ui/icons';
+import { Rise } from '@/components/notes/Rise';
+import { TodoRow } from '@/components/notes/TodoRow';
+import { RecordingNow, WritingSkeleton } from '@/components/notes/WritingState';
+import { Button, Chip, Collapse, IconButton, PressableScale, SectionLabel, T } from '@/components/ui';
+import { CalendarDays, ChevronDown, ChevronLeft, CircleCheck, Ellipsis, FileText, Mail, Plus, Share, Users } from '@/components/ui/icons';
 import { noteAsText } from '@/domain/blocks';
 import type { Block } from '@/domain/types';
 import { deleteNote, readableTranscript, retryNote } from '@/features/listen/pipeline';
-import { askText, showMenu } from '@/lib/menu';
+import { addAction, followUpDraft, joinWriteUp, splitWriteUp } from '@/features/listen/writeUp';
+import { alert, menu, prompt } from '@/lib/dialog';
 import { cancelTodo, remindTodo } from '@/services/notify';
 import { useNotes, useSegments } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { toast, useUI } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { space, type as typeScale } from '@/theme/tokens';
-
-const BUSY: Record<string, string> = {
-  listening: 'Tentey is still listening. Your notes are written a minute or two after the conversation ends.',
-  transcribing: 'Transcribing…',
-  writing: 'Writing up your notes…',
-};
+import { radius, space, type as typeScale } from '@/theme/tokens';
 
 function whenLabel(t: number): string {
   const d = new Date(t);
@@ -37,7 +36,19 @@ function whenLabel(t: number): string {
   return `${day} ${timeOf(t)}`;
 }
 
-/** A note: serif title, when and who, then the body as editable blocks. Everything saves as you type. */
+const length = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : s > 0 ? 'Under a minute' : '');
+
+function people(list: string[]): string {
+  if (list.length <= 3) return list.join(', ');
+  return `${list.slice(0, 2).join(', ')} and ${list.length - 2} others`;
+}
+
+/**
+ * A note. Written up from a recording it reads like a finished document: the title and when/who,
+ * a short summary, the action items with their owners to tick off, what was decided, the follow-up
+ * email ready to send, then the full notes (editable) and the transcript folded away at the bottom.
+ * A note you wrote is just the editor. Everything saves as you type.
+ */
 export default function NoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
@@ -48,6 +59,7 @@ export default function NoteScreen() {
   const toggleTodo = useNotes((s) => s.toggleTodo);
   const segments = useSegments((s) => (id ? s.byNote[id] : undefined));
   const folders = useSettings((s) => s.folders);
+  const me = useSettings((s) => s.name);
 
   const [title, setTitle] = useState(note?.title ?? '');
   const [blocks, setBlocks] = useState<Block[]>(note?.blocks ?? []);
@@ -100,24 +112,42 @@ export default function NoteScreen() {
     [id],
   );
 
+  const structured = note?.source === 'heard';
+  const parts = useMemo(() => (structured ? splitWriteUp(blocks) : { decisions: [], actions: [], body: blocks }), [structured, blocks]);
+  const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: withTiming(showTranscript ? '180deg' : '0deg', { duration: 200 }) }] }));
+
   if (!note) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 8, paddingHorizontal: space.gutter, gap: 20 }}>
+      <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 2, paddingHorizontal: space.gutter, gap: 16 }}>
         <IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />
-        <T variant="serif">This note is gone</T>
+        <View style={{ gap: 6 }}>
+          <T variant="serif">Nothing here</T>
+          <T variant="callout" tone="secondary">
+            Tentey didn’t hear any words in that recording, or the note was deleted.
+          </T>
+        </View>
       </View>
     );
   }
 
-  const busy = BUSY[note.status];
+  const busy = note.status === 'listening' || note.status === 'transcribing' || note.status === 'writing';
+  const ready = note.status === 'ready';
   const transcript = segments ? readableTranscript(segments) : '';
   const editing = focused !== null;
   const current = blocks.find((b) => b.id === focused)?.type;
+  const todos = parts.actions.filter((b) => b.type === 'todo');
+  const decisions = parts.decisions.filter((b) => b.type !== 'h' && b.text.trim());
+  const done = todos.filter((t) => t.done).length;
+  const draft = followUpDraft({ ...note, title, blocks }, me);
+  const meta = [whenLabel(note.startedAt), note.source === 'heard' ? length(note.seconds) : 'Written by you', note.people.length ? `with ${people(note.people)}` : null]
+    .filter(Boolean)
+    .join('  ·  ');
 
   const changeBlocks = (next: Block[]) => {
     dirty.current.blocks = true;
     setBlocks(next);
   };
+  const changeBody = (body: Block[]) => changeBlocks(structured ? joinWriteUp({ ...parts, body }) : body);
 
   const toggle = (b: Block) => {
     changeBlocks(blocks.map((x) => (x.id === b.id ? { ...x, done: !x.done } : x)));
@@ -126,13 +156,44 @@ export default function NoteScreen() {
     else void remindTodo(note.id, { ...b, done: false });
   };
 
+  /** Edit or remove one line of the action items or decisions. */
+  const editLine = (b: Block, kind: string) =>
+    menu(
+      [
+        {
+          label: 'Edit',
+          onPress: () =>
+            void prompt(`Edit ${kind}`, { initial: b.text, confirm: 'Save' }).then((text) => {
+              if (text?.trim()) changeBlocks(blocks.map((x) => (x.id === b.id ? { ...x, text: text.trim() } : x)));
+            }),
+        },
+        {
+          label: 'Remove',
+          destructive: true,
+          onPress: () => {
+            changeBlocks(blocks.filter((x) => x.id !== b.id));
+            if (b.type === 'todo') void cancelTodo(b.id);
+          },
+        },
+      ],
+      kind[0].toUpperCase() + kind.slice(1),
+    );
+
+  const addTodo = () =>
+    void prompt('New action item', { placeholder: 'Sam to send the deck by Friday', confirm: 'Add' }).then((text) => {
+      if (text?.trim()) changeBlocks(joinWriteUp(addAction(parts, text)));
+    });
+
   const moveTo = (folder: string | undefined) => {
     update(note.id, { folder, updatedAt: Date.now() });
     setPicking(false);
   };
 
+  const share = () => (save(), router.push({ pathname: '/share/[id]', params: { id: note.id } }));
+  const sendFollowUp = () => (save(), router.push({ pathname: '/compose', params: { noteId: note.id, subject: draft.subject, body: draft.body } }));
+
   const more = () =>
-    showMenu([
+    menu([
       { label: 'Text Tentey about this', onPress: () => (save(), (useUI.getState().attach(note.id), router.navigate('/ask'))) },
       { label: note.banner ? 'Change banner' : 'Add a banner', onPress: () => router.push({ pathname: '/banner/[id]', params: { id: note.id } }) },
       { label: 'Copy as text', onPress: () => void Clipboard.setStringAsync(noteAsText({ ...note, title, blocks })).then(() => toast('Copied')) },
@@ -142,7 +203,7 @@ export default function NoteScreen() {
         label: 'Delete note',
         destructive: true,
         onPress: () =>
-          Alert.alert('Delete this note?', 'It’s deleted from this phone and your account, with its recording and transcript. Copies you shared in a team stay there.', [
+          alert('Delete this note?', 'It’s deleted from this phone and your account, with its recording and transcript. Copies you shared in a team stay there.', [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Delete', style: 'destructive', onPress: () => (deleteNote(note.id), router.back(), toast('Note deleted')) },
           ]),
@@ -151,10 +212,10 @@ export default function NoteScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.top, { paddingTop: insets.top + 6 }]}>
+      <View style={[styles.top, { paddingTop: insets.top + 2 }]}>
         <IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />
         <View style={[styles.pill, { backgroundColor: colors.surface2 }]}>
-          <PressableScale haptic="tick" onPress={() => (save(), router.push({ pathname: '/share/[id]', params: { id: note.id } }))} accessibilityLabel="Share" style={styles.pillBtn}>
+          <PressableScale haptic="tick" onPress={share} accessibilityLabel="Share" style={styles.pillBtn}>
             <Share size={17} color={colors.text} strokeWidth={1.8} />
           </PressableScale>
           <View style={[styles.pillRule, { backgroundColor: colors.borderStrong }]} />
@@ -166,8 +227,9 @@ export default function NoteScreen() {
 
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: space.gutter + 2, paddingTop: 14, paddingBottom: insets.bottom + 80, gap: 18 }}
+        contentContainerStyle={{ paddingHorizontal: space.gutter, paddingTop: 8, paddingBottom: insets.bottom + 64, gap: 24 }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
         showsVerticalScrollIndicator={false}
       >
         {note.banner ? (
@@ -176,85 +238,63 @@ export default function NoteScreen() {
           </PressableScale>
         ) : null}
 
-        <TextInput
-          value={title}
-          onChangeText={(t) => {
-            if (t.includes('\n')) {
-              editor.current?.focusFirst();
-              return;
-            }
-            dirty.current.title = true;
-            setTitle(t);
-          }}
-          onFocus={() => setTitleFocused(true)}
-          onBlur={() => setTitleFocused(false)}
-          placeholder="Untitled"
-          placeholderTextColor={colors.textTertiary}
-          multiline
-          scrollEnabled={false}
-          autoFocus={note.source === 'written' && !note.title && !note.blocks.some((b) => b.text)}
-          style={[typeScale.serifTitle, { color: colors.text, padding: 0 }]}
-          accessibilityLabel="Title"
-        />
-
-        <View style={styles.chips}>
-          <View style={[styles.meta, { backgroundColor: colors.surface }]}>
-            <CalendarDays size={14} color={colors.textSecondary} strokeWidth={1.8} />
-            <T variant="footnote" tone="secondary">
-              {whenLabel(note.startedAt)}
+        <View style={{ gap: 8 }}>
+          <TextInput
+            value={title}
+            onChangeText={(t) => {
+              if (t.includes('\n')) {
+                editor.current?.focusFirst();
+                return;
+              }
+              dirty.current.title = true;
+              setTitle(t);
+            }}
+            onFocus={() => setTitleFocused(true)}
+            onBlur={() => setTitleFocused(false)}
+            placeholder="Untitled"
+            placeholderTextColor={colors.textTertiary}
+            multiline
+            // The web preview's text area defaults to two rows; the phone sizes it to the title.
+            numberOfLines={Platform.OS === 'web' ? 1 : undefined}
+            scrollEnabled={false}
+            autoFocus={note.source === 'written' && !note.title && !note.blocks.some((b) => b.text)}
+            style={[typeScale.serifTitle, { color: colors.text, padding: 0 }]}
+            accessibilityLabel="Title"
+          />
+          <View style={styles.metaRow}>
+            <T variant="footnote" tone="secondary" style={{ flexShrink: 1 }}>
+              {meta}
             </T>
-          </View>
-          {note.people.length ? (
-            <View style={[styles.meta, { backgroundColor: colors.surface }]}>
-              <Users size={14} color={colors.textSecondary} strokeWidth={1.8} />
-              <T variant="footnote" tone="secondary" numberOfLines={1} style={{ maxWidth: 200 }}>
-                {note.people.join(', ')}
-              </T>
-            </View>
-          ) : null}
-          {!note.banner ? (
-            <PressableScale haptic="tick" onPress={() => router.push({ pathname: '/banner/[id]', params: { id: note.id } })} style={[styles.meta, { backgroundColor: colors.surface }]} accessibilityLabel="Add a banner">
-              <ImagePlus size={14} color={colors.textSecondary} strokeWidth={1.8} />
-              <T variant="footnote" tone="secondary">
-                Banner
+            <PressableScale haptic="tick" onPress={() => setPicking(!picking)} style={[styles.folder, { backgroundColor: colors.surface }]} accessibilityLabel={note.folder ? `Folder: ${note.folder}` : 'Add to folder'}>
+              <FileText size={12} color={colors.textSecondary} strokeWidth={1.8} />
+              <T variant="caption" tone="secondary" numberOfLines={1}>
+                {note.folder ?? 'Folder'}
               </T>
             </PressableScale>
-          ) : null}
-          <PressableScale haptic="tick" onPress={() => setPicking(!picking)} style={[styles.meta, { backgroundColor: colors.surface }]} accessibilityLabel="Folder">
-            <FileText size={14} color={colors.textSecondary} strokeWidth={1.8} />
-            <T variant="footnote" tone="secondary">
-              {note.folder ?? 'Add to folder'}
-            </T>
-          </PressableScale>
+          </View>
+          <Collapse open={picking}>
+            <View style={styles.folders}>
+              {folders.map((f) => (
+                <Chip key={f} label={f} size="sm" selected={note.folder === f} onPress={() => moveTo(note.folder === f ? undefined : f)} />
+              ))}
+              <Chip
+                label="New folder"
+                size="sm"
+                onPress={() =>
+                  void prompt('New folder', { confirm: 'Add' }).then((name) => {
+                    if (!name?.trim()) return;
+                    const s = useSettings.getState();
+                    if (!s.folders.some((f) => f.toLowerCase() === name.trim().toLowerCase())) s.set({ folders: [...s.folders, name.trim()] });
+                    moveTo(name.trim());
+                  })
+                }
+              />
+            </View>
+          </Collapse>
         </View>
 
-        {picking ? (
-          <View style={styles.folders}>
-            {folders.map((f) => (
-              <Chip key={f} label={f} size="sm" selected={note.folder === f} onPress={() => moveTo(note.folder === f ? undefined : f)} />
-            ))}
-            <Chip
-              label="New folder"
-              size="sm"
-              onPress={() =>
-                askText('New folder', (name) => {
-                  const s = useSettings.getState();
-                  if (!s.folders.some((f) => f.toLowerCase() === name.toLowerCase())) s.set({ folders: [...s.folders, name] });
-                  moveTo(name);
-                })
-              }
-            />
-          </View>
-        ) : null}
-
-        {busy ? (
-          <View style={[styles.status, { backgroundColor: colors.surface }]}>
-            <Loader color={colors.textSecondary} size={5} />
-            <T variant="footnote" tone="secondary" style={{ flex: 1 }}>
-              {busy}
-            </T>
-          </View>
-        ) : null}
+        {note.status === 'listening' ? <RecordingNow noteId={note.id} /> : null}
+        {busy && note.status !== 'listening' && !blocks.length ? <WritingSkeleton status={note.status} /> : null}
         {note.status === 'failed' ? (
           <View style={[styles.status, { backgroundColor: colors.dangerSoft }]}>
             <T variant="footnote" tone="danger" style={{ flex: 1 }}>
@@ -265,12 +305,89 @@ export default function NoteScreen() {
         ) : null}
 
         {note.summary ? (
-          <View style={[styles.summary, { borderLeftColor: colors.text }]}>
-            <T variant="overline" tone="tertiary">
-              Summary
-            </T>
+          <Rise i={0} style={{ gap: 8 }}>
+            <SectionLabel>Summary</SectionLabel>
             <Rich text={note.summary} variant="prose" />
-          </View>
+          </Rise>
+        ) : null}
+
+        {todos.length ? (
+          <Rise i={1} style={{ gap: 8 }}>
+            <SectionLabel
+              right={
+                <T variant="caption" tone="tertiary">
+                  {done ? `${done} of ${todos.length} done` : `${todos.length} to do`}
+                </T>
+              }
+            >
+              Action items
+            </SectionLabel>
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
+              {todos.map((t) => (
+                <TodoRow key={t.id} noteId={note.id} todo={t} people={note.people} onToggle={() => toggle(t)} onPress={() => editLine(t, 'action item')} />
+              ))}
+              <PressableScale haptic="tick" onPress={addTodo} style={[styles.addRow, { borderTopColor: colors.border }]} accessibilityLabel="Add an action item">
+                <Plus size={16} color={colors.textSecondary} strokeWidth={1.8} />
+                <T variant="callout" tone="secondary">
+                  Add an action item
+                </T>
+              </PressableScale>
+            </View>
+          </Rise>
+        ) : null}
+
+        {decisions.length ? (
+          <Rise i={2} style={{ gap: 8 }}>
+            <SectionLabel>Decisions</SectionLabel>
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
+              {decisions.map((d, i) => (
+                <PressableScale
+                  key={d.id}
+                  haptic="tick"
+                  scaleTo={0.99}
+                  onPress={() => editLine(d, 'decision')}
+                  style={[styles.decision, i < decisions.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}
+                >
+                  <CircleCheck size={17} color={colors.text} strokeWidth={1.8} style={{ marginTop: 2 }} />
+                  <Rich text={d.text} variant="callout" style={{ flex: 1 }} />
+                </PressableScale>
+              ))}
+            </View>
+          </Rise>
+        ) : null}
+
+        {structured && ready && (note.summary || todos.length || decisions.length) ? (
+          <Rise i={3} style={[styles.followUp, { backgroundColor: colors.surface }]}>
+            <View style={styles.followHead}>
+              <Mail size={17} color={colors.text} strokeWidth={1.8} />
+              <T variant="headline" style={{ flex: 1 }}>
+                Follow-up email
+              </T>
+              <View style={[styles.badge, { backgroundColor: note.followUp === 'sent' ? colors.surface3 : colors.bg, borderColor: colors.border }]}>
+                <T variant="caption" tone="secondary">
+                  {note.followUp === 'sent' ? 'Sent' : 'Ready to send'}
+                </T>
+              </View>
+            </View>
+            <PressableScale haptic="tick" scaleTo={0.99} onPress={sendFollowUp} style={[styles.preview, { backgroundColor: colors.bg, borderColor: colors.border }]} accessibilityLabel="Open the follow-up email">
+              <T variant="subhead" weight="600" numberOfLines={1}>
+                {draft.subject}
+              </T>
+              <T variant="footnote" tone="secondary" numberOfLines={4}>
+                {draft.body.split('\n').slice(2).filter(Boolean).join('\n')}
+              </T>
+            </PressableScale>
+            <View style={styles.followActions}>
+              <Button label={note.followUp === 'sent' ? 'Send it again' : 'Review and send'} size="md" icon={<Mail size={16} color={colors.onAccent} strokeWidth={2} />} onPress={sendFollowUp} />
+              <Button label="Share with your team" size="md" variant="secondary" icon={<Users size={16} color={colors.text} strokeWidth={1.8} />} onPress={share} />
+            </View>
+            <PressableScale haptic="tick" onPress={() => (save(), router.push({ pathname: '/compose', params: { noteId: note.id, invite: '1', subject: draft.subject, body: draft.body } }))} style={styles.link}>
+              <CalendarDays size={14} color={colors.textSecondary} strokeWidth={1.8} />
+              <T variant="footnote" tone="secondary">
+                Send it with an invite to meet again
+              </T>
+            </PressableScale>
+          </Rise>
         ) : null}
 
         {note.plans?.length ? (
@@ -285,65 +402,42 @@ export default function NoteScreen() {
         ) : null}
 
         {busy && !blocks.length ? null : (
-          <BlockEditor
-            ref={editor}
-            blocks={blocks.length ? blocks : []}
-            onChange={changeBlocks}
-            focused={focused}
-            onFocus={setFocused}
-            onToggle={toggle}
-            placeholder="Start writing…"
-          />
-        )}
-        {!busy && !blocks.length ? (
-          <PressableScale haptic="tick" onPress={() => editor.current?.focusFirst()} style={{ paddingVertical: 8 }}>
-            <T variant="body" tone="tertiary">
-              Start writing…
-            </T>
-          </PressableScale>
-        ) : null}
-
-        {!busy && note.status !== 'failed' && note.source === 'heard' && blocks.length ? (
-          <View style={[styles.sendOut, { backgroundColor: colors.surface }]}>
-            <T variant="headline">Send it out</T>
-            <T variant="footnote" tone="secondary">
-              {(() => {
-                const open = blocks.filter((b) => b.type === 'todo' && !b.done).length;
-                return open ? `${open} open action ${open === 1 ? 'item' : 'items'}. One tap sends the follow-up with all of them.` : 'One tap sends everyone the follow-up.';
-              })()}
-            </T>
-            <View style={styles.sendRow}>
-              {[
-                { icon: Mail, label: 'Email follow-up', go: () => router.push({ pathname: '/compose', params: { noteId: note.id } }) },
-                { icon: CalendarDays, label: 'Book next meeting', go: () => router.push({ pathname: '/compose', params: { noteId: note.id, invite: '1' } }) },
-                { icon: Users, label: 'Share with team', go: () => router.push({ pathname: '/share/[id]', params: { id: note.id } }) },
-              ].map(({ icon: Icon, label, go }) => (
-                <PressableScale key={label} haptic="tick" onPress={() => (save(), go())} accessibilityLabel={label} style={[styles.sendBtn, { backgroundColor: colors.bg, borderColor: colors.border }]}>
-                  <Icon size={18} color={colors.text} strokeWidth={1.8} />
-                  <T variant="caption" weight="600" align="center">
-                    {label}
-                  </T>
-                </PressableScale>
-              ))}
-            </View>
+          <View style={{ gap: 10 }}>
+            {structured && parts.body.length && (note.summary || todos.length || decisions.length) ? <SectionLabel>Notes</SectionLabel> : null}
+            <BlockEditor
+              ref={editor}
+              blocks={parts.body}
+              onChange={changeBody}
+              focused={focused}
+              onFocus={setFocused}
+              onToggle={toggle}
+              placeholder="Start writing…"
+            />
+            {!busy && !parts.body.length ? (
+              <PressableScale haptic="tick" onPress={() => editor.current?.focusFirst()} style={{ paddingVertical: 6 }}>
+                <T variant="body" tone="tertiary">
+                  {structured ? 'Add your own notes…' : 'Start writing…'}
+                </T>
+              </PressableScale>
+            ) : null}
           </View>
-        ) : null}
+        )}
 
         {transcript ? (
-          <View style={{ gap: 10, marginTop: 10 }}>
-            <PressableScale haptic="tick" onPress={() => setShowTranscript((v) => !v)} style={[styles.transcriptHead, { borderTopColor: colors.border }]}>
+          <View>
+            <PressableScale haptic="tick" onPress={() => setShowTranscript((v) => !v)} style={[styles.transcriptHead, { borderTopColor: colors.border }]} accessibilityLabel={showTranscript ? 'Hide transcript' : 'Show transcript'}>
               <T variant="subhead" tone="secondary" style={{ flex: 1 }}>
                 Transcript
               </T>
-              <View style={{ transform: [{ rotate: showTranscript ? '180deg' : '0deg' }] }}>
+              <Animated.View style={chevron}>
                 <ChevronDown size={16} color={colors.textTertiary} />
-              </View>
+              </Animated.View>
             </PressableScale>
-            {showTranscript ? (
-              <T variant="footnote" tone="secondary" selectable style={{ lineHeight: 21 }}>
+            <Collapse open={showTranscript}>
+              <T variant="footnote" tone="secondary" selectable style={{ lineHeight: 21, paddingTop: 10 }}>
                 {transcript}
               </T>
-            ) : null}
+            </Collapse>
           </View>
         ) : null}
       </ScrollView>
@@ -358,18 +452,23 @@ export default function NoteScreen() {
 }
 
 const styles = StyleSheet.create({
-  sendOut: { borderRadius: 18, padding: 16, gap: 6, marginTop: 14 },
-  sendRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  sendBtn: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 12, paddingHorizontal: 6, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
-  banner: { height: 132, marginHorizontal: -(space.gutter + 2), marginTop: -14 },
-  summary: { gap: 6, borderLeftWidth: 2, paddingLeft: 14, paddingVertical: 2 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.gutter },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.gutter, paddingBottom: 2 },
   pill: { flexDirection: 'row', alignItems: 'center', height: 40, borderRadius: 20, paddingHorizontal: 4 },
   pillBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   pillRule: { width: StyleSheet.hairlineWidth, height: 18 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 11, borderRadius: 9 },
-  folders: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14 },
+  banner: { height: 120, marginHorizontal: -space.gutter, marginTop: -8 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10, rowGap: 6 },
+  folder: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 24, paddingHorizontal: 9, borderRadius: 8, maxWidth: 160 },
+  folders: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.md },
+  card: { borderRadius: radius.lg, borderCurve: 'continuous', paddingHorizontal: 16 },
+  addRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, borderTopWidth: StyleSheet.hairlineWidth },
+  decision: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 12 },
+  followUp: { borderRadius: radius.lg, borderCurve: 'continuous', padding: 16, gap: 12 },
+  followHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  badge: { paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  preview: { borderRadius: radius.sm, padding: 12, gap: 4, borderWidth: StyleSheet.hairlineWidth },
+  followActions: { gap: 8 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 2 },
   transcriptHead: { flexDirection: 'row', alignItems: 'center', paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth },
 });

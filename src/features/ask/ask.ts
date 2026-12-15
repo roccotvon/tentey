@@ -1,8 +1,11 @@
+import { create } from 'zustand';
+
 import { noteHaystack, noteLines } from '@/domain/blocks';
 import type { CalEvent, Note } from '@/domain/types';
 import { uid } from '@/lib/id';
 import { track } from '@/lib/analytics';
 import { addDays, toDateKey } from '@/lib/time';
+import { supabase } from '@/services/auth';
 import { eventsOn } from '@/services/calendar';
 import { ask, explain, timezone, writeDay, type BriefNote, type EventIn } from '@/services/cloud';
 import { notesOn, useChat, useNotes } from '@/state/notes';
@@ -61,8 +64,36 @@ function upcoming(): CalEvent[] {
   return out.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true))).slice(0, 60);
 }
 
+/** Who Tentey answers for: just you (your notes), or a team (its shared notes and recent chat too). */
+export const useAskScope = create<{ teamId: string | null; teamName: string | null }>()(() => ({ teamId: null, teamName: null }));
+export const setAskScope = (team: { id: string; name: string } | null) => useAskScope.setState({ teamId: team?.id ?? null, teamName: team?.name ?? null });
+
+type SharedRow = { id: string; body: string; created_at: string; note: { id: string; title: string; summary?: string; startedAt: number; blocks: Note['blocks'] } | null };
+
+/** A team's shared notes and its latest messages, as context for a question about that team. */
+async function teamContext(teamId: string): Promise<BriefNote[]> {
+  const { data } = await supabase
+    .from('team_messages')
+    .select('id, body, created_at, note')
+    .eq('team_id', teamId)
+    .order('created_at', { ascending: false })
+    .limit(120);
+  const rows = (data ?? []) as SharedRow[];
+  const shared = rows
+    .filter((r) => r.note)
+    .slice(0, 16)
+    .map((r) => brief({ ...(r.note as SharedRow['note'] & object), status: 'ready' } as unknown as Note));
+  const chat = rows
+    .filter((r) => r.body.trim())
+    .slice(0, 30)
+    .reverse()
+    .map((r) => r.body.trim().slice(0, 300));
+  return chat.length ? [...shared, { id: `team-chat-${teamId}`, title: 'Recent team chat', summary: '', bullets: chat, startedAt: new Date().toISOString() }] : shared;
+}
+
 /** Texts Tentey. A shared note (`noteId`) always goes along as context, and is enough on its own. */
 export async function sendQuestion(question: string, opts: { noteId?: string } = {}): Promise<void> {
+  const scope = useAskScope.getState();
   const shared = opts.noteId ? useNotes.getState().notes.find((n) => n.id === opts.noteId) : undefined;
   const typed = question.trim();
   if (!typed && !shared) return;
@@ -80,13 +111,15 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
   const today = notesOn(notes, toDateKey(new Date())).filter((n) => n.status === 'ready');
   const picked = [...new Map([...(shared ? [shared] : []), ...today, ...relevantNotes(q, notes)].map((n) => [n.id, n])).values()].slice(0, 20);
   try {
+    const team = scope.teamId ? await teamContext(scope.teamId).catch(() => []) : [];
+    const about = scope.teamName ? `\n(They're asking about their team "${scope.teamName}": use its shared notes and chat.)` : '';
     const res = await ask({
-      question: shared ? `${q}\n(They shared the note "${shared.title}", id ${shared.id}.)` : q,
+      question: (shared ? `${q}\n(They shared the note "${shared.title}", id ${shared.id}.)` : q) + about,
       now: new Date().toISOString(),
       timezone: timezone(),
       history,
       context: {
-        notes: picked.map(brief),
+        notes: [...team, ...picked.map(brief)].slice(0, 32),
         events: upcoming().map(ev),
         memories: [...memories].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).slice(0, 40).map((m) => m.text),
       },

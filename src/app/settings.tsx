@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { Linking, View } from 'react-native';
 
 import { Button, Group, PageHeader, Row, Segmented, SheetScreen, T, Toggle } from '@/components/ui';
 import { AtSign, Bell, Brain, CalendarDays, Info, Lock, LogOut, Mail, MessageSquareText, Mic, Shield, Sparkles, Trash2, UserRound } from '@/components/ui/icons';
@@ -10,7 +10,8 @@ import { startListening, stopListening, useListener } from '@/features/listen/li
 import { config } from '@/lib/config';
 import { askText } from '@/lib/menu';
 import { deleteAccount, signOut, useAuth } from '@/services/auth';
-import { connectDeviceCalendars, useCalendar } from '@/services/calendar';
+import { ConnectCalendars } from '@/components/calendar/ConnectCalendars';
+import { useCalendar, useCalendarsOn } from '@/services/calendar';
 import { notifyPermission } from '@/services/notify';
 import { connectMail, disconnectMail, loadMailAccounts, mailReady, providerName, useMail, type MailProvider } from '@/services/mail';
 import { AI_DISCLOSURE } from '@/services/cloud';
@@ -19,6 +20,7 @@ import { useChat, useNotes, useSegments } from '@/state/notes';
 import { useSettings, type ThemePref } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
+import { alert, menu } from '@/lib/dialog';
 
 const TEXT_NUMBER = process.env.EXPO_PUBLIC_SENDBLUE_NUMBER ?? '';
 
@@ -93,7 +95,7 @@ function EmailAccounts() {
       .then((email) => email && toast(`Connected ${email}`))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t connect', { tone: 'warn' }));
   const disconnect = (p: MailProvider) =>
-    Alert.alert(`Disconnect ${providerName(p)}?`, 'Tentey won’t be able to send from it until you connect it again.', [
+    alert(`Disconnect ${providerName(p)}?`, 'Tentey won’t be able to send from it until you connect it again.', [
       { text: 'Keep', style: 'cancel' },
       { text: 'Disconnect', style: 'destructive', onPress: () => void disconnectMail(p) },
     ]);
@@ -170,8 +172,7 @@ export default function Settings() {
   const s = useSettings();
   const on = useListener((x) => x.run > 0);
   const calendars = useCalendar((x) => x.calendars);
-  const calStatus = useCalendar((x) => x.status);
-  const calendarsOn = calStatus === 'granted';
+  const calendarsOn = useCalendarsOn();
   const memories = useNotes((x) => x.memories.length);
 
   const toggleCalendar = (id: string, v: boolean) => {
@@ -190,7 +191,7 @@ export default function Settings() {
   };
 
   const wipe = () =>
-    Alert.alert('Delete all your notes?', 'Every note is deleted from this phone and your account, with its recording and transcript, and your chats with Tentey are cleared. Notes you shared in a team stay there. This can’t be undone.', [
+    alert('Delete all your notes?', 'Every note is deleted from this phone and your account, with its recording and transcript, and your chats with Tentey are cleared. Notes you shared in a team stay there. This can’t be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete all',
@@ -205,7 +206,7 @@ export default function Settings() {
     ]);
 
   const removeAccount = () =>
-    Alert.alert('Delete your account?', 'Your account, your synced notes, teams you run and your profile are deleted. This can’t be undone.', [
+    alert('Delete your account?', 'Your account, your synced notes, teams you run and your profile are deleted. This can’t be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete account',
@@ -260,37 +261,38 @@ export default function Settings() {
 
       <Group
         title="Calendars"
-        footer="Every calendar on this iPhone shows up, including Google and Outlook accounts added in Settings › Apps › Calendar › Calendar Accounts. Tentey can add, move and delete events in calendars that allow it, and puts each new one on the calendar it belongs on."
+        footer="Connect Google Calendar and Outlook here, and the calendars on this iPhone. Tentey can add, move and delete events in calendars that allow it, and puts each new one on the calendar it belongs on. Sign-ins stay on this phone."
         index={3}
       >
-        {calendarsOn ? (
-          <>
-            {writable.length ? (
-              <Row
-                icon={CalendarDays}
-                label="New events go to"
-                detail={target?.title ?? 'Tentey picks'}
-                onPress={() => {
-                  // Tentey picks, then each calendar in turn.
-                  const order = ['', ...writable.map((c) => c.id)];
-                  s.set({ defaultCalendarId: order[(order.indexOf(s.defaultCalendarId) + 1) % order.length] ?? '' });
-                }}
-              />
-            ) : null}
-            {calendars.map((c, i) => (
-              <Row
-                key={c.id}
-                label={c.title}
-                detail={c.source}
-                right={<Toggle value={!s.hiddenCalendars.includes(c.id)} onChange={(v) => toggleCalendar(c.id, v)} label={`Show ${c.title}`} />}
-                last={i === calendars.length - 1}
-              />
-            ))}
-          </>
-        ) : (
-          <Row icon={CalendarDays} label="Connect calendars" detail={calStatus === 'denied' ? 'Off in iPhone Settings' : undefined} onPress={() => void connectDeviceCalendars()} last />
-        )}
+        <ConnectCalendars bare />
       </Group>
+
+      {calendarsOn && calendars.length ? (
+        <Group title="Shown calendars" index={3}>
+          {writable.length ? (
+            <Row
+              icon={CalendarDays}
+              label="New events go to"
+              detail={target?.title ?? 'Tentey picks'}
+              onPress={() =>
+                menu(
+                  [{ label: 'Tentey picks', onPress: () => s.set({ defaultCalendarId: '' }) }, ...writable.map((c) => ({ label: `${c.title} · ${c.source}`, onPress: () => s.set({ defaultCalendarId: c.id }) }))],
+                  'New events go to',
+                )
+              }
+            />
+          ) : null}
+          {calendars.map((c, i) => (
+            <Row
+              key={c.id}
+              label={c.title}
+              detail={c.source}
+              right={<Toggle value={!s.hiddenCalendars.includes(c.id)} onChange={(v) => toggleCalendar(c.id, v)} label={`Show ${c.title}`} />}
+              last={i === calendars.length - 1}
+            />
+          ))}
+        </Group>
+      ) : null}
 
       {user ? <TextAgain /> : null}
 

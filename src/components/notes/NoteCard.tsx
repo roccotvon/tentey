@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { Loader, PressableScale, T } from '@/components/ui';
+import { PressableScale, T } from '@/components/ui';
 import { CircleCheck, TriangleAlert } from '@/components/ui/icons';
 import { noteTodos, notePreview } from '@/domain/blocks';
 import type { Note } from '@/domain/types';
 import { useTheme } from '@/theme/ThemeProvider';
+
+import { LiveDot } from '@/components/listen/RecordCard';
 
 import { NoteBanner } from './Banner';
 import { KindIcon } from './KindIcon';
@@ -15,7 +17,7 @@ export const timeOf = (t: number) => new Date(t).toLocaleTimeString([], { hour: 
 
 const BUSY: Partial<Record<Note['status'], string>> = {
   listening: 'Recording…',
-  transcribing: 'Transcribing…',
+  transcribing: 'Writing your notes…',
   writing: 'Writing your notes…',
 };
 
@@ -42,7 +44,7 @@ export function NoteCard({ note, onPress }: { note: Note; onPress?: () => void }
         <T variant="caption" tone="tertiary" style={{ flex: 1 }} numberOfLines={1}>
           {meta}
         </T>
-        {busy ? <Loader color={colors.textTertiary} size={4} /> : null}
+        {note.status === 'listening' ? <LiveDot size={7} /> : null}
         {failed ? <TriangleAlert size={14} color={colors.danger} /> : null}
       </View>
       <T variant="headline" numberOfLines={2}>
@@ -64,7 +66,7 @@ export function NoteCard({ note, onPress }: { note: Note; onPress?: () => void }
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 20, borderCurve: 'continuous', padding: 16, gap: 6, overflow: 'hidden' },
+  card: { borderRadius: 22, borderCurve: 'continuous', padding: 16, gap: 6, overflow: 'hidden' },
   banner: { height: 54, marginHorizontal: -16, marginTop: -16, marginBottom: 8 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },

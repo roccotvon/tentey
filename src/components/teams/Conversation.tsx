@@ -1,23 +1,27 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Alert, FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
-import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Sparkles, Trash2, X } from '@/components/ui/icons';
+import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Trash2, X } from '@/components/ui/icons';
+import { alert, menu, prompt } from '@/lib/dialog';
 import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
-import { callAgent, explain } from '@/services/cloud';
+import { CloudError, explain } from '@/services/cloud';
 import {
+  AGENT_ACTIONS,
   AGENTS,
+  agentName,
+  askAgent,
   blockUser,
   deleteMessage,
   blocks,
-  calledAgent,
+  GENERAL,
   hidden,
   loadBlocks,
   people,
@@ -33,6 +37,8 @@ import { useSettings } from '@/state/settings';
 import { useUI, toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space, type as typeScale } from '@/theme/tokens';
+
+import { appear, dimIn, dimOut, rise } from './motion';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -66,10 +72,10 @@ function Reactions({ m, list, me, align, onReact }: { m: TeamMessage; list: Reac
   return (
     <View style={[styles.reactions, { alignSelf: align }]}>
       {groups.map((g) => (
-        <Animated.View key={g.emoji} entering={ZoomIn.springify().damping(14)}>
+        <Animated.View key={g.emoji} entering={appear}>
           <PressableScale
             haptic="tick"
-            scaleTo={0.9}
+            scaleTo={0.95}
             onPress={onReact ? () => onReact(m, g.emoji) : undefined}
             accessibilityLabel={`${g.emoji} ${g.count}${g.mine ? ', including you' : ''}`}
             style={[styles.reaction, { backgroundColor: g.mine ? colors.accent : colors.surface, borderColor: g.mine ? colors.accentEdge : colors.border }]}
@@ -242,11 +248,14 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
 }
 
 /**
- * A team conversation: the main chat, or the replies under one message. Long-press any message to
- * pin it to the top or reply to it; @ an agent anywhere and it answers in the same place.
+ * A team conversation: one channel's chat, or the replies under one message. Long-press any message
+ * to react, pin it or reply to it. The Tentey button in the composer calls an agent, which answers
+ * in the same place from this channel only.
  */
 export function Conversation({
   teamId,
+  channelId = null,
+  channelName = GENERAL,
   items,
   replyCounts,
   replyTo,
@@ -258,6 +267,9 @@ export function Conversation({
   onReact,
 }: {
   teamId: string;
+  /** The channel new messages go to; null is General. Ignored in a reply view. */
+  channelId?: string | null;
+  channelName?: string;
   items: TeamMessage[];
   replyCounts?: Record<string, number>;
   /** Set in a reply view: new messages go under this one. */
@@ -293,10 +305,7 @@ export function Conversation({
     void onReact?.(m.id, emoji).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t react', { tone: 'warn' }));
   };
   const list = useRef<FlatList<TeamMessage>>(null);
-  // Typing "@" (or "@re…") offers the agents that match.
-  const mention = draft.match(/(?:^|\s)@(\w*)$/)?.[1]?.toLowerCase();
-  const suggestions = useMemo(() => (mention === undefined ? [] : AGENTS.filter((a) => a.id.startsWith(mention))), [mention]);
-  const pickAgent = (agent: AgentId) => setDraft((d) => d.replace(/@\w*$/, `@${agent} `));
+  const where = replyTo ? 'thread' : 'channel';
 
   useEffect(() => {
     if (items.length) setTimeout(() => list.current?.scrollToEnd({ animated: true }), 50);
@@ -308,24 +317,46 @@ export function Conversation({
     const body = draft.trim();
     if (!body) return;
     setDraft('');
-    let messageId: string;
     try {
-      messageId = await postMessage(teamId, body, undefined, replyTo);
+      await postMessage(teamId, body, undefined, replyTo, channelId);
     } catch (e) {
       setDraft(body);
       toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
-      return;
-    }
-    const agent = calledAgent(body);
-    if (!agent) return;
-    setThinking(agent);
-    try {
-      await callAgent(teamId, messageId, about);
-    } catch (e) {
-      setThinking(null);
-      toast(`${AGENTS.find((a) => a.id === agent)?.name} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
     }
   };
+
+  /** One of the Tentey button's actions: what you typed goes to the agent, or a short request does. */
+  const runAgent = async (action: (typeof AGENT_ACTIONS)[number]) => {
+    const typed = draft.trim();
+    let body = typed || action.request?.(where) || '';
+    if (!body) {
+      const q = await prompt('Ask Tentey', { message: `Tentey answers from what’s been said and shared in this ${where}.`, placeholder: 'What do you want to know?', confirm: 'Ask' });
+      if (!q) return;
+      body = q;
+    }
+    if (typed) setDraft('');
+    setThinking(action.agent);
+    try {
+      await askAgent(teamId, action.agent, body, { channelId, replyTo }, about);
+      // Normally the reply arriving clears this; an agent that only reacted posts no reply.
+      setTimeout(() => setThinking((cur) => (cur === action.agent ? null : cur)), 1500);
+    } catch (e) {
+      setThinking(null);
+      if (e instanceof CloudError) {
+        toast(`${agentName(action.agent)} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
+      } else {
+        // The message itself didn't post: give back what was typed.
+        if (typed) setDraft(typed);
+        toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
+      }
+    }
+  };
+
+  const tentey = () =>
+    menu(
+      AGENT_ACTIONS.map((a) => ({ label: a.label(where), onPress: () => void runAgent(a) })),
+      draft.trim() ? 'Send what you typed to Tentey' : `Tentey reads this ${where} only`,
+    );
 
   const openReplies = (m: TeamMessage) => router.push({ pathname: '/team/thread', params: { id: teamId, msg: m.id } });
   const actions = (m: TeamMessage) => {
@@ -340,7 +371,7 @@ export function Conversation({
       void reportMessage(m.id, reason)
         .then(() => toast('Reported. We review every report within 24 hours.'))
         .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t report', { tone: 'warn' }));
-    Alert.alert('Report this message?', 'It’s hidden for you now, and we’ll review it within 24 hours.', [
+    alert('Report this message?', 'It’s hidden for you now, and we’ll review it within 24 hours.', [
       { text: 'Spam', onPress: () => send('spam') },
       { text: 'Harassment or hate', onPress: () => send('harassment') },
       { text: 'Inappropriate', onPress: () => send('inappropriate') },
@@ -349,7 +380,7 @@ export function Conversation({
     ]);
   };
   const remove = (m: TeamMessage) =>
-    Alert.alert('Delete this message?', m.reply_to ? 'It’s removed for everyone in the team.' : 'It’s removed for everyone in the team, with any replies under it.', [
+    alert('Delete this message?', m.reply_to ? 'It’s removed for everyone in the team.' : 'It’s removed for everyone in the team, with any replies under it.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -361,7 +392,7 @@ export function Conversation({
     if (!m.author) return;
     const who = people.getState().byId[m.author];
     const name = who?.name || (who?.username ? `@${who.username}` : 'this person');
-    Alert.alert(`Block ${name}?`, 'You won’t see their messages anywhere in Tentey. They aren’t told.', [
+    alert(`Block ${name}?`, 'You won’t see their messages anywhere in Tentey. They aren’t told.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Block',
@@ -404,7 +435,7 @@ export function Conversation({
             <View style={styles.agentHead}>
               <TentTile size={20} live />
               <T variant="caption" tone="secondary">
-                {AGENTS.find((a) => a.id === thinking)?.name} is reading the thread…
+                {agentName(thinking)} is reading {replyTo ? 'the thread' : `#${channelName}`}…
               </T>
             </View>
           ) : undefined
@@ -414,15 +445,15 @@ export function Conversation({
       <Modal visible={Boolean(menuFor)} transparent animationType="none" onRequestClose={() => setMenuFor(null)}>
         {menuFor ? (
           <Pressable style={styles.scrim} onPress={() => setMenuFor(null)} accessibilityLabel="Close">
-            <Animated.View entering={FadeIn.duration(140)} exiting={FadeOut.duration(120)} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.18)' }]} />
-            <Animated.View entering={ZoomIn.springify().damping(16)} style={[styles.menu, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+            <Animated.View entering={dimIn} exiting={dimOut} style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} />
+            <Animated.View entering={rise} style={[styles.menu, { backgroundColor: colors.bgElevated, borderColor: colors.border }]}>
               {onReact ? (
                 <View style={styles.emojiRow}>
                   {QUICK_REACTIONS.map((e) => (
                     <PressableScale
                       key={e}
                       haptic="tick"
-                      scaleTo={0.8}
+                      scaleTo={0.9}
                       onPress={() => {
                         react(menuFor, e);
                         setMenuFor(null);
@@ -474,31 +505,27 @@ export function Conversation({
           </Pressable>
         ) : null}
       </Modal>
-      {suggestions.length ? (
-        <View style={[styles.suggest, { borderTopColor: colors.border }]}>
-          {suggestions.map((a) => (
-            <PressableScale key={a.id} onPress={() => pickAgent(a.id)} style={[styles.agentChip, { backgroundColor: colors.surface }]} accessibilityLabel={`Call ${a.name}`}>
-              <TentTile size={22} />
-              <View>
-                <T variant="footnote" style={{ fontWeight: '600' }}>
-                  @{a.id}
-                </T>
-                <T variant="caption" tone="tertiary">
-                  {a.job}
-                </T>
-              </View>
-            </PressableScale>
-          ))}
-        </View>
-      ) : null}
       <View style={[styles.composer, { paddingBottom: insets.bottom + 8, borderTopColor: colors.border }]}>
-        {replyTo ? null : <IconButton icon={Plus} label="Share a note" onPress={() => router.push({ pathname: '/team/pick', params: { id: teamId } })} />}
-        <IconButton icon={Sparkles} label="Call an agent" onPress={() => setDraft((d) => (/(^|\s)@\w*$/.test(d) ? d : `${d}${d && !d.endsWith(' ') ? ' ' : ''}@`))} />
+        {replyTo ? null : (
+          <IconButton icon={Plus} label="Share a note" onPress={() => router.push({ pathname: '/team/pick', params: { id: teamId, ...(channelId ? { channel: channelId } : {}) } })} />
+        )}
+        <PressableScale
+          haptic="tick"
+          scaleTo={0.92}
+          hitSlop={8}
+          disabled={Boolean(thinking)}
+          onPress={tentey}
+          accessibilityLabel="Tentey"
+          accessibilityHint={`Ask Tentey, recap this ${where} or draft a follow-up`}
+          style={styles.tentey}
+        >
+          <TentTile size={34} live={Boolean(thinking)} />
+        </PressableScale>
         <View style={[styles.field, { backgroundColor: colors.surface }]}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={replyTo ? 'Reply, or @ an agent' : 'Message, or @ an agent'}
+            placeholder={replyTo ? 'Reply' : `Message #${channelName}`}
             placeholderTextColor={colors.textTertiary}
             multiline
             style={[typeScale.callout, { flex: 1, color: colors.text, maxHeight: 120, paddingVertical: 8 }]}
@@ -518,7 +545,7 @@ const styles = StyleSheet.create({
   noteTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   agentHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   agentBubble: { maxWidth: '90%', borderWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 6 },
-  suggest: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  tentey: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   agentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 8 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
   field: { flex: 1, borderRadius: 20, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center' },

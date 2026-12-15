@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 
 import { shareInvite } from '@/components/teams/invite';
 import { Monogram } from '@/components/teams/Monogram';
@@ -12,6 +12,7 @@ import { deleteTeam, leaveTeam, removeMember, renameTeam, resetInviteLink, teamM
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { type as typeScale } from '@/theme/tokens';
+import { alert } from '@/lib/dialog';
 
 type Member = Profile & { role: string };
 
@@ -55,13 +56,13 @@ export default function TeamSettings() {
   };
 
   const leave = () =>
-    Alert.alert('Leave this team?', 'You’ll stop seeing its thread and the notes shared in it.', [
+    alert('Leave this team?', 'You’ll stop seeing its thread and the notes shared in it.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Leave', style: 'destructive', onPress: () => void leaveTeam(id).then(() => router.dismissTo('/teams')) },
     ]);
 
   const remove = () =>
-    Alert.alert('Delete this team?', 'The thread and every note shared in it are deleted for everyone. Your own notes stay in your notes.', [
+    alert('Delete this team?', 'The thread and every note shared in it are deleted for everyone. Your own notes stay in your notes.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void deleteTeam(id).then(() => router.dismissTo('/teams')) },
     ]);

@@ -8,18 +8,20 @@ import {
 } from 'expo-audio';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useEffect } from 'react';
-import { Alert, AppState, Linking, Platform, type AppStateStatus } from 'react-native';
+import { AppState, Linking, Platform, type AppStateStatus } from 'react-native';
 import { makeMutable, withTiming } from 'react-native-reanimated';
 import { create } from 'zustand';
 
 import { track } from '@/lib/analytics';
+import { alert } from '@/lib/dialog';
+import { eventsBetween } from '@/services/calendar';
 import { cloudAvailable } from '@/services/cloud';
+import { recordingPaused } from '@/services/notify';
 import { useSettings } from '@/state/settings';
 import { haptics } from '@/theme/haptics';
+import type { RecordingProps } from '@/widgets/RecordingActivity';
 
-import { recordingPaused } from '@/services/notify';
-
-import { hideRecording, showRecording, updateRecording } from './liveActivity';
+import { hideRecording, onRecordingAction, showRecording, touchRecording, updateRecording } from './liveActivity';
 import { addSegment, deleteNote, discardAudio, finishNote, resumeUnfinished, startNote, trailingWordless } from './pipeline';
 
 /**
@@ -34,6 +36,11 @@ import { addSegment, deleteNote, discardAudio, finishNote, resumeUnfinished, sta
  * iOS keeps the recording going with the background-audio mode, but can still take the microphone
  * (a phone call, Siri, another app recording). When Tentey comes back to the front it checks the
  * recorder is really running and picks it back up by itself.
+ *
+ * Two ways to run, one recorder:
+ *   always  "Listen all day": stays on across launches, splits the day into one note per conversation
+ *   note    "Record a note": one note from Record to Stop, nothing thrown away for being quiet,
+ *           and it doesn't come back on by itself next launch
  */
 
 const BACKGROUND = Platform.OS === 'ios';
@@ -45,6 +52,8 @@ const VOICE_DB = -50;
 /** This many quiet segments in a row (six minutes) and the conversation is over. */
 const QUIET_SPLIT = 2;
 const KEEP_AWAKE_TAG = 'again-listening';
+/** How often the lock-screen card hears from the app, so it can tell if the app was killed. */
+const HEARTBEAT_MS = 5 * 60_000;
 
 const MODE = {
   allowsRecording: true,
@@ -70,11 +79,16 @@ const OPTIONS: RecordingOptions = {
 };
 
 export type ListenPhase = 'off' | 'starting' | 'listening' | 'paused' | 'stopping';
+export type ListenMode = 'always' | 'note';
 
 type State = {
   /** 0 when off; otherwise this run's number (the recorder exists while it's set). */
   run: number;
   phase: ListenPhase;
+  /** All-day listening, or one voice note from Record to Stop. */
+  mode: ListenMode;
+  /** What's being recorded, as the lock screen names it: the meeting on now, "Voice note" or "Taking notes". */
+  title: string;
   /** Seconds heard this run. */
   seconds: number;
   /** Paused by the phone (iOS took the mic), not by them. */
@@ -85,7 +99,7 @@ type State = {
   openNote: string | null;
 };
 
-const OFF: State = { run: 0, phase: 'off', seconds: 0, interrupted: false, notes: 0, openNote: null };
+const OFF: State = { run: 0, phase: 'off', mode: 'always', title: '', seconds: 0, interrupted: false, notes: 0, openNote: null };
 
 export const useListener = create<State>()(() => ({ ...OFF }));
 const set = (s: Partial<State>) => useListener.setState(s);
@@ -96,6 +110,13 @@ const toLevel = (db: number | undefined) => (db === undefined ? 0 : Math.min(1, 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 type Mic = ReturnType<typeof useAudioRecorder>;
+
+/** The meeting on the calendar right now, if there is one, else a plain name for what's recording. */
+function recordingTitle(mode: ListenMode): string {
+  const now = Date.now();
+  const meeting = eventsBetween(now - 60_000, now + 60_000)[0];
+  return meeting?.title.trim() || (mode === 'note' ? 'Voice note' : 'Taking notes');
+}
 
 class Run {
   private noteId: string | null = null;
@@ -113,10 +134,14 @@ class Run {
   private disposed = false;
   private warned = false;
   private written = 0;
+  private beat = 0;
   private tick: ReturnType<typeof setInterval> | null = null;
   private subs: (() => void)[] = [];
 
-  constructor(private readonly recorder: Mic) {}
+  constructor(
+    private readonly recorder: Mic,
+    private readonly mode: ListenMode,
+  ) {}
 
   private elapsed() {
     return this.acc + (this.runStart ? Date.now() - this.runStart : 0);
@@ -124,12 +149,32 @@ class Run {
   private segmentMs() {
     return this.segAcc + (this.segStart ? Date.now() - this.segStart : 0);
   }
+  /** What the lock-screen card shows right now. */
+  private card(): RecordingProps {
+    const now = Date.now();
+    const paused = this.phase === 'paused';
+    const interrupted = useListener.getState().interrupted;
+    const detail = paused
+      ? interrupted
+        ? 'Paused by a call'
+        : 'Paused'
+      : this.mode === 'note'
+        ? 'Recording a note'
+        : this.written
+          ? `Listening  ·  ${this.written} ${this.written === 1 ? 'note' : 'notes'} written`
+          : 'Listening';
+    return { startedAt: now - this.elapsed(), pausedAt: paused ? now : null, paused, title: useListener.getState().title, detail };
+  }
+
   private go(p: ListenPhase, interrupted = false) {
     this.phase = p;
     set({ phase: p, interrupted });
-    // The lock-screen card follows along: a running timer while listening, "Paused" otherwise.
-    if (p === 'listening') showRecording({ startedAt: Date.now() - this.elapsed(), paused: false, notes: this.written });
-    else if (p === 'paused') updateRecording({ paused: true });
+    // The lock-screen card follows along: a running clock while listening, standing still when paused.
+    // It's (re)started every time recording starts or resumes, so it's there however recording began.
+    if (p === 'listening') {
+      set({ title: recordingTitle(this.mode) });
+      showRecording(this.card());
+    } else if (p === 'paused') updateRecording(this.card());
     else if (p === 'stopping') hideRecording();
   }
 
@@ -153,7 +198,7 @@ class Run {
       this.recorder.record();
     } catch {
       if (this.disposed) return;
-      Alert.alert('Couldn’t start listening', 'Something else may be using the microphone. Try again in a moment.');
+      alert('Couldn’t start listening', 'Something else may be using the microphone. Try again in a moment.');
       useSettings.getState().set({ alwaysOn: false });
       set({ ...OFF });
       return;
@@ -162,6 +207,11 @@ class Run {
     if (!BACKGROUND) void activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
     this.runStart = Date.now();
     this.segStart = Date.now();
+    // A voice note is a note from the first second, so Stop always has something to open.
+    if (this.mode === 'note') {
+      this.noteId = startNote();
+      set({ openNote: this.noteId });
+    }
     this.go('listening');
     this.tick = setInterval(() => this.onTick(), POLL_MS);
     const app = AppState.addEventListener('change', (s) => this.onAppState(s));
@@ -169,6 +219,11 @@ class Run {
   }
 
   private onTick() {
+    this.beat += POLL_MS;
+    if (this.beat >= HEARTBEAT_MS) {
+      this.beat = 0;
+      touchRecording();
+    }
     if (this.phase !== 'listening') {
       roomLevel.value = withTiming(0, { duration: POLL_MS });
       return;
@@ -200,7 +255,8 @@ class Run {
 
   /** A segment closed. Talk goes onto the note in hand (starting one if needed); silence is deleted unsent. */
   private keep(uri: string | null, ms: number, always = false) {
-    const quiet = !always && this.heard >= 20 && this.voiced / this.heard < 0.02;
+    // A voice note keeps every second: a pause to think isn't the end of the conversation.
+    const quiet = this.mode === 'always' && !always && this.heard >= 20 && this.voiced / this.heard < 0.02;
     this.heard = 0;
     this.voiced = 0;
     if (!uri) return;
@@ -220,9 +276,9 @@ class Run {
   }
 
   /** The conversation is over: write its note. The next talk starts a new one. */
-  private closeNote() {
+  private closeNote(): string | null {
     const id = this.noteId;
-    if (!id) return;
+    if (!id) return null;
     this.noteId = null;
     const seconds = Math.round(this.noteMs / 1000);
     this.noteMs = 0;
@@ -230,16 +286,20 @@ class Run {
     void finishNote(id, seconds);
     this.written += 1;
     set({ notes: this.written, openNote: null });
-    updateRecording({ notes: this.written });
+    if (this.phase === 'listening' || this.phase === 'paused') updateRecording(this.card());
+    return id;
   }
 
   /** Segments came back with no words (TV, music, wind): close the note, or drop it if it never had any. */
   private splitIfWordless() {
     const id = this.noteId;
-    if (!id) return;
+    if (!id || this.mode === 'note') return;
     const { empty, total, pending } = trailingWordless(id);
     if (pending || empty < QUIET_SPLIT) return;
-    if (empty < total) return this.closeNote();
+    if (empty < total) {
+      this.closeNote();
+      return;
+    }
     deleteNote(id);
     this.noteId = null;
     this.noteMs = 0;
@@ -295,7 +355,7 @@ class Run {
     } catch {
       if (this.disposed) return;
       if (quietly) this.go('paused', true);
-      else Alert.alert('Couldn’t keep listening', 'Something else may be using the microphone. Try again in a moment.');
+      else alert('Couldn’t keep listening', 'Something else may be using the microphone. Try again in a moment.');
       return;
     }
     if (this.disposed) return;
@@ -368,18 +428,19 @@ class Run {
     return { uri, ms };
   }
 
-  /** Switched off: the conversation in hand gets written. */
-  async stop() {
-    if (this.phase === 'stopping' || this.phase === 'starting') return;
+  /** Switched off: the conversation in hand gets written. Returns that note's id, if there was one. */
+  async stop(): Promise<string | null> {
+    if (this.phase === 'stopping' || this.phase === 'starting') return null;
     const total = this.elapsed();
     const { uri, ms } = await this.close();
     if (uri) {
       if (ms < 3000 && !this.noteId) discardAudio(uri);
       else this.keep(uri, ms, ms < 20_000);
     }
-    if (this.noteId) this.closeNote();
-    track('listening_stopped', { notes: this.written, minutes: Math.round(total / 60000) });
+    const id = this.noteId ? this.closeNote() : null;
+    track('listening_stopped', { notes: this.written, minutes: Math.round(total / 60000), mode: this.mode });
     set({ ...OFF });
+    return id;
   }
 
   dispose() {
@@ -399,7 +460,7 @@ let current: Run | null = null;
 function Recorder() {
   const recorder = useAudioRecorder(OPTIONS);
   useEffect(() => {
-    const run = new Run(recorder);
+    const run = new Run(recorder, useListener.getState().mode);
     current = run;
     void run.begin();
     return () => {
@@ -420,6 +481,12 @@ export function ListenerHost() {
     resumeUnfinished(null);
     const { alwaysOn, consent } = useSettings.getState();
     if (alwaysOn && consent) void startListening({ quiet: true });
+    // Pause, Resume and Stop on the lock screen and in the Dynamic Island.
+    return onRecordingAction((action) => {
+      if (action === 'pause') pauseListening();
+      else if (action === 'resume') resumeListening();
+      else void stopListening();
+    });
   }, []);
   return run ? <Recorder key={run} /> : null;
 }
@@ -439,35 +506,62 @@ export async function micPermission(ask: boolean): Promise<'granted' | 'denied' 
   }
 }
 
-/** Turns listening on, asking for what's still needed. False when it didn't start. */
-export async function startListening(opts: { quiet?: boolean } = {}): Promise<boolean> {
+/**
+ * Turns listening on, asking for what's still needed. False when it didn't start.
+ * `mode: 'note'` records one voice note until Stop; the default listens all day.
+ */
+export async function startListening(opts: { quiet?: boolean; mode?: ListenMode } = {}): Promise<boolean> {
+  const mode = opts.mode ?? 'always';
   if (useListener.getState().run) return true;
   if (!listeningAvailable()) {
-    if (!opts.quiet) Alert.alert('Listening isn’t available here', 'It needs the iPhone app with Tentey’s server set up.');
+    if (!opts.quiet) alert('Listening isn’t available here', 'It needs the iPhone app with Tentey’s server set up.');
     return false;
   }
   if (!useSettings.getState().consent) return false;
   const mic = await micPermission(!opts.quiet);
   if (mic !== 'granted') {
     if (!opts.quiet)
-      Alert.alert('Tentey needs the microphone', 'Turn on Microphone for Tentey in Settings so it can take notes for you.', [
+      alert('Tentey needs the microphone', 'Turn on Microphone for Tentey in Settings so it can take notes for you.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Open Settings', onPress: () => void Linking.openSettings() },
       ]);
     return false;
   }
   if (useListener.getState().run) return true;
-  set({ ...OFF, run: nextRun++, phase: 'starting' });
-  useSettings.getState().set({ alwaysOn: true });
+  set({ ...OFF, run: nextRun++, phase: 'starting', mode, title: recordingTitle(mode) });
+  // Only all-day listening comes back on by itself at the next launch.
+  useSettings.getState().set({ alwaysOn: mode === 'always' });
   if (!opts.quiet) haptics.success();
-  track('listening_started', { auto: Boolean(opts.quiet) });
+  track('listening_started', { auto: Boolean(opts.quiet), mode });
   return true;
 }
 
-export async function stopListening() {
+/** Stops recording. The note in hand is written; its id comes back (a voice note always has one). */
+export async function stopListening(): Promise<string | null> {
   useSettings.getState().set({ alwaysOn: false });
-  await current?.stop();
+  const id = (await current?.stop()) ?? null;
   set({ ...OFF });
+  return id;
+}
+
+/**
+ * The one way the screens start recording: asks once to let people know (the only thing Tentey
+ * needs before it records), then starts. True when it's recording.
+ */
+export function record(mode: ListenMode = 'note'): Promise<boolean> {
+  if (useSettings.getState().consent) return startListening({ mode });
+  return new Promise((resolve) =>
+    alert('Before Tentey listens', 'Let people know you’re taking notes. Some places require everyone’s consent to record. Audio is deleted once your notes are written.', [
+      { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+      {
+        text: 'I’ll let them know',
+        onPress: () => {
+          useSettings.getState().set({ consent: true });
+          void startListening({ mode }).then(resolve);
+        },
+      },
+    ]),
+  );
 }
 
 export const pauseListening = () => current?.pause();

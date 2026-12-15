@@ -1,20 +1,21 @@
 import { router } from 'expo-router';
 import { useEffect, useState, type ComponentType } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
+import Animated, { FadeIn, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProfileForm } from '@/components/account/ProfileForm';
 import { SignInForm } from '@/components/account/SignInForm';
 import { WelcomeArt } from '@/components/account/WelcomeArt';
+import { ConnectCalendars } from '@/components/calendar/ConnectCalendars';
 import { TentTile } from '@/components/brand/TentMark';
 import { Button, Chip, T } from '@/components/ui';
 import { Bell, CalendarDays, Mail, Sparkles } from '@/components/ui/icons';
 import { setPerson, track } from '@/lib/analytics';
 import { AI_DISCLOSURE } from '@/services/cloud';
 import { supabase } from '@/services/auth';
-import { calendarPermission, connectDeviceCalendars } from '@/services/calendar';
 import { connectMail, mailReady, providerName, type MailProvider } from '@/services/mail';
 import { notifyPermission } from '@/services/notify';
 import { registerPush } from '@/services/push';
@@ -64,42 +65,41 @@ export default function Onboarding() {
   if (!step) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 
   return (
-    <View style={[styles.page, { backgroundColor: colors.bg, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 24 }]}>
-      {SETUP.includes(step) ? <Dots at={SETUP.indexOf(step)} /> : <View style={{ height: 6 }} />}
+    <View style={[styles.page, { backgroundColor: colors.bg, paddingTop: insets.top + 10, paddingBottom: insets.bottom + 16 }]}>
+      {/* Always drawn, in the same spot on every step, so it never jumps; hidden before setup starts. */}
+      <Progress at={SETUP.indexOf(step)} />
+      {step === 'signup' ? (
+        // The first screen fits the phone: no scrolling, no rubber band. The keyboard lifts the email field.
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <Animated.View entering={FadeIn.duration(220)} style={[styles.body, { gap: 8 }]}>
+            <View style={styles.brand}>
+              <TentTile size={30} />
+              <T variant="title3">Tentey</T>
+            </View>
+            <SignInForm art={<WelcomeArt />} title={'Every meeting,\nunder one tent.'} sub="" footer="Free and open source." onSignedIn={afterAuth} />
+          </Animated.View>
+        </KeyboardAvoidingView>
+      ) : (
       <KeyboardAwareScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         bottomOffset={24}
+        bounces={false}
+        alwaysBounceVertical={false}
+        overScrollMode="never"
         showsVerticalScrollIndicator={false}
       >
       {/* Tapping anywhere outside a field puts the keyboard away. */}
       <Pressable accessible={false} onPress={Keyboard.dismiss} style={{ flex: 1 }}>
-      <Animated.View key={step} entering={FadeIn.duration(260)} style={styles.body}>
-        {step === 'signup' ? (
-          <View style={{ flex: 1, gap: 8 }}>
-            <View style={styles.brand}>
-              <TentTile size={30} />
-              <T variant="title3">Tentey</T>
-            </View>
-            <SignInForm
-              art={<WelcomeArt />}
-              title={'Every meeting,\nunder one tent.'}
-              sub="Record it, get the to-dos, send the follow-up. Then talk it through with your team."
-              footer="Free and open source."
-              onSignedIn={afterAuth}
-            />
-          </View>
-        ) : step === 'profile' ? (
+      <Animated.View key={step} entering={FadeIn.duration(200)} style={styles.body}>
+        {step === 'profile' ? (
           <View style={styles.center}>
             <View style={styles.hero}>
-              <TentTile size={56} />
+              <TentTile size={52} />
               <T variant="serifTitle" align="center">
-                What should your team call you?
-              </T>
-              <T variant="callout" tone="secondary" align="center" style={{ maxWidth: 300 }}>
-                Teammates find and add you by your @username.
+                Pick a username
               </T>
             </View>
             <ProfileForm cta="Continue" onSaved={() => (onboarded ? finish() : setStep('source'))} />
@@ -110,10 +110,10 @@ export default function Onboarding() {
           <TeamStep onDone={next} />
         ) : step === 'ai' ? (
           <Ask
+            symbol="sparkles"
             icon={Sparkles}
-            title="Tentey's AI"
+            title="Use Tentey’s AI?"
             sub={AI_DISCLOSURE}
-            fine="You can turn this off any time in Settings, under Privacy."
             cta="Allow"
             skipLabel="Don't allow"
             onYes={async () => {
@@ -127,9 +127,9 @@ export default function Onboarding() {
           />
         ) : step === 'notifications' ? (
           <Ask
+            symbol="bell.badge"
             icon={Bell}
-            title="Know when it matters"
-            sub="A nudge when a meeting is about to start, and another when its notes and action items are ready."
+            title="Get a nudge before meetings and when notes are ready"
             cta="Allow notifications"
             onYes={async () => {
               if ((await notifyPermission(true)) === 'granted') void registerPush();
@@ -138,41 +138,43 @@ export default function Onboarding() {
             onSkip={next}
           />
         ) : step === 'calendar' ? (
-          <Ask
-            icon={CalendarDays}
-            title="Bring every calendar"
-            sub="Tentey reads all the calendars on this iPhone (iCloud, Google, Outlook, Exchange) and adds follow-ups to the right one."
-            fine="Add Google or Outlook accounts in iPhone Settings, Calendar, Accounts, and they show up here."
-            cta="Connect calendars"
-            onYes={async () => {
-              const ok = await connectDeviceCalendars();
-              if (ok || (await calendarPermission(false)) === 'granted') set({ deviceCalendars: true });
-              next();
-            }}
-            onSkip={next}
-          />
+          <Ask symbol="calendar" icon={CalendarDays} title="Connect your calendars" cta="Continue" onYes={async () => next()} onSkip={next}>
+            <ConnectCalendars onChange={(c) => c.device && set({ deviceCalendars: true })} />
+          </Ask>
         ) : (
           <EmailStep onDone={next} />
         )}
       </Animated.View>
       </Pressable>
       </KeyboardAwareScrollView>
+      )}
     </View>
   );
 }
 
-function Dots({ at }: { at: number }) {
+/** Setup progress: fixed segments that fill in. Same size and place on every step. */
+function Progress({ at }: { at: number }) {
   const { colors } = useTheme();
   return (
-    <View style={styles.dots}>
+    <View style={[styles.progress, { opacity: at < 0 ? 0 : 1 }]} accessibilityLabel={at < 0 ? undefined : `Step ${at + 1} of ${SETUP.length}`}>
       {SETUP.map((s, i) => (
-        <View key={s} style={[styles.dot, { backgroundColor: i <= at ? colors.text : colors.border, width: i === at ? 22 : 6 }]} />
+        <Segment key={s} on={i <= at} track={colors.border} fill={colors.text} />
       ))}
     </View>
   );
 }
 
+function Segment({ on, track, fill }: { on: boolean; track: string; fill: string }) {
+  const style = useAnimatedStyle(() => ({ opacity: withTiming(on ? 1 : 0, { duration: 220 }) }));
+  return (
+    <View style={[styles.segment, { backgroundColor: track }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: fill }, style]} />
+    </View>
+  );
+}
+
 function Ask({
+  symbol,
   icon: Icon,
   title,
   sub,
@@ -183,9 +185,11 @@ function Ask({
   skipLabel = 'Not now',
   children,
 }: {
+  /** An SF Symbol on iPhone; `icon` is the fallback elsewhere. */
+  symbol?: SFSymbol;
   icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
   title: string;
-  sub: string;
+  sub?: string;
   fine?: string;
   cta?: string;
   onYes?: () => Promise<void>;
@@ -197,17 +201,21 @@ function Ask({
   const [busy, setBusy] = useState(false);
   return (
     <View style={styles.ask}>
-      <Animated.View entering={FadeInDown.duration(360)} style={styles.hero}>
-        <View style={[styles.badge, { backgroundColor: colors.accent }]}>
-          <Icon size={30} color={colors.onAccent} strokeWidth={1.8} />
-        </View>
+      <View style={styles.hero}>
+        {symbol ? (
+          <SymbolView name={symbol} size={46} type="hierarchical" tintColor={colors.text} fallback={<Icon size={40} color={colors.text} strokeWidth={1.6} />} />
+        ) : (
+          <Icon size={40} color={colors.text} strokeWidth={1.6} />
+        )}
         <T variant="serifTitle" align="center">
           {title}
         </T>
-        <T variant="callout" tone="secondary" align="center" style={{ maxWidth: 320 }}>
-          {sub}
-        </T>
-      </Animated.View>
+        {sub ? (
+          <T variant="callout" tone="secondary" align="center" style={{ maxWidth: 330 }}>
+            {sub}
+          </T>
+        ) : null}
+      </View>
       <View style={{ gap: 10 }}>
         {children}
         {cta && onYes ? (
@@ -250,10 +258,10 @@ function EmailStep({ onDone }: { onDone: () => void }) {
   };
   return (
     <Ask
+      symbol="envelope"
       icon={Mail}
-      title="Send from your email"
-      sub="Follow-ups and meeting invites go out from your own Gmail or Outlook. Tentey can send, never read your inbox."
-      fine={providers.length ? 'Your sign-in stays on this phone.' : 'Email connects once this build has its Google and Microsoft sign-in set up. You can do it later in Settings.'}
+      title="Send follow-ups from your email"
+      fine={providers.length ? 'Tentey can send, never read your inbox.' : 'You can connect email later in Settings.'}
       onSkip={onDone}
     >
       {providers.map((p, i) => (
@@ -269,7 +277,7 @@ const ROLES = ['Founder or exec', 'Sales', 'Product or engineering', 'Recruiting
 
 function QuestionHead({ title, sub }: { title: string; sub?: string }) {
   return (
-    <Animated.View entering={FadeInDown.duration(360)} style={[styles.hero, { marginBottom: 8 }]}>
+    <View style={[styles.hero, { marginBottom: 8 }]}>
       <T variant="serifTitle" align="center">
         {title}
       </T>
@@ -278,7 +286,7 @@ function QuestionHead({ title, sub }: { title: string; sub?: string }) {
           {sub}
         </T>
       ) : null}
-    </Animated.View>
+    </View>
   );
 }
 
@@ -296,10 +304,8 @@ function SourceStep({ onDone }: { onDone: () => void }) {
     <View style={styles.ask}>
       <QuestionHead title="How did you hear about Tentey?" />
       <View style={styles.chips}>
-        {SOURCES.map((x, i) => (
-          <Animated.View key={x} entering={FadeInDown.duration(320).delay(60 + i * 30)}>
-            <Chip label={x} selected={about.source === x} onPress={() => pick(x)} />
-          </Animated.View>
+        {SOURCES.map((x) => (
+          <Chip key={x} label={x} selected={about.source === x} onPress={() => pick(x)} />
         ))}
       </View>
       <Button label="Skip" variant="ghost" onPress={onDone} />
@@ -325,7 +331,7 @@ function TeamStep({ onDone }: { onDone: () => void }) {
   };
   return (
     <View style={[styles.ask, { gap: 26 }]}>
-      <QuestionHead title="Tell us about your team" sub="Your agents use this to write notes and follow-ups the way your team talks." />
+      <QuestionHead title="Tell us about your team" />
       <View style={{ gap: 10 }}>
         <T variant="footnote" tone="secondary" weight="500">
           How many people?
@@ -376,11 +382,10 @@ const styles = StyleSheet.create({
   body: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center' },
   center: { flex: 1, justifyContent: 'center', gap: 22 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4 },
-  ask: { flex: 1, justifyContent: 'space-between', paddingTop: 40 },
-  hero: { alignItems: 'center', gap: 12 },
-  badge: { width: 72, height: 72, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  dots: { flexDirection: 'row', gap: 6, justifyContent: 'center', height: 6 },
-  dot: { height: 6, borderRadius: 3 },
+  ask: { flex: 1, justifyContent: 'space-between', paddingTop: 28 },
+  hero: { alignItems: 'center', gap: 14 },
+  progress: { flexDirection: 'row', gap: 5, height: 3, marginBottom: 6, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  segment: { flex: 1, height: 3, borderRadius: 2, overflow: 'hidden' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', paddingVertical: 24 },
   chipsLeft: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   field: { minHeight: 96, borderRadius: radius.lg, padding: 16, borderWidth: StyleSheet.hairlineWidth, textAlignVertical: 'top' },

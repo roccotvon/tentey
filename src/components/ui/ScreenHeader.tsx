@@ -62,7 +62,7 @@ export function ScreenHeader({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 14 },
+  wrap: { gap: 10 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   btn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });

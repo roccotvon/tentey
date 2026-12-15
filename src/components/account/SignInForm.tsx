@@ -89,9 +89,11 @@ export function SignInForm({
         <T variant={art && !short ? 'serifHero' : 'serifTitle'} align={art ? 'left' : 'center'}>
           {sent ? 'Check your email' : title}
         </T>
-        <T variant="callout" tone="secondary" align={art ? 'left' : 'center'} style={{ maxWidth: 320 }}>
-          {sent ? `Enter the 6-digit code sent to ${email.trim()}.` : sub}
-        </T>
+        {sent || sub ? (
+          <T variant="callout" tone="secondary" align={art ? 'left' : 'center'} style={{ maxWidth: 320 }}>
+            {sent ? `Enter the code sent to ${email.trim()}.` : sub}
+          </T>
+        ) : null}
       </View>
 
       {sent ? (
@@ -202,7 +204,7 @@ const styles = StyleSheet.create({
   link: { textDecorationLine: 'underline' },
   pair: { flexDirection: 'row', gap: 10 },
   half: { flex: 1, paddingHorizontal: 12 },
-  split: { flex: 1, justifyContent: 'space-between', gap: 16 },
+  split: { flex: 1, justifyContent: 'flex-end', gap: 16 },
   art: { flex: 1, minHeight: 0 },
   // Same height and shape as the buttons around it.
   input: { height: 58, borderRadius: radius.pill, paddingHorizontal: 22, borderWidth: StyleSheet.hairlineWidth },

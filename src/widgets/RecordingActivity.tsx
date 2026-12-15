@@ -1,49 +1,178 @@
-import { HStack, Image, Spacer, Text, VStack } from '@expo/ui/swift-ui';
-import { font, foregroundStyle, monospacedDigit, padding } from '@expo/ui/swift-ui/modifiers';
-import { createLiveActivity } from 'expo-widgets';
+import { Button, Circle, HStack, Image, RoundedRectangle, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui';
+import {
+  activityBackgroundTint,
+  buttonBorderShape,
+  buttonStyle,
+  controlSize,
+  font,
+  foregroundStyle,
+  frame,
+  kerning,
+  lineLimit,
+  monospacedDigit,
+  multilineTextAlignment,
+  padding,
+  renderingMode,
+  resizable,
+  tint,
+} from '@expo/ui/swift-ui/modifiers';
+import { createLiveActivity, type LiveActivityComponent } from 'expo-widgets';
 
 export type RecordingProps = {
-  /** When this run of listening started, in ms. The timer counts up from it on the lock screen by itself. */
+  /**
+   * When the clock would have started had it never been paused, in ms. The timer counts up from it
+   * by itself on the lock screen and in the Dynamic Island; the app never has to tick it.
+   */
   startedAt: number;
+  /** Set while paused: the clock stands still at this moment. */
+  pausedAt?: number | null;
   paused: boolean;
-  /** Notes written so far in this run. */
-  notes: number;
+  /** The meeting on the calendar right now, "Voice note", or "Taking notes". */
+  title: string;
+  /** One quiet line under the controls: "Listening", "2 notes written", "Paused by a call". */
+  detail: string;
+  /** Recording has stopped: the clock freezes and the card says the notes are being written. */
+  ended?: boolean;
+  /** The tent artwork (a file:// URI in the shared app group). The SF Symbol tent stands in until it's there. */
+  mark?: string | null;
 };
 
 /**
- * On the lock screen and in the Dynamic Island while Tentey is listening: a red waveform, "Taking notes"
- * and a running timer, so it's obvious at a glance that Tentey is still recording with the phone locked.
- * Runs in the widget extension: no hooks, no app state, everything it needs comes in through props.
+ * Tentey on the lock screen and in the Dynamic Island while it records: the tent in its black
+ * tile, "Tentey", the meeting's name and a running clock, with Pause and Stop right there (iOS 17+).
+ * Ink and paper like the app; the small red dot is the only colour. Runs in the widget extension:
+ * no hooks, no app state, no imports beyond Expo UI, everything comes in through props.
  */
-const RecordingView = (props: RecordingProps) => {
+// Typed through the const so the function itself has no annotations: its source is what runs in the extension.
+const RecordingView: LiveActivityComponent<RecordingProps> = (props, env) => {
   'widget';
-  const red = '#FF3B30';
-  const since = new Date(props.startedAt);
-  const status = props.paused ? 'Paused' : 'Taking notes';
-  const detail = props.notes === 0 ? 'Tentey is listening' : props.notes === 1 ? '1 note written' : `${props.notes} notes written`;
-  const clock = props.paused ? (
-    <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle('#8E8E93')]}>Paused</Text>
-  ) : (
-    <Text date={since} dateStyle="timer" modifiers={[font({ size: 15, weight: 'semibold' }), monospacedDigit(), foregroundStyle(red)]} />
+  const dark = env.colorScheme === 'dark';
+  const stale = Boolean(env.isStale) && !props.ended;
+  // Lock screen: paper in light mode, near-black in dark. The Dynamic Island is always black.
+  const paper = dark ? '#0B0B0C' : '#FFFFFF';
+  const ink = dark ? '#F3F3F0' : '#111110';
+  const soft = dark ? '#9A9A96' : '#62625D';
+  const faint = dark ? '#5E5E5B' : '#9C9C96';
+  const red = dark ? '#FF453A' : '#E5372C';
+  const islandInk = '#F3F3F0';
+  const islandSoft = '#8E8E8A';
+  const still = props.paused || props.ended || stale;
+
+  const status = props.ended ? 'Saved' : stale ? 'Stopped' : props.paused ? 'Paused' : 'Live';
+  const detail = props.ended ? 'Writing your notes' : stale ? 'Open Tentey to keep taking notes' : props.detail;
+
+  const mark = (color: string, width: number) =>
+    props.mark ? (
+      <Image uiImage={props.mark} modifiers={[resizable(), renderingMode('template'), foregroundStyle(color), frame({ width, height: Math.round(width * 0.8) })]} />
+    ) : (
+      <Image systemName="tent.fill" size={Math.round(width * 0.8)} color={color} />
+    );
+
+  const tile = (size: number, fill: string, on: string) => (
+    <ZStack modifiers={[frame({ width: size, height: size })]}>
+      <RoundedRectangle cornerRadius={Math.round(size * 0.28)} modifiers={[foregroundStyle(fill), frame({ width: size, height: size })]} />
+      {mark(on, Math.round(size * 0.56))}
+    </ZStack>
   );
+
+  const dot = (size: number) => <Circle modifiers={[foregroundStyle(still ? faint : red), frame({ width: size, height: size })]} />;
+
+  const clock = (size: number, color: string, width?: number) =>
+    stale ? (
+      <Text modifiers={[font({ size, weight: 'medium' }), foregroundStyle(faint)]}>--:--</Text>
+    ) : (
+      <Text
+        timerInterval={{ lower: new Date(props.startedAt), upper: new Date(props.startedAt + 24 * 3_600_000) }}
+        countsDown={false}
+        pauseTime={still && props.pausedAt ? new Date(props.pausedAt) : undefined}
+        modifiers={[
+          font({ size, weight: 'medium' }),
+          monospacedDigit(),
+          foregroundStyle(still ? soft : color),
+          multilineTextAlignment('trailing'),
+          frame({ width, alignment: 'trailing' }),
+        ]}
+      />
+    );
+
+  const controls = (color: string) =>
+    props.ended || stale ? null : (
+      <HStack spacing={8}>
+        <Button
+          target={props.paused ? 'resume' : 'pause'}
+          label={props.paused ? 'Resume' : 'Pause'}
+          systemImage={props.paused ? 'play.fill' : 'pause.fill'}
+          modifiers={[buttonStyle('bordered'), buttonBorderShape('capsule'), controlSize('small'), tint(color)]}
+        />
+        <Button target="stop" label="Stop" systemImage="stop.fill" modifiers={[buttonStyle('bordered'), buttonBorderShape('capsule'), controlSize('small'), tint(color)]} />
+      </HStack>
+    );
+
+  const eyebrow = (color: string) => (
+    <HStack spacing={6}>
+      {dot(6)}
+      <Text modifiers={[font({ size: 11, weight: 'semibold' }), kerning(1.1), foregroundStyle(color)]}>{`TENTEY  ·  ${status.toUpperCase()}`}</Text>
+    </HStack>
+  );
+
   return {
     banner: (
-      <HStack spacing={12} modifiers={[padding({ all: 16 })]}>
-        <Image systemName={props.paused ? 'pause.circle.fill' : 'waveform.circle.fill'} color={props.paused ? '#8E8E93' : red} />
-        <VStack alignment="leading" spacing={2}>
-          <Text modifiers={[font({ size: 16, weight: 'semibold' })]}>{`Tentey · ${status}`}</Text>
-          <Text modifiers={[font({ size: 13 }), foregroundStyle('#8E8E93')]}>{detail}</Text>
-        </VStack>
+      <VStack alignment="leading" spacing={12} modifiers={[padding({ horizontal: 18, vertical: 16 }), activityBackgroundTint(paper)]}>
+        <HStack spacing={12}>
+          {tile(40, ink, paper)}
+          <VStack alignment="leading" spacing={3}>
+            {eyebrow(soft)}
+            <Text modifiers={[font({ size: 17, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>{props.title}</Text>
+          </VStack>
+          <Spacer />
+          {clock(26, ink)}
+        </HStack>
+        <HStack spacing={8}>
+          <Text modifiers={[font({ size: 13 }), foregroundStyle(soft), lineLimit(1)]}>{detail}</Text>
+          <Spacer />
+          {controls(ink)}
+        </HStack>
+      </VStack>
+    ),
+    bannerSmall: (
+      <HStack spacing={8} modifiers={[padding({ all: 10 })]}>
+        {mark(ink, 18)}
+        <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>{props.title}</Text>
         <Spacer />
-        {clock}
+        {clock(13, ink)}
       </HStack>
     ),
-    compactLeading: <Image systemName="waveform" color={props.paused ? '#8E8E93' : red} />,
-    compactTrailing: clock,
-    minimal: <Image systemName="waveform" color={props.paused ? '#8E8E93' : red} />,
-    expandedLeading: <Image systemName="waveform.circle.fill" color={red} />,
-    expandedTrailing: clock,
-    expandedBottom: <Text modifiers={[font({ size: 14 }), foregroundStyle('#8E8E93')]}>{`${status} · ${detail}`}</Text>,
+    compactLeading: (
+      <HStack spacing={5} modifiers={[padding({ leading: 2 })]}>
+        {mark(islandInk, 18)}
+      </HStack>
+    ),
+    compactTrailing: (
+      <HStack spacing={5}>
+        {dot(6)}
+        {clock(14, islandInk, 44)}
+      </HStack>
+    ),
+    minimal: mark(islandInk, 17),
+    expandedLeading: (
+      <HStack spacing={0} modifiers={[padding({ leading: 4, top: 4 })]}>
+        {tile(38, islandInk, '#000000')}
+      </HStack>
+    ),
+    expandedTrailing: <HStack modifiers={[padding({ trailing: 4, top: 6 })]}>{clock(26, islandInk)}</HStack>,
+    expandedCenter: (
+      <VStack alignment="leading" spacing={2} modifiers={[padding({ top: 4 })]}>
+        {eyebrow(islandSoft)}
+        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(islandInk), lineLimit(1)]}>{props.title}</Text>
+      </VStack>
+    ),
+    expandedBottom: (
+      <HStack spacing={8} modifiers={[padding({ horizontal: 4, top: 6 })]}>
+        <Text modifiers={[font({ size: 13 }), foregroundStyle(islandSoft), lineLimit(1)]}>{detail}</Text>
+        <Spacer />
+        {controls(islandInk)}
+      </HStack>
+    ),
   };
 };
 

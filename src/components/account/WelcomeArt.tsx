@@ -27,7 +27,7 @@ export function WelcomeArt() {
   return (
     <View style={styles.stage} accessible accessibilityLabel="A meeting being recorded, its to-dos, and the follow-up email sent">
       {/* the meeting, recording */}
-      <Animated.View entering={FadeInDown.duration(520).delay(80)} style={[styles.card, styles.rec, card, { transform: [{ rotate: '-3deg' }] }]}>
+      <Animated.View entering={FadeInDown.duration(360).delay(40)} style={[styles.card, styles.rec, card, { transform: [{ rotate: '-3deg' }] }]}>
         <View style={styles.row}>
           <View style={[styles.live, { backgroundColor: colors.live }]} />
           <T variant="mono" tone="secondary">REC 18:42</T>
@@ -38,7 +38,7 @@ export function WelcomeArt() {
       </Animated.View>
 
       {/* the to-dos it made */}
-      <Animated.View entering={FadeInDown.duration(520).delay(240)} style={[styles.card, styles.todos, card, { transform: [{ rotate: '2.5deg' }] }]}>
+      <Animated.View entering={FadeInDown.duration(360).delay(120)} style={[styles.card, styles.todos, card, { transform: [{ rotate: '2.5deg' }] }]}>
         <T variant="overline" tone="tertiary">To-dos</T>
         <Todo done label="Send the quote" who="Maya" />
         <Todo done label="Book security" who="Jon" />
@@ -46,7 +46,7 @@ export function WelcomeArt() {
       </Animated.View>
 
       {/* the follow-up, sent */}
-      <Animated.View entering={FadeInDown.duration(520).delay(420)} style={[styles.sent, { backgroundColor: colors.text, transform: [{ rotate: '-4deg' }] }]}>
+      <Animated.View entering={FadeInDown.duration(360).delay(200)} style={[styles.sent, { backgroundColor: colors.text, transform: [{ rotate: '-4deg' }] }]}>
         <Send size={14} color={colors.bg} strokeWidth={2.2} />
         <T variant="subhead" style={{ color: colors.bg }}>Follow-up sent</T>
       </Animated.View>

@@ -1,14 +1,20 @@
 import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { Rich } from '@/components/notes/Rich';
 import { PressableScale, T } from '@/components/ui';
 import { Check, Mail, Users, X } from '@/components/ui/icons';
 import { noteTodos } from '@/domain/blocks';
+import { todoOwner } from '@/features/listen/writeUp';
+import { cancelTodo } from '@/services/notify';
 import { useNotes } from '@/state/notes';
 import { useTheme } from '@/theme/ThemeProvider';
+import { radius } from '@/theme/tokens';
+
+import { fadeIn } from './Rise';
 
 const FRESH_MS = 18 * 3_600_000;
 
@@ -20,6 +26,7 @@ export function AfterMeeting() {
   const { colors } = useTheme();
   const notes = useNotes((s) => s.notes);
   const update = useNotes((s) => s.update);
+  const toggleTodo = useNotes((s) => s.toggleTodo);
   const note = useMemo(
     () =>
       notes
@@ -35,7 +42,7 @@ export function AfterMeeting() {
   const ago = mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} hr ago`;
 
   return (
-    <View style={[styles.card, { backgroundColor: ink }]}>
+    <Animated.View entering={fadeIn} style={[styles.card, { backgroundColor: ink }]}>
       <View style={styles.top}>
         <TentTile size={30} inverted />
         <View style={{ flex: 1 }}>
@@ -53,19 +60,32 @@ export function AfterMeeting() {
 
       {open.length ? (
         <View style={{ gap: 8 }}>
-          {open.slice(0, 3).map((t) => (
-            <View key={t.id} style={styles.item}>
-              <View style={[styles.box, { borderColor: onInk }]}>
-                <Check size={10} color={ink} />
+          {open.slice(0, 3).map((t) => {
+            const owner = todoOwner(t.text, note.people);
+            return (
+              <View key={t.id} style={styles.item}>
+                <PressableScale
+                  haptic="tick"
+                  hitSlop={10}
+                  onPress={() => (toggleTodo(note.id, t.id), void cancelTodo(t.id))}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: false }}
+                  accessibilityLabel={`Done: ${t.text}`}
+                  style={[styles.box, { borderColor: onInk }]}
+                >
+                  <Check size={10} color={ink} />
+                </PressableScale>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Rich text={t.text} variant="callout" numberOfLines={2} style={{ color: onInk }} />
+                  {owner ? (
+                    <T variant="caption" style={{ color: onInk, opacity: 0.55 }}>
+                      {owner}
+                    </T>
+                  ) : null}
+                </View>
               </View>
-              <Rich text={t.text} variant="callout" numberOfLines={2} style={{ color: onInk, flex: 1 }} />
-              {t.due ? (
-                <T variant="caption" style={{ color: onInk, opacity: 0.55 }}>
-                  {t.due}
-                </T>
-              ) : null}
-            </View>
-          ))}
+            );
+          })}
           {open.length > 3 ? (
             <T variant="caption" style={{ color: onInk, opacity: 0.55 }}>
               +{open.length - 3} more
@@ -87,12 +107,12 @@ export function AfterMeeting() {
           <Users size={18} color={onInk} strokeWidth={1.8} />
         </PressableScale>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 24, borderCurve: 'continuous', padding: 18, gap: 16 },
+  card: { borderRadius: radius.lg, borderCurve: 'continuous', padding: 18, gap: 16 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   item: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   box: { width: 16, height: 16, borderRadius: 5, borderWidth: 1.5, marginTop: 3, opacity: 0.6, alignItems: 'center', justifyContent: 'center' },

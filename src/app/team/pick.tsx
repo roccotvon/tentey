@@ -8,9 +8,9 @@ import { postMessage } from '@/services/social';
 import { useNotes } from '@/state/notes';
 import { toast, useUI } from '@/state/ui';
 
-/** Pick one of your notes to drop into a team's thread, or (`to=ask`) to send Tentey. */
+/** Pick one of your notes to drop into a team's channel (`channel`; none is General), or (`to=ask`) to send Tentey. */
 export default function PickNote() {
-  const { id, to } = useLocalSearchParams<{ id?: string; to?: string }>();
+  const { id, to, channel } = useLocalSearchParams<{ id?: string; to?: string; channel?: string }>();
   const notes = useNotes((s) => s.notes);
   const [busy, setBusy] = useState(false);
   const ready = useMemo(() => notes.filter((n) => n.status === 'ready').sort((a, b) => b.startedAt - a.startedAt).slice(0, 40), [notes]);
@@ -31,7 +31,7 @@ export default function PickNote() {
               if (busy || !id) return;
               setBusy(true);
               try {
-                await postMessage(id, '', n);
+                await postMessage(id, '', n, undefined, channel || null);
                 router.back();
               } catch (e) {
                 toast(e instanceof Error ? e.message : 'Couldn’t share it', { tone: 'warn' });

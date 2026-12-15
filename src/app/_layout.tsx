@@ -8,7 +8,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { SplashOverlay } from '@/components/brand/SplashOverlay';
 import { RecordingPill } from '@/components/listen/RecordingPill';
-import { Toast } from '@/components/ui';
+import { DialogHost, Toast } from '@/components/ui';
 import { ListenerHost } from '@/features/listen/listener';
 import { setCurrentPath, useNotificationRouting } from '@/services/notify';
 import { registerPush } from '@/services/push';
@@ -73,6 +73,7 @@ function Navigator() {
       <ListenerHost />
       <RecordingPill />
       <Toast />
+      <DialogHost />
       <AppLock />
       <SplashOverlay />
     </NavThemeProvider>

@@ -8,7 +8,7 @@ import { config } from '@/lib/config';
 import { useSettings } from '@/state/settings';
 
 import { supabase } from './auth';
-import { mergeIfSame, notifyTeam } from './cloud';
+import { callAgent, mergeIfSame, notifyTeam } from './cloud';
 
 /**
  * People and Teams. Everyone has an @username; a Team is a group of people who share notes and
@@ -38,7 +38,15 @@ export type TeamMessage = {
   pinned_by: string | null;
   /** A reply under a pinned or replied-to message. */
   reply_to: string | null;
+  /** The channel it was posted in; null is General. A reply is always in its parent's channel. */
+  channel_id: string | null;
 };
+
+/** A channel inside a team, like #design. Every team also has General, which isn't a row (channel id null). */
+export type Channel = { id: string; team_id: string; name: string; created_by: string | null; created_at: string };
+
+/** Which part of a team's messages to load: one channel (null is General), or one message and its replies. */
+export type ThreadScope = { channel: string | null } | { parent: string };
 
 /** An emoji reaction on a message, from a teammate (user_id) or an agent (agent). */
 export type Reaction = { id: string; message_id: string; user_id: string | null; agent: AgentId | null; emoji: string };
@@ -46,18 +54,39 @@ export type Reaction = { id: string; message_id: string; user_id: string | null;
 /** The quick-pick row on long-press. Any emoji works; these are the ones people reach for. */
 export const QUICK_REACTIONS = ['❤️', '👍', '😂', '🔥', '🎉', '👀'] as const;
 
-/** Agents a team can call into its thread with @name. The server does the work (server/lib/agents.ts). */
+/** Agents a team can call into a channel from the Tentey button. The server does the work (server/lib/agents.ts). */
 export const AGENTS = [
   { id: 'tentey', name: 'Tentey', job: 'Answers from the shared notes' },
   { id: 'recap', name: 'Recap', job: 'Catches everyone up' },
   { id: 'draft', name: 'Draft', job: 'Writes the follow-up email' },
 ] as const;
 export type AgentId = (typeof AGENTS)[number]['id'];
+export const agentName = (id: AgentId) => AGENTS.find((a) => a.id === id)?.name ?? 'Tentey';
 
-/** The agent a message calls (its first @name), if any. */
-export function calledAgent(body: string): AgentId | null {
-  const m = body.toLowerCase().match(/(?:^|\s)@(tentey|recap|draft)\b/);
-  return (m?.[1] as AgentId | undefined) ?? null;
+/**
+ * The Tentey button's menu. Each sends what you typed to that agent, or, with nothing typed, posts
+ * `request` for you (Ask asks for a question instead). `where` is "channel" or "thread".
+ */
+export const AGENT_ACTIONS: { agent: AgentId; label: (where: string) => string; request: ((where: string) => string) | null }[] = [
+  { agent: 'tentey', label: () => 'Ask Tentey about this', request: null },
+  { agent: 'recap', label: (where) => `Recap this ${where}`, request: (where) => `Recap this ${where}` },
+  { agent: 'draft', label: () => 'Draft a follow-up', request: () => 'Draft a follow-up email' },
+];
+
+/**
+ * Posts `body` as your message (in `channelId`, or under `replyTo`) and calls `agent` to answer it.
+ * Resolves once the agent has replied; the reply itself arrives through the live feed.
+ */
+export async function askAgent(
+  teamId: string,
+  agent: AgentId,
+  body: string,
+  where: { channelId?: string | null; replyTo?: string },
+  about?: string,
+): Promise<void> {
+  const messageId = await postMessage(teamId, body, undefined, where.replyTo, where.channelId ?? null);
+  await callAgent(teamId, messageId, { agent, about });
+  track('agent_called', { agent });
 }
 
 export const USERNAME = /^[a-z0-9_.]{3,20}$/;
@@ -252,17 +281,146 @@ export async function teamActivity(teamIds: string[]): Promise<Record<string, Te
   return out;
 }
 
-// ---------- the thread ----------
+// ---------- channels ----------
 
-export async function loadThread(teamId: string, limit = 300): Promise<TeamMessage[]> {
+/** What General is called in the app. It's the team's default channel and can't be renamed or deleted. */
+export const GENERAL = 'general';
+
+/** A channel name as people type it ("#Design team") into the form it's kept in ("design-team"). */
+export function cleanChannelName(s: string): string {
+  return s
+    .trim()
+    .replace(/^#+/, '')
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9_-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+}
+
+/** Why a name won't do, or null when it's fine. */
+export function channelNameProblem(name: string, existing: Channel[], self?: string): string | null {
+  if (!name) return 'Use letters or numbers.';
+  if (name === GENERAL) return 'Every team already has #general.';
+  if (existing.some((c) => c.name.toLowerCase() === name && c.id !== self)) return `There’s already a #${name}.`;
+  return null;
+}
+
+/** Who may rename or delete a channel: whoever made it, and the team's owner. */
+export const canManageChannel = (c: Channel, team: Pick<Team, 'role'> | undefined, me: string | undefined) =>
+  Boolean(me && (c.created_by === me || team?.role === 'owner'));
+
+export async function loadChannels(teamId: string): Promise<Channel[]> {
+  const { data, error } = await supabase.from('team_channels').select('id, team_id, name, created_by, created_at').eq('team_id', teamId).order('created_at');
+  if (error) fail(error, 'Couldn’t load the channels.');
+  return (data ?? []) as Channel[];
+}
+
+export async function createChannel(teamId: string, raw: string, existing: Channel[] = []): Promise<Channel> {
+  const name = cleanChannelName(raw);
+  const problem = channelNameProblem(name, existing);
+  if (problem) throw new Error(problem);
+  const { data, error } = await supabase.from('team_channels').insert({ team_id: teamId, name }).select('id, team_id, name, created_by, created_at').single();
+  if (error?.code === '23505') throw new Error(`There’s already a #${name}.`);
+  if (error || !data) return fail(error, 'Couldn’t make the channel.');
+  track('channel_created');
+  return data as Channel;
+}
+
+export async function renameChannel(channel: Channel, raw: string, existing: Channel[] = []): Promise<string> {
+  const name = cleanChannelName(raw);
+  const problem = channelNameProblem(name, existing, channel.id);
+  if (problem) throw new Error(problem);
+  const { error } = await supabase.from('team_channels').update({ name }).eq('id', channel.id);
+  if (error?.code === '23505') throw new Error(`There’s already a #${name}.`);
+  if (error) fail(error, 'Couldn’t rename the channel.');
+  return name;
+}
+
+/** Deletes a channel and everything said in it, for everyone. */
+export async function deleteChannel(id: string): Promise<void> {
+  const { error } = await supabase.from('team_channels').delete().eq('id', id);
+  if (error) fail(error, 'Couldn’t delete the channel.');
+}
+
+/** A team's channels, live: created, renamed and deleted ones show up for everyone. */
+export function useChannels(teamId: string | undefined) {
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!teamId) return;
+    let alive = true;
+    setChannels([]);
+    setLoaded(false);
+    loadChannels(teamId)
+      .then((c) => alive && setChannels(c))
+      .catch(() => {})
+      .finally(() => alive && setLoaded(true));
+    const sub = supabase
+      .channel(`channels:${teamId}:${Math.random().toString(36).slice(2)}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_channels', filter: `team_id=eq.${teamId}` }, (p) => {
+        const c = p.new as Channel;
+        if (alive) setChannels((cur) => (cur.some((x) => x.id === c.id) ? cur : [...cur, c]));
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_channels', filter: `team_id=eq.${teamId}` }, (p) => {
+        const c = p.new as Channel;
+        if (alive) setChannels((cur) => cur.map((x) => (x.id === c.id ? c : x)));
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'team_channels' }, (p) => {
+        const id = (p.old as { id?: string }).id;
+        if (alive && id) setChannels((cur) => cur.filter((x) => x.id !== id));
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      void supabase.removeChannel(sub);
+    };
+  }, [teamId]);
+  /** Shows a change you just made at once; the live feed confirms it. */
+  const local = {
+    add: (c: Channel) => setChannels((cur) => (cur.some((x) => x.id === c.id) ? cur : [...cur, c])),
+    rename: (id: string, name: string) => setChannels((cur) => cur.map((x) => (x.id === id ? { ...x, name } : x))),
+    remove: (id: string) => setChannels((cur) => cur.filter((x) => x.id !== id)),
+  };
+  return { channels, loaded, local };
+}
+
+// ---------- shared notes ----------
+
+/** Notes from a meeting or a call: what the Meetings view lists. */
+export const isMeeting = (n: SharedNote) => n.kind === 'meeting' || n.kind === 'call';
+
+/** Every note shared into a team, in any channel, newest first. */
+export async function loadSharedNotes(teamId: string, limit = 200): Promise<TeamMessage[]> {
   const { data, error } = await supabase
     .from('team_messages')
-    .select('id, team_id, author, agent, body, note, created_at, pinned_at, pinned_by, reply_to')
+    .select(MESSAGE_COLUMNS)
     .eq('team_id', teamId)
+    .not('note', 'is', null)
     .order('created_at', { ascending: false })
     .limit(limit);
+  if (error) fail(error, 'Couldn’t load the shared notes.');
+  const list = (data ?? []) as unknown as TeamMessage[];
+  await profilesById(list.flatMap((m) => (m.author ? [m.author] : [])));
+  return list;
+}
+
+// ---------- the thread ----------
+
+const MESSAGE_COLUMNS = 'id, team_id, author, agent, body, note, created_at, pinned_at, pinned_by, reply_to, channel_id';
+
+const inScope = (m: TeamMessage, scope: ThreadScope) =>
+  'parent' in scope ? m.id === scope.parent || m.reply_to === scope.parent : (m.channel_id ?? null) === scope.channel;
+
+/** One channel's latest messages (with the replies under them), or one message and its replies; oldest first. */
+export async function loadThread(teamId: string, scope: ThreadScope, limit = 300): Promise<TeamMessage[]> {
+  let q = supabase.from('team_messages').select(MESSAGE_COLUMNS).eq('team_id', teamId);
+  if ('parent' in scope) q = q.or(`id.eq.${scope.parent},reply_to.eq.${scope.parent}`);
+  else q = scope.channel ? q.eq('channel_id', scope.channel) : q.is('channel_id', null);
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(limit);
   if (error) fail(error, 'Couldn’t load the thread.');
-  const list = ((data ?? []) as TeamMessage[]).reverse();
+  const list = ((data ?? []) as unknown as TeamMessage[]).reverse();
   await profilesById(list.flatMap((m) => (m.author ? [m.author] : [])));
   return list;
 }
@@ -274,12 +432,16 @@ export async function deleteMessage(id: string): Promise<void> {
   hidden.setState((s) => ({ ids: new Set(s.ids).add(id) }));
 }
 
-/** Posts to the thread (or, with replyTo, under a message) and returns the new message's id. */
-export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string): Promise<string> {
+/**
+ * Posts to a channel (`channelId`; none is General) or, with replyTo, under a message (where it
+ * takes that message's channel), and returns the new message's id.
+ */
+export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null): Promise<string> {
   const snapshot: SharedNote | null = note
     ? { id: note.id, title: note.title, summary: note.summary, kind: note.kind, startedAt: note.startedAt, endedAt: note.endedAt, people: note.people, folder: note.folder, blocks: note.blocks, banner: note.banner?.kind === 'photo' ? undefined : note.banner }
     : null;
-  const { data, error } = await supabase.from('team_messages').insert({ team_id: teamId, body: body.trim(), note: snapshot, reply_to: replyTo ?? null }).select('id').single();
+  const row = { team_id: teamId, body: body.trim(), note: snapshot, reply_to: replyTo ?? null, ...(channelId && !replyTo ? { channel_id: channelId } : {}) };
+  const { data, error } = await supabase.from('team_messages').insert(row).select('id').single();
   if (error || !data) return fail(error, 'Couldn’t send that.');
   notifyTeam(teamId, data.id as string);
   if (note) {
@@ -290,21 +452,30 @@ export async function postMessage(teamId: string, body: string, note?: Note, rep
   return data.id as string;
 }
 
-/** The team thread, live: loads it, then appends messages as teammates post. */
-export function useThread(teamId: string | undefined) {
+/**
+ * A channel of a team (or one message and its replies), live: loads it, then appends messages as
+ * teammates post. Switching channels reloads.
+ */
+export function useThread(teamId: string | undefined, scope: ThreadScope) {
   const [messages, setMessages] = useState<TeamMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const scopeKey = 'parent' in scope ? `p:${scope.parent}` : `c:${scope.channel ?? GENERAL}`;
   useEffect(() => {
     if (!teamId) return;
+    const s: ThreadScope = scopeKey.startsWith('p:') ? { parent: scopeKey.slice(2) } : { channel: scopeKey === `c:${GENERAL}` ? null : scopeKey.slice(2) };
     let alive = true;
-    loadThread(teamId)
+    setMessages([]);
+    setLoading(true);
+    loadThread(teamId, s)
       .then((m) => alive && setMessages(m))
       .catch(() => {})
       .finally(() => alive && setLoading(false));
     const channel = supabase
-      .channel(`team:${teamId}`)
+      // A unique topic per screen, so a reply view and the chat under it don't share (and close) one.
+      .channel(`team:${teamId}:${scopeKey}:${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_messages', filter: `team_id=eq.${teamId}` }, async (p) => {
-        const m = p.new as TeamMessage;
+        const m = { channel_id: null, ...(p.new as Partial<TeamMessage>) } as TeamMessage;
+        if (!inScope(m, s)) return;
         if (m.author) await profilesById([m.author]);
         if (alive) setMessages((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
       })
@@ -322,7 +493,7 @@ export function useThread(teamId: string | undefined) {
       alive = false;
       void supabase.removeChannel(channel);
     };
-  }, [teamId]);
+  }, [teamId, scopeKey]);
   const pin = async (messageId: string, on: boolean) => {
     // Show it right away; the live feed confirms.
     setMessages((cur) => cur.map((x) => (x.id === messageId ? { ...x, pinned_at: on ? new Date().toISOString() : null } : x)));
@@ -350,7 +521,7 @@ function useReactions(teamId: string | undefined) {
       .limit(2000)
       .then(({ data }) => alive && data && setReactions(data as Reaction[]));
     const channel = supabase
-      .channel(`reactions:${teamId}`)
+      .channel(`reactions:${teamId}:${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_reactions', filter: `team_id=eq.${teamId}` }, (p) => {
         const r = p.new as Reaction;
         if (alive) setReactions((cur) => [r, ...cur.filter((x) => x.id !== r.id && !(x.id.startsWith('local-') && x.message_id === r.message_id && x.emoji === r.emoji && x.user_id === r.user_id))]);

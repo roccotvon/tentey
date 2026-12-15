@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 
 import { LENGTHS, lengthLabel, Stepper } from '@/components/calendar/Stepper';
 import { Button, Chip, PageHeader, SheetScreen, T } from '@/components/ui';
@@ -9,6 +9,7 @@ import { addEvent, deleteEvent, lastPlacement, updateEvent, useCalendar } from '
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { type as typeScale } from '@/theme/tokens';
+import { alert } from '@/lib/dialog';
 
 
 /** Add an event, or change or cancel one of yours. Changes go straight to the real calendar. */
@@ -31,6 +32,8 @@ export default function EventSheet() {
   const [minutes, setMinutes] = useState(existing ? Math.max(5, Math.round((existing.end - existing.start) / 60_000)) : 30);
   const [busy, setBusy] = useState(false);
   const readOnly = Boolean(existing && (!existing.editable || !existing.eventId));
+  // Which calendar, and for a connected account which service, so it's clear where a change goes.
+  const where = existing ? [existing.calendar, existing.source === 'google' ? 'Google Calendar' : existing.source === 'microsoft' ? 'Outlook' : ''].filter(Boolean).join(' · ') : undefined;
 
   const shiftDay = (n: number) => setStart((d) => {
     const k = addDays(toDateKey(d), n);
@@ -45,7 +48,10 @@ export default function EventSheet() {
     try {
       const end = new Date(start.getTime() + minutes * 60_000);
       if (existing?.eventId) await updateEvent(existing.eventId, { title: title.trim(), start, end });
-      else if (!(await addEvent({ title: title.trim(), start, end }))) throw new Error('no calendar');
+      else if (!(await addEvent({ title: title.trim(), start, end }))) {
+        toast('Connect a calendar first', { tone: 'warn' });
+        return;
+      }
       toast(existing ? 'Event updated' : lastPlacement() ? `Added to ${lastPlacement()!.calendar}` : 'Added to your calendar');
       router.back();
     } catch {
@@ -56,7 +62,7 @@ export default function EventSheet() {
   };
 
   const cancel = () =>
-    Alert.alert('Delete this event?', 'It’s removed from your calendar for everyone who sees that calendar.', [
+    alert('Delete this event?', 'It’s removed from your calendar for everyone who sees that calendar.', [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Delete',
@@ -75,7 +81,7 @@ export default function EventSheet() {
 
   return (
     <SheetScreen gap={18}>
-      <PageHeader close title={existing ? (readOnly ? 'Event' : 'Edit event') : 'New event'} sub={existing?.calendar} />
+      <PageHeader close title={existing ? (readOnly ? 'Event' : 'Edit event') : 'New event'} sub={where} />
       <TextInput
         value={title}
         onChangeText={setTitle}
