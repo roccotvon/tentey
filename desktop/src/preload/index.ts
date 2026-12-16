@@ -1,7 +1,23 @@
 import { clipboard, contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
 export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
-export type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean };
+export type Guest = { name: string; email: string; you: boolean; organizer: boolean; reply: 'accepted' | 'declined' | 'tentative' | 'needsAction' };
+export type GEvent = {
+  id: string;
+  title: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  calendar: string;
+  color: string | null;
+  location: string | null;
+  free?: boolean;
+  people?: string[];
+  notes?: string | null;
+  link?: string | null;
+  join?: string | null;
+  guests?: Guest[];
+};
 export type GcalResult<T> = { ok: true; value: T } | { ok: false; code?: string; message: string };
 export type AiResult<T> = { ok: true; value: T } | { ok: false; status: number; code?: string; message: string };
 

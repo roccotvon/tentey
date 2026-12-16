@@ -138,7 +138,7 @@ export function App() {
         {PANES.map(({ id }) => (
           <section key={id} className={`pane fade ${id === 'schedule' || id === 'notes' || id === 'ask' || id === 'chats' || id === 'docs' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
             {id === 'schedule' ? (
-              <Schedule userId={userId!} me={profile?.username ?? ''} />
+              <Schedule userId={userId!} me={profile?.username ?? ''} active={view === 'schedule'} />
             ) : id === 'notes' ? (
               <Notes reloadKey={notesKey + (view === 'notes' ? 1 : 0)} />
             ) : id === 'home' ? (

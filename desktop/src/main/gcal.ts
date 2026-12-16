@@ -5,7 +5,23 @@ import { googleAccess, googleConnect, googleDisconnect, googleEmail, googleStatu
  * straight from Google and nothing about them is sent to Tentey's servers. Only the busy times go
  * to Find a time, and only if you share them, the same as on the phone.
  */
-export type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean; people?: string[] };
+export type Guest = { name: string; email: string; you: boolean; organizer: boolean; reply: 'accepted' | 'declined' | 'tentative' | 'needsAction' };
+export type GEvent = {
+  id: string;
+  title: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  calendar: string;
+  color: string | null;
+  location: string | null;
+  free?: boolean;
+  people?: string[];
+  notes?: string | null;
+  link?: string | null;
+  join?: string | null;
+  guests?: Guest[];
+};
 
 export const gcalStatus = () => googleStatus('calendar');
 export const gcalConnect = (hint?: string) => googleConnect('calendar', hint);
@@ -20,7 +36,39 @@ async function api<T>(path: string, tok: string): Promise<T> {
 }
 
 type GCal = { id: string; summary?: string; backgroundColor?: string; selected?: boolean; accessRole?: string; primary?: boolean };
-type GItem = { id: string; status?: string; summary?: string; location?: string; transparency?: string; attendees?: { email?: string; displayName?: string; self?: boolean; resource?: boolean }[]; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string } };
+type GItem = {
+  id: string;
+  status?: string;
+  summary?: string;
+  description?: string;
+  location?: string;
+  transparency?: string;
+  htmlLink?: string;
+  hangoutLink?: string;
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
+  organizer?: { email?: string; displayName?: string; self?: boolean };
+  attendees?: { email?: string; displayName?: string; self?: boolean; resource?: boolean; organizer?: boolean; responseStatus?: string }[];
+  start?: { date?: string; dateTime?: string };
+  end?: { date?: string; dateTime?: string };
+};
+
+/** Google sends descriptions as light HTML; the detail card shows plain text. */
+const plainText = (html: string) =>
+  html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 4000);
+/** The link to join the call: Meet, or the first video entry (Zoom and Teams add-ons). */
+const joinLink = (e: GItem) => e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? null;
 
 /** Your events between two times, from every calendar you show in Google Calendar. */
 export async function gcalEvents(from: number, to: number): Promise<GEvent[]> {
@@ -53,6 +101,12 @@ export async function gcalEvents(from: number, to: number): Promise<GEvent[]> {
       location: e.location ?? null,
       ...(e.transparency === 'transparent' ? { free: true } : {}),
       people: (e.attendees ?? []).filter((a) => !a.self && !a.resource).map((a) => a.displayName?.trim() || (a.email ?? '').split('@')[0] || '').filter(Boolean),
+      notes: e.description ? plainText(e.description) : null,
+      link: e.htmlLink ?? null,
+      join: joinLink(e),
+      guests: (e.attendees ?? [])
+        .filter((a) => !a.resource)
+        .map((a) => ({ name: a.displayName?.trim() || '', email: a.email ?? '', you: !!a.self, organizer: !!a.organizer, reply: (a.responseStatus ?? 'needsAction') as Guest['reply'] })),
     });
   }
   return out.sort((a, b) => a.start - b.start);

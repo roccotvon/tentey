@@ -1,19 +1,38 @@
-import { AtSign, Check, ChevronLeft, ChevronRight, Copy, Loader2, Lock, Search } from 'lucide-react';
-import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AtSign, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, Lock, MapPin, Search, Users, Video, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { GoogleLogo } from '@/components/ProviderLogos';
 import { ShareChoice } from '@/components/ShareChoice';
 import { connectGoogle as connectKind, disconnectGoogle as disconnectKind, refreshConnections, useConnections } from '@/lib/connections';
+import { busyHours, layoutDay } from '@/lib/calLayout';
 import { ago, AHEAD_DAYS, busyOf, clock, dayLabel, range, findPeople, freeWindows, type Mine, type Person, publishBusy, type Span, type TheirTimes } from '@/lib/freeBusy';
 
-type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean };
+type Guest = { name: string; email: string; you: boolean; organizer: boolean; reply: 'accepted' | 'declined' | 'tentative' | 'needsAction' };
+type GEvent = {
+  id: string;
+  title: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  calendar: string;
+  color: string | null;
+  location: string | null;
+  free?: boolean;
+  notes?: string | null;
+  link?: string | null;
+  join?: string | null;
+  guests?: Guest[];
+};
+const REPLY: Record<Guest['reply'], string> = { accepted: 'Going', declined: 'Declined', tentative: 'Maybe', needsAction: 'No reply yet' };
 
 const LENGTHS = [15, 30, 60];
 const lengthLabel = (m: number) => (m < 60 ? `${m} min` : '1 hr');
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-/** Pixels per hour in the week grid. */
+/** Pixels per hour in the week grid before it's fitted to the window. */
 const HOUR = 48;
+/** The most you can zoom in, in pixels per hour. */
+const MAX_HOUR = 160;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 /** Midnight at the start of the Monday of the week holding `ms`. */
@@ -47,14 +66,14 @@ function weekTitle(start: number): string {
 }
 
 /** The parts of `spans` that fall on the day starting at `day`, as offsets in the column. */
-function onDay(spans: Span[], day: number): { top: number; height: number; s: number; e: number }[] {
+function onDay(spans: Span[], day: number, hour: number): { top: number; height: number; s: number; e: number }[] {
   const end = day + DAY_MS;
   return spans
     .filter(([s, e]) => e > day && s < end)
     .map(([s, e]) => {
       const a = Math.max(s, day);
       const b = Math.min(e, end);
-      return { top: ((a - day) / HOUR_MS) * HOUR, height: Math.max(((b - a) / HOUR_MS) * HOUR, 10), s: a, e: b };
+      return { top: ((a - day) / HOUR_MS) * hour, height: Math.max(((b - a) / HOUR_MS) * hour, 18), s: a, e: b };
     });
 }
 
@@ -63,7 +82,7 @@ function onDay(spans: Span[], day: number): { top: number; height: number; s: nu
  * their busy times join yours on the calendar, with the times you're both free marked out.
  * You only ever see when they're busy, never what it is. Click a free time to copy it.
  */
-export function Schedule({ userId, me }: { userId: string; me: string }) {
+export function Schedule({ userId, me, active }: { userId: string; me: string; active: boolean }) {
   // ----- the calendar -----
   const [week, setWeek] = useState(() => mondayOf(Date.now()));
   const [now, setNow] = useState(() => Date.now());
@@ -72,10 +91,25 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
     return () => clearInterval(t);
   }, []);
   const body = useRef<HTMLDivElement>(null);
-  // Open on the working day, a little before 9.
+  const calRef = useRef<HTMLElement>(null);
+  // ----- zoom: the day fits the window; Ctrl+scroll, a pinch or the buttons zoom in and out -----
+  const [hourPx, setHourPx] = useState(HOUR);
+  const hourRef = useRef(hourPx);
+  hourRef.current = hourPx;
+  const [bodyH, setBodyH] = useState(0);
+  const zoomed = useRef(false);
+  const anchor = useRef<{ t: number; y: number } | null>(null);
   useLayoutEffect(() => {
-    if (body.current) body.current.scrollTop = HOUR * 7.5;
+    const el = body.current;
+    if (!el) return;
+    const measure = () => setBodyH(el.clientHeight);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
+  /** Pixels per hour with the whole day on screen: as far out as it zooms. */
+  const fitAll = bodyH ? (bodyH - 10) / 24 : 20;
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
   const thisWeek = mondayOf(now);
   const lastWeek = mondayOf(now + AHEAD_DAYS * DAY_MS);
@@ -181,6 +215,100 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
   }, [them, myBusy, minutes, now]);
   const freeSpans = useMemo(() => free.flatMap((d) => d.windows), [free]);
 
+  // The hours that matter this week, fitted to the window until you zoom yourself.
+  const hours = useMemo(
+    () => busyHours([...(gcal.email ? timed.map((e) => [e.start, e.end] as Span) : myBusy), ...theirBusy, ...freeSpans], week),
+    [gcal.email, timed, myBusy, theirBusy, freeSpans, week],
+  );
+  const scrollTo = (t: number, y = 0) => {
+    const el = body.current;
+    if (el) el.scrollTop = t * hourRef.current - y;
+  };
+  const fit = useCallback(() => {
+    if (!bodyH) return;
+    zoomed.current = false;
+    const px = Math.max(fitAll, (bodyH - 10) / (hours[1] - hours[0]));
+    if (Math.abs(px - hourRef.current) < 0.01) return scrollTo(hours[0]);
+    anchor.current = { t: hours[0], y: 0 };
+    setHourPx(px);
+  }, [bodyH, fitAll, hours]);
+  useLayoutEffect(() => {
+    if (!zoomed.current) fit();
+  }, [fit]);
+  // While zooming, the time under the pointer (or the middle) stays where it is.
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    if (!a) return;
+    anchor.current = null;
+    scrollTo(a.t, a.y);
+  }, [hourPx]);
+  const zoomTo = useCallback(
+    (px: number, y?: number) => {
+      const el = body.current;
+      if (!el) return;
+      const next = Math.min(MAX_HOUR, Math.max(fitAll, px));
+      if (Math.abs(next - hourRef.current) < 0.01) return;
+      const at = y ?? el.clientHeight / 2;
+      anchor.current = { t: (el.scrollTop + at) / hourRef.current, y: at };
+      zoomed.current = true;
+      setHourPx(next);
+    },
+    [fitAll],
+  );
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    // A trackpad pinch arrives as Ctrl+wheel too.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomTo(hourRef.current * Math.exp(-e.deltaY * 0.004), e.clientY - el.getBoundingClientRect().top);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [zoomTo]);
+
+  // ----- an event, opened -----
+  const [openEv, setOpenEv] = useState<{ ev: GEvent; left: number; top: number; maxHeight: number } | null>(null);
+  const openEvent = (ev: GEvent, el: HTMLElement) => {
+    const c = calRef.current?.getBoundingClientRect();
+    if (!c) return;
+    const r = el.getBoundingClientRect();
+    const W = 320;
+    const left = r.right + W + 12 < c.right ? r.right - c.left + 8 : Math.max(8, r.left - c.left - W - 8);
+    const top = Math.min(Math.max(r.top - c.top, 8), Math.max(8, c.height - 320));
+    setOpenEv((o) => (o?.ev.id === ev.id ? null : { ev, left, top, maxHeight: c.height - top - 12 }));
+  };
+  useEffect(() => setOpenEv(null), [week]);
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') return setOpenEv(null);
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key === '=' || e.key === '+' || e.code === 'Equal') {
+        e.preventDefault();
+        zoomTo(hourRef.current * 1.3);
+      } else if (e.key === '-' || e.code === 'Minus') {
+        e.preventDefault();
+        zoomTo(hourRef.current / 1.3);
+      } else if (e.key === '0') {
+        e.preventDefault();
+        fit();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, zoomTo, fit]);
+  useEffect(() => {
+    if (!openEv) return;
+    const close = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest('.ev-card') && !t.closest('.blk.event') && !t.closest('.cal-allday')) setOpenEv(null);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [openEv]);
+
   const pick = (u: string) => {
     const clean = u.trim().replace(/^@/, '').toLowerCase();
     if (clean) setUsername(clean);
@@ -234,7 +362,7 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
 
   return (
     <div className="sched">
-      <section className="cal" aria-label="Your week">
+      <section className="cal" aria-label="Your week" ref={calRef}>
         <header className="cal-top">
           <h1 key={week}>{weekTitle(week)}</h1>
           <div className="cal-nav">
@@ -244,10 +372,23 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
                 {gBusy ? 'Finish in your browser' : 'Connect Google Calendar'}
               </button>
             ) : null}
+            <div className="cal-zoom" role="group" aria-label="Zoom">
+              <button type="button" className="icon-btn" aria-label="Zoom out" title="Zoom out (Ctrl+−, or Ctrl+scroll)" onClick={() => zoomTo(hourPx / 1.3)} disabled={hourPx <= fitAll + 0.5}>
+                <ZoomOut size={16} strokeWidth={1.9} />
+              </button>
+              <button type="button" className="icon-btn" aria-label="Zoom in" title="Zoom in (Ctrl+=, or Ctrl+scroll)" onClick={() => zoomTo(hourPx * 1.3)} disabled={hourPx >= MAX_HOUR - 0.5}>
+                <ZoomIn size={16} strokeWidth={1.9} />
+              </button>
+              {zoomed.current ? (
+                <button type="button" className="cal-fit" title="Fit the day to the window (Ctrl+0)" onClick={fit}>
+                  Fit
+                </button>
+              ) : null}
+            </div>
             <button type="button" className="btn secondary sm" onClick={() => setWeek(thisWeek)} disabled={week === thisWeek}>
               Today
             </button>
-            <button type="button" className="icon-btn" aria-label="Previous week" onClick={() => setWeek(addDays(week, -7))} disabled={week <= thisWeek}>
+            <button type="button" className="icon-btn" aria-label="Previous week" onClick={() => setWeek(addDays(week, -7))} disabled={week <= addDays(thisWeek, -84)}>
               <ChevronLeft size={18} />
             </button>
             <button type="button" className="icon-btn" aria-label="Next week" onClick={() => setWeek(addDays(week, 7))} disabled={week >= lastWeek}>
@@ -261,28 +402,31 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
           {days.map((d) => {
             const date = new Date(d);
             const today = new Date(now).toDateString() === date.toDateString();
+            const allDay = events.filter((e) => e.allDay && e.start < d + DAY_MS && e.end > d);
             return (
               <div key={d} className={`cal-day-head ${today ? 'today' : ''}`}>
                 <span>{date.toLocaleDateString(undefined, { weekday: 'short' })}</span>
                 <b>{date.getDate()}</b>
-                {events
-                  .filter((e) => e.allDay && e.start < d + DAY_MS && e.end > d)
-                  .slice(0, 2)
-                  .map((e) => (
-                    <i key={e.id} className="cal-allday" title={e.title}>
-                      {e.title}
-                    </i>
-                  ))}
+                {allDay.slice(0, 2).map((e) => (
+                  <button key={e.id} type="button" className="cal-allday" title={e.title} onClick={(ev) => openEvent(e, ev.currentTarget)}>
+                    {e.title}
+                  </button>
+                ))}
+                {allDay.length > 2 ? (
+                  <button type="button" className="cal-allday more" title={allDay.slice(2).map((e) => e.title).join(', ')} onClick={(ev) => openEvent(allDay[2]!, ev.currentTarget)}>
+                    {allDay.length - 2} more
+                  </button>
+                ) : null}
               </div>
             );
           })}
         </div>
 
         <div className="cal-body" ref={body}>
-          <div className="cal-grid" key={week} style={{ height: HOUR * 24 } as CSSProperties}>
+          <div className={`cal-grid ${hourPx < 36 ? 'dense' : ''}`} key={week} style={{ height: hourPx * 24, '--hour': `${hourPx}px` } as CSSProperties}>
             <div className="cal-gutter">
-              {HOURS.map((h) => (
-                <span key={h} style={{ top: h * HOUR }}>
+              {HOURS.filter((h) => h % (hourPx < 20 ? 3 : hourPx < 30 ? 2 : 1) === 0).map((h) => (
+                <span key={h} style={{ top: h * hourPx }}>
                   {hourLabel(h)}
                 </span>
               ))}
@@ -292,67 +436,71 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
               const weekend = date.getDay() === 0 || date.getDay() === 6;
               const isToday = new Date(now).toDateString() === date.toDateString();
               const past = d + DAY_MS <= now;
-              // Your blocks and theirs share the column only where they overlap; elsewhere each is full width.
-              const mineB = onDay(myBusy, d);
-              const theirB = onDay(theirBusy, d);
+              // Yours and theirs share the column only where they overlap; elsewhere each is full width.
+              const mineB = onDay(myBusy, d, hourPx);
+              const theirB = onDay(theirBusy, d, hourPx);
               const overlaps = (b: { s: number; e: number }, others: { s: number; e: number }[]) => others.some((o) => o.s < b.e && o.e > b.s);
               return (
                 <div key={d} className={`cal-col ${weekend ? 'weekend' : ''} ${past ? 'past' : ''}`} style={{ '--i': i } as CSSProperties}>
-                  {onDay(freeSpans, d).map((b) => (
+                  {onDay(freeSpans, d, hourPx).map((b) => (
                     <button
                       key={`f${b.s}`}
                       type="button"
-                      className={`blk free ${copied === b.s ? 'copied' : ''}`}
+                      className={`blk free ${copied === b.s ? 'copied' : ''} ${b.height < 34 ? 'tight' : ''}`}
                       style={{ top: b.top, height: b.height }}
                       onClick={() => void copy(b.s, b.e)}
                       title={`Free for both: ${clock(b.s)} – ${clock(b.e)}. Click to copy.`}
                     >
                       <b>{copied === b.s ? 'Copied' : 'Free'}</b>
-                      {b.height >= 34 ? (
-                        <span>{range(b.s, b.e)}</span>
-                      ) : null}
+                      <span>{b.height < 34 ? clock(b.s) : range(b.s, b.e)}</span>
                     </button>
                   ))}
                   {gcal.email
-                    ? timed
-                        .filter((e) => e.end > d && e.start < d + DAY_MS)
-                        .map((e) => {
-                          const [b] = onDay([[e.start, e.end]], d);
-                          return (
-                            <div
-                              key={e.id}
-                              className={`blk mine event ${e.free ? 'free-ev' : ''} ${overlaps(b!, theirB) ? 'half' : ''}`}
-                              style={{ top: b!.top, height: b!.height }}
-                              title={`${e.title}, ${clock(b!.s)} – ${clock(b!.e)}${e.location ? ` · ${e.location}` : ''}`}
-                            >
-                              <b>{e.title}</b>
-                              {b!.height >= 34 ? <span>{range(b!.s, b!.e)}</span> : null}
-                            </div>
-                          );
-                        })
+                    ? layoutDay(
+                        timed.map((e) => ({ item: e, s: e.start, e: e.end })),
+                        d,
+                        hourPx,
+                      ).map((p) => {
+                        const e = p.item;
+                        const lane = overlaps(p, theirB) ? 50 : 100;
+                        const w = lane / p.cols;
+                        const tight = p.height < 38;
+                        return (
+                          <button
+                            key={e.id}
+                            type="button"
+                            className={`blk mine event ${e.free ? 'free-ev' : ''} ${tight ? 'tight' : ''} ${e.end <= now ? 'done' : ''} ${openEv?.ev.id === e.id ? 'open' : ''}`}
+                            style={{ top: p.top, height: p.height, left: `calc(${p.col * w}% + 2px)`, width: `calc(${w}% - 4px)`, right: 'auto' }}
+                            onClick={(ev) => openEvent(e, ev.currentTarget)}
+                            title={`${e.title}, ${clock(p.s)} – ${clock(p.e)}${e.location ? ` · ${e.location}` : ''}`}
+                          >
+                            <b>{e.title}</b>
+                            <span>{tight ? clock(p.s) : range(p.s, p.e)}</span>
+                          </button>
+                        );
+                      })
                     : null}
-                  {!gcal.email && mineB.map((b) => (
-                    <div key={`m${b.s}`} className={`blk mine ${overlaps(b, theirB) ? 'half' : ''}`} style={{ top: b.top, height: b.height }} title={`You’re busy, ${clock(b.s)} – ${clock(b.e)}`}>
-                      <b>Busy</b>
-                      {b.height >= 34 ? (
-                        <span>{range(b.s, b.e)}</span>
-                      ) : null}
-                    </div>
-                  ))}
+                  {!gcal.email &&
+                    mineB.map((b) => (
+                      <div key={`m${b.s}`} className={`blk mine ${overlaps(b, theirB) ? 'half' : ''} ${b.height < 34 ? 'tight' : ''}`} style={{ top: b.top, height: b.height }} title={`You’re busy, ${clock(b.s)} – ${clock(b.e)}`}>
+                        <b>Busy</b>
+                        <span>{b.height < 34 ? clock(b.s) : range(b.s, b.e)}</span>
+                      </div>
+                    ))}
                   {theirB.map((b) => (
-                    <div key={`t${b.s}`} className={`blk theirs ${overlaps(b, mineB) ? 'half' : ''}`} style={{ top: b.top, height: b.height }} title={`${who} is busy, ${clock(b.s)} – ${clock(b.e)}`}>
+                    <div key={`t${b.s}`} className={`blk theirs ${overlaps(b, mineB) || (gcal.email && overlaps(b, timed.filter((x) => !x.free).map((x) => ({ s: x.start, e: x.end })))) ? 'half' : ''} ${b.height < 34 ? 'tight' : ''}`} style={{ top: b.top, height: b.height }} title={`${who} is busy, ${clock(b.s)} – ${clock(b.e)}`}>
                       <b>{who}</b>
-                      {b.height >= 34 ? (
-                        <span>{range(b.s, b.e)}</span>
-                      ) : null}
+                      <span>{b.height < 34 ? clock(b.s) : range(b.s, b.e)}</span>
                     </div>
                   ))}
-                  {isToday ? <div className="cal-now" style={{ top: ((now - d) / HOUR_MS) * HOUR }} /> : null}
+                  {isToday ? <div className="cal-now" style={{ top: ((now - d) / HOUR_MS) * hourPx }} /> : null}
                 </div>
               );
             })}
           </div>
         </div>
+
+        {openEv ? <EventCard ev={openEv.ev} style={{ left: openEv.left, top: openEv.top, maxHeight: openEv.maxHeight }} onClose={() => setOpenEv(null)} /> : null}
 
         <footer className="cal-legend">
           <span>
@@ -489,6 +637,79 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
           <ShareChoice userId={userId} onLoaded={setMine} stacked />
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** An event, opened: when, the call link, where, who's coming, and its notes. */
+function EventCard({ ev, style, onClose }: { ev: GEvent; style: CSSProperties; onClose: () => void }) {
+  const when = ev.allDay
+    ? `${new Date(ev.start).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · All day`
+    : `${new Date(ev.start).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · ${clock(ev.start)} – ${clock(ev.end)}`;
+  const guests = ev.guests ?? [];
+  const going = guests.filter((g) => g.reply === 'accepted').length;
+  const isLink = (s: string) => /^https:\/\//.test(s);
+  return (
+    <div className="ev-card" style={style} role="dialog" aria-label={ev.title}>
+      <header>
+        <h3>{ev.title}</h3>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          <X size={16} strokeWidth={1.9} />
+        </button>
+      </header>
+      <p className="ev-when">{when}</p>
+      {ev.join ? (
+        <button type="button" className="btn primary sm ev-join" onClick={() => window.tentey.open(ev.join!)}>
+          <Video size={15} strokeWidth={1.9} /> Join call
+        </button>
+      ) : null}
+      {ev.location ? (
+        <p className="ev-row">
+          <MapPin size={15} strokeWidth={1.8} />
+          {isLink(ev.location) ? (
+            <button type="button" className="link" onClick={() => window.tentey.open(ev.location!)}>
+              {ev.location.replace(/^https:\/\//, '')}
+            </button>
+          ) : (
+            <span>{ev.location}</span>
+          )}
+        </p>
+      ) : null}
+      {guests.length ? (
+        <div className="ev-guests">
+          <p className="ev-row">
+            <Users size={15} strokeWidth={1.8} />
+            <span>
+              {guests.length} {guests.length === 1 ? 'guest' : 'guests'}
+              {going ? ` · ${going} going` : ''}
+            </span>
+          </p>
+          <ul>
+            {guests.slice(0, 10).map((g) => (
+              <li key={g.email || g.name}>
+                <span className="avatar">{(g.name || g.email)[0]?.toUpperCase()}</span>
+                <span className="ev-guest">
+                  <b>
+                    {g.name || g.email.split('@')[0]}
+                    {g.you ? ' (you)' : ''}
+                  </b>
+                  <span>{g.organizer ? 'Organizer' : REPLY[g.reply]}</span>
+                </span>
+              </li>
+            ))}
+            {guests.length > 10 ? <li className="ev-more">and {guests.length - 10} more</li> : null}
+          </ul>
+        </div>
+      ) : null}
+      {ev.notes ? <p className="ev-notes">{ev.notes}</p> : null}
+      <footer>
+        <span>{ev.calendar}</span>
+        {ev.link ? (
+          <button type="button" className="link" onClick={() => window.tentey.open(ev.link!)}>
+            Open in Google Calendar <ExternalLink size={12} strokeWidth={2} />
+          </button>
+        ) : null}
+      </footer>
     </div>
   );
 }
