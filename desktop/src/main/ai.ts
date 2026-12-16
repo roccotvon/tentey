@@ -50,6 +50,24 @@ export async function transcribe(audio: ArrayBuffer, mime: string, token: string
   return { text: body.text.trim(), turns };
 }
 
+/** Chats: call an agent into a chat (`/api/agent`) or tell the others' phones (`/api/notify`). */
+export async function chatCall(path: 'agent' | 'notify', body: unknown, token: string): Promise<unknown> {
+  if (!aiConfigured()) throw new AiError(0, 'This build has no AI server');
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(path === 'agent' ? 305_000 : 30_000),
+    });
+  } catch {
+    throw new AiError(0, 'Could not reach the server');
+  }
+  if (!res.ok) await failed(res, path === 'agent' ? 'Agent' : 'Notify');
+  return res.json().catch(() => null);
+}
+
 /** The transcript to written notes. */
 export async function writeNotes(body: unknown, token: string): Promise<unknown> {
   if (!aiConfigured()) throw new AiError(0, 'This build has no AI server');

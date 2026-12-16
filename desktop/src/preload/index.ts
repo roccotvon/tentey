@@ -56,6 +56,12 @@ const api = {
       return ipcRenderer.invoke('ai:ask', id, body, token).finally(() => ipcRenderer.removeListener('ai:ask-text', listener));
     },
   },
+  chat: {
+    /** Calls an agent into a chat: its reply arrives as a new message. */
+    agent: (body: unknown, token: string): Promise<AiResult<unknown>> => ipcRenderer.invoke('chat:call', 'agent', body, token),
+    /** Tells the other people's phones about a new message. */
+    notify: (body: unknown, token: string): Promise<AiResult<unknown>> => ipcRenderer.invoke('chat:call', 'notify', body, token),
+  },
   auth: {
     /** Starts the local page sign-in returns to; null if it can't (the port is taken). */
     redirect: (): Promise<string | null> => ipcRenderer.invoke('auth:redirect'),

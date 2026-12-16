@@ -1,0 +1,566 @@
+import { ArrowUp, CornerDownRight, FileText, Loader2, PenSquare, Search, Trash2, X } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { TentIcon, TentTile } from '@/components/TentMark';
+import {
+  addReaction,
+  agentName,
+  callAgent,
+  calledAgent,
+  clockTime,
+  displayName,
+  type Dm,
+  findPeople,
+  hidden,
+  loadDms,
+  loadMessages,
+  loadReactions,
+  markSeen,
+  type Message,
+  type Person,
+  personById,
+  preview,
+  type Reaction,
+  removeMessage,
+  removeReaction,
+  send,
+  startDm,
+  unread,
+  watchChat,
+  watchList,
+  when,
+} from '@/lib/chats';
+import type { PaneId } from '@/lib/nav';
+import { loadPrefs } from '@/lib/prefs';
+import { Rich } from '@/views/Ask';
+
+import './chats.css';
+
+type Props = { userId: string; me: string; active: boolean; onGo: (p: PaneId) => void };
+
+const initials = (s: string) =>
+  s
+    .replace(/^@/, '')
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || '?';
+
+function Monogram({ text, size = 40 }: { text: string; size?: number }) {
+  return (
+    <span className="mono" style={{ width: size, height: size, fontSize: size * 0.36 }}>
+      {initials(text)}
+    </span>
+  );
+}
+
+/** Chats: Tentey, then your direct messages, newest first; the one you picked on the right. */
+export function Chats({ userId, me, active, onGo }: Props) {
+  const [dms, setDms] = useState<Dm[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [composing, setComposing] = useState(false);
+  const [, bump] = useState(0);
+
+  const refresh = useCallback(() => {
+    loadDms(userId)
+      .then((d) => {
+        setDms(d);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
+  }, [userId]);
+
+  useEffect(() => {
+    if (active) refresh();
+  }, [active, refresh]);
+  useEffect(() => watchList(userId, refresh), [userId, refresh]);
+
+  const current = dms?.find((d) => d.id === open) ?? null;
+
+  function pick(id: string) {
+    setComposing(false);
+    setOpen(id);
+    bump((n) => n + 1);
+  }
+
+  return (
+    <div className="chats">
+      <div className="chat-list">
+        <div className="notes-head">
+          <h1>Chats</h1>
+          <button className="icon-pill" onClick={() => setComposing(true)} title="New message" aria-label="New message" disabled={!me}>
+            <PenSquare size={16} />
+          </button>
+        </div>
+        <p className="sub">Message anyone on Tentey by their @username. Tentey joins in when you mention it.</p>
+        <div className="chat-rows">
+          <button className="chat-row" onClick={() => onGo('ask')}>
+            <TentTile size={40} />
+            <span className="chat-row-text">
+              <span className="chat-row-top">
+                <b>Tentey</b>
+              </span>
+              <span className="chat-row-sub">Ask about your day, your meetings and your team</span>
+            </span>
+          </button>
+          {dms === null && !failed && (
+            <div className="chat-wait">
+              <Loader2 size={16} className="spin" />
+            </div>
+          )}
+          {failed && (
+            <p className="chat-note">
+              Couldn’t load your chats.{' '}
+              <button className="link" onClick={refresh}>
+                Try again
+              </button>
+            </p>
+          )}
+          {dms?.map((d) => {
+            const name = displayName(d.partner);
+            const isNew = unread(d, userId) && d.id !== open;
+            return (
+              <button key={d.id} className={`chat-row ${d.id === open && !composing ? 'on' : ''} ${isNew ? 'new' : ''}`} onClick={() => pick(d.id)}>
+                <Monogram text={d.partner?.name || d.partner?.username || '?'} />
+                <span className="chat-row-text">
+                  <span className="chat-row-top">
+                    <b>{name}</b>
+                    {d.last && <time>{when(d.last.at)}</time>}
+                  </span>
+                  <span className="chat-row-sub">{preview(d, userId)}</span>
+                </span>
+                {isNew && <span className="chat-dot" aria-label="Unread" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="chat-main">
+        {composing ? (
+          <NewMessage
+            userId={userId}
+            canMessage={!!me}
+            onCancel={() => setComposing(false)}
+            onOpen={(id) => {
+              refresh();
+              pick(id);
+            }}
+          />
+        ) : current ? (
+          <Conversation key={current.id} dm={current} userId={userId} visible={active} onSent={refresh} />
+        ) : (
+          <div className="chat-blank">
+            <span className="tile">
+              <TentIcon size={22} />
+            </span>
+            <b>{dms?.length ? 'Pick a chat' : 'No chats yet'}</b>
+            <p>{me ? 'Start one with anyone on Tentey by their @username.' : 'Choose your @username on your iPhone to message people.'}</p>
+            {me && (
+              <button className="btn primary" onClick={() => setComposing(true)}>
+                New message
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- New message: find someone by @username ---------- */
+
+function NewMessage({ userId, canMessage, onCancel, onOpen }: { userId: string; canMessage: boolean; onCancel: () => void; onOpen: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<Person[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const term = q.trim().replace(/^@/, '');
+    if (term.length < 2) return setFound(null);
+    let live = true;
+    const t = setTimeout(() => {
+      findPeople(term, userId)
+        .then((r) => live && setFound(r))
+        .catch(() => live && setFound([]));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [q, userId]);
+
+  async function open(p: Person) {
+    setBusy(p.id);
+    setError('');
+    try {
+      onOpen(await startDm(p));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Couldn’t open the chat.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="chat-new">
+      <div className="chat-new-head">
+        <h2>New message</h2>
+        <button className="icon-pill" onClick={onCancel} aria-label="Close">
+          <X size={16} />
+        </button>
+      </div>
+      {!canMessage ? (
+        <p className="chat-note">Choose your @username on your iPhone first, then you can message people here.</p>
+      ) : (
+        <>
+          <label className="chat-search">
+            <span className="at">@</span>
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="username" spellCheck={false} />
+            <Search size={15} />
+          </label>
+          <p className="chat-hint">Type their @username. Tentey joins every chat, so you can ask it things together.</p>
+          {error && <p className="error">{error}</p>}
+          <div className="chat-found">
+            {found?.map((p) => (
+              <button key={p.id} className="chat-row" onClick={() => void open(p)} disabled={!!busy}>
+                <Monogram text={p.name || p.username} />
+                <span className="chat-row-text">
+                  <span className="chat-row-top">
+                    <b>{p.name?.trim() || `@${p.username}`}</b>
+                  </span>
+                  <span className="chat-row-sub">@{p.username}</span>
+                </span>
+                {busy === p.id && <Loader2 size={16} className="spin" />}
+              </button>
+            ))}
+            {found && !found.length && <p className="chat-note">No one by that username yet.</p>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------- One conversation ---------- */
+
+function explain(res: { status: number; code?: string }, who: string): string {
+  if (res.status === 429 && res.code === 'daily') return 'You’ve reached today’s limit for this. It resets tomorrow.';
+  if (res.status === 429) return `${who} is busy. Try again in a minute.`;
+  if (res.status === 402) return `${who} needs a Tentey subscription.`;
+  if (res.status === 0) return 'Couldn’t reach Tentey. Check your connection.';
+  return `${who} couldn’t answer just now. Try again in a moment.`;
+}
+
+function Conversation({ dm, userId, visible, onSent }: { dm: Dm; userId: string; visible: boolean; onSent: () => void }) {
+  const [messages, setMessages] = useState<Message[] | null>(null);
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [hide, setHide] = useState<{ people: Set<string>; messages: Set<string> }>({ people: new Set(), messages: new Set() });
+  const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [thinking, setThinking] = useState<string | null>(null);
+  const [problem, setProblem] = useState('');
+  const [openReplies, setOpenReplies] = useState<Set<string>>(new Set());
+  const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const partner = dm.partner;
+  const first = (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0];
+
+  useEffect(() => {
+    let live = true;
+    void loadMessages(dm.id)
+      .then((m) => live && setMessages(m))
+      .catch(() => live && setMessages([]));
+    void loadReactions(dm.id).then((r) => live && setReactions(r));
+    void hidden().then((h) => live && setHide(h));
+    const stop = watchChat(dm.id, {
+      insert: (m) => {
+        setMessages((all) => (all && !all.some((x) => x.id === m.id) ? [...all, m] : all));
+        if (m.agent) setThinking((t) => (t === m.agent ? null : t));
+      },
+      update: (m) => setMessages((all) => all?.map((x) => (x.id === m.id ? { ...x, pinned_at: m.pinned_at } : x)) ?? all),
+      remove: (id) => setMessages((all) => all?.filter((x) => x.id !== id && x.reply_to !== id) ?? all),
+      reactions: () => void loadReactions(dm.id).then((r) => live && setReactions(r)),
+    });
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [dm.id]);
+
+  const shown = useMemo(() => (messages ?? []).filter((m) => !hide.messages.has(m.id) && !(m.author && hide.people.has(m.author))), [messages, hide]);
+  const top = shown.filter((m) => !m.reply_to);
+  const repliesOf = useMemo(() => {
+    const by = new Map<string, Message[]>();
+    for (const m of shown) if (m.reply_to) by.set(m.reply_to, [...(by.get(m.reply_to) ?? []), m]);
+    return by;
+  }, [shown]);
+
+  // Read when it's on screen, and stay at the newest message.
+  const newest = shown[shown.length - 1];
+  useEffect(() => {
+    if (visible && newest) markSeen(dm.id, newest.created_at);
+  }, [visible, newest, dm.id]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [top.length, thinking]);
+  useEffect(() => {
+    if (visible) input.current?.focus();
+  }, [visible, dm.id]);
+
+  const byMessage = useMemo(() => {
+    const by = new Map<string, Map<string, Reaction[]>>();
+    for (const r of reactions) {
+      const m = by.get(r.message_id) ?? new Map<string, Reaction[]>();
+      m.set(r.emoji, [...(m.get(r.emoji) ?? []), r]);
+      by.set(r.message_id, m);
+    }
+    return by;
+  }, [reactions]);
+
+  async function submit() {
+    const body = draft.trim();
+    if (!body) return;
+    const agent = calledAgent(body);
+    const parent = replyTo;
+    setDraft('');
+    setReplyTo(null);
+    setProblem('');
+    let id: string;
+    try {
+      const saved = await send(dm.id, body, parent?.id ?? null);
+      id = saved.id;
+      setMessages((all) => (all && !all.some((x) => x.id === saved.id) ? [...all, saved] : all));
+      if (parent) setOpenReplies((s) => new Set(s).add(parent.id));
+    } catch {
+      setDraft(body);
+      setReplyTo(parent);
+      setProblem('Couldn’t send. Try again.');
+      return;
+    }
+    onSent();
+    if (!agent) return;
+    if (loadPrefs(userId).aiConsent !== true) {
+      setProblem(`${agentName(agent)} is off on this computer. Turn on Tentey’s AI in your account to call it in.`);
+      return;
+    }
+    setThinking(agent);
+    const res = await callAgent(dm.id, id, agent);
+    if (!res.ok) {
+      setThinking(null);
+      setProblem(explain(res, agentName(agent)));
+    } else setTimeout(() => setThinking((t) => (t === agent ? null : t)), 1500);
+  }
+
+  async function toggle(m: Message, emoji: string, mine: boolean) {
+    try {
+      if (mine) await removeReaction(m.id, userId, emoji);
+      else await addReaction(m.id, emoji);
+      setReactions(await loadReactions(dm.id));
+    } catch {
+      setProblem('Couldn’t react to that.');
+    }
+  }
+
+  async function remove(m: Message) {
+    if (!window.confirm(`Delete this message?\n\nIt’s removed for everyone in the chat${repliesOf.get(m.id)?.length ? ', with any replies under it' : ''}.`)) return;
+    try {
+      await removeMessage(m.id);
+      setMessages((all) => all?.filter((x) => x.id !== m.id && x.reply_to !== m.id) ?? all);
+      onSent();
+    } catch {
+      setProblem('Couldn’t delete that.');
+    }
+  }
+
+  function bubble(m: Message, prev: Message | undefined, nested = false) {
+    const mine = m.author === userId;
+    const who = m.agent ? agentName(m.agent) : mine ? 'You' : displayName(personById(m.author));
+    const gap = !prev || prev.author !== m.author || prev.agent !== m.agent || Date.parse(m.created_at) - Date.parse(prev.created_at) > 10 * 60_000;
+    const pills = byMessage.get(m.id);
+    const replies = nested ? [] : (repliesOf.get(m.id) ?? []);
+    const expanded = openReplies.has(m.id);
+    return (
+      <Fragment key={m.id}>
+        <div className={`msg ${mine ? 'mine' : ''} ${m.agent ? 'agent' : ''} ${gap ? 'gap' : ''}`}>
+          {gap && (
+            <div className="msg-by">
+              {m.agent && <TentIcon size={13} />}
+              <b>{who}</b>
+              {m.agent && <span className="tag">agent</span>}
+              <span>{clockTime(m.created_at)}</span>
+              {m.pinned_at && !nested && <span className="tag">Pinned</span>}
+            </div>
+          )}
+          {m.note && (
+            <div className="msg-note">
+              <FileText size={15} />
+              <span>
+                <small>{m.agent ? 'Note' : 'Shared note'}</small>
+                <b>{m.note.title || 'Untitled'}</b>
+                {m.note.summary && <span>{m.note.summary.replace(/\*\*/g, '')}</span>}
+              </span>
+            </div>
+          )}
+          {m.body.trim() && (
+            <div className="msg-body">
+              {m.agent ? (
+                m.body
+                  .trim()
+                  .split('\n')
+                  .map((line, i) =>
+                    /^\s*[-•*]\s+/.test(line) ? (
+                      <div key={i} className="msg-li">
+                        <Rich text={line.replace(/^\s*[-•*]\s+/, '')} />
+                      </div>
+                    ) : line.trim() ? (
+                      <p key={i}>
+                        <Rich text={line} />
+                      </p>
+                    ) : null,
+                  )
+              ) : (
+                m.body
+              )}
+            </div>
+          )}
+          {m.card?.type === 'event' && (
+            <div className="msg-event">
+              <b>{m.card.title}</b>
+              <span>
+                {new Date(m.card.start).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                {m.card.location ? ` · ${m.card.location}` : ''}
+              </span>
+            </div>
+          )}
+          {pills && pills.size > 0 && (
+            <div className="msg-pills">
+              {[...pills].map(([emoji, rs]) => {
+                const minePill = rs.some((r) => r.user_id === userId);
+                return (
+                  <button key={emoji} className={`pill ${minePill ? 'on' : ''}`} onClick={() => void toggle(m, emoji, minePill)}>
+                    {emoji} {rs.length}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="msg-tools">
+            {!nested && (
+              <button
+                onClick={() => {
+                  setReplyTo(m);
+                  input.current?.focus();
+                }}
+                title="Reply"
+                aria-label="Reply"
+              >
+                <CornerDownRight size={14} />
+              </button>
+            )}
+            {mine && (
+              <button onClick={() => void remove(m)} title="Delete" aria-label="Delete">
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+        {replies.length > 0 && (
+          <button
+            className={`msg-replies ${mine ? 'mine' : ''}`}
+            onClick={() =>
+              setOpenReplies((s) => {
+                const n = new Set(s);
+                if (n.has(m.id)) n.delete(m.id);
+                else n.add(m.id);
+                return n;
+              })
+            }
+          >
+            {expanded ? 'Hide replies' : replies.length === 1 ? '1 reply' : `${replies.length} replies`}
+          </button>
+        )}
+        {expanded && <div className="msg-thread">{replies.map((r, i) => bubble(r, replies[i - 1], true))}</div>}
+      </Fragment>
+    );
+  }
+
+  return (
+    <div className="convo">
+      <header className="convo-head">
+        <Monogram text={partner?.name || partner?.username || '?'} size={34} />
+        <span>
+          <b>{displayName(partner)}</b>
+          {partner?.username && <small>@{partner.username}</small>}
+        </span>
+      </header>
+      <div className="convo-scroll" ref={scroller}>
+        {messages === null ? (
+          <div className="chat-wait">
+            <Loader2 size={16} className="spin" />
+          </div>
+        ) : !top.length ? (
+          <p className="convo-empty">Say hi. Tentey is here too: type @tentey to ask it anything, set up a time, or write something up for you both.</p>
+        ) : (
+          top.map((m, i) => bubble(m, top[i - 1]))
+        )}
+        {thinking && (
+          <div className="msg agent gap thinking">
+            <div className="msg-by">
+              <TentIcon size={13} />
+              <b>{agentName(thinking)}</b>
+              <span>is reading the chat…</span>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="composer-wrap">
+        {problem && <p className="error convo-problem">{problem}</p>}
+        {replyTo && (
+          <div className="replying">
+            <CornerDownRight size={13} />
+            <span>
+              Replying to <b>{replyTo.agent ? agentName(replyTo.agent) : replyTo.author === userId ? 'yourself' : displayName(personById(replyTo.author))}</b>
+            </span>
+            <button onClick={() => setReplyTo(null)} aria-label="Cancel reply">
+              <X size={13} />
+            </button>
+          </div>
+        )}
+        <div className="composer chat-composer">
+          <button
+            className="composer-tent"
+            title="Mention Tentey"
+            aria-label="Mention Tentey"
+            onClick={() => {
+              setDraft((d) => (/@tentey\b/i.test(d) ? d : `@tentey ${d}`));
+              input.current?.focus();
+            }}
+          >
+            <TentIcon size={16} />
+          </button>
+          <textarea
+            ref={input}
+            rows={1}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void submit();
+              }
+              if (e.key === 'Escape' && replyTo) setReplyTo(null);
+            }}
+            placeholder={replyTo ? 'Reply, or @tentey' : `Message ${first}, or @tentey`}
+          />
+          <button className="send" onClick={() => void submit()} disabled={!draft.trim()} aria-label="Send">
+            <ArrowUp size={16} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
 
-import { AiError, ask, transcribe, writeNotes } from './ai';
+import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
 import { listenForAuth } from './auth-callback';
 import { allowSystemAudio, createNotetaker, type NotetakerPrefs } from './notetaker';
 import { secure } from './secure';
@@ -230,6 +230,9 @@ ipcMain.handle('ai:ask', (e, id: string, body: unknown, token: string) =>
   aiCall(() => ask(body, token, (soFar) => !e.sender.isDestroyed() && e.sender.send('ai:ask-text', { id, text: soFar }))),
 );
 ipcMain.handle('ai:notes', (_e, body: unknown, token: string) => aiCall(() => writeNotes(body, token)));
+ipcMain.handle('chat:call', (_e, path: unknown, body: unknown, token: string) =>
+  aiCall(() => chatCall(path === 'agent' ? 'agent' : 'notify', body, token)),
+);
 ipcMain.handle('system:info', () => ({ platform: process.platform, version: app.getVersion() }));
 ipcMain.on('system:open', (_e, url: string) => {
   if (/^https:\/\//.test(url)) void shell.openExternal(url);
