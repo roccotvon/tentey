@@ -185,7 +185,9 @@ async function afterSignIn(user: User, nameHint?: string | null) {
 export async function signOut() {
   // Before the session goes: the delete runs as this user.
   await import('@/services/push').then((m) => m.unregisterPush()).catch(() => {});
-  await supabase.auth.signOut();
+  // If the server can't be reached the session would stay on the phone, so clear it here anyway.
+  const { error } = await supabase.auth.signOut().catch((e: unknown) => ({ error: e }));
+  if (error) await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
   resetAnalytics();
 }
 
@@ -203,6 +205,7 @@ export async function deleteAccount(): Promise<void> {
     throw new Error(message);
   }
   track('account_deleted');
-  await supabase.auth.signOut().catch(() => {});
+  // The account is gone, so there's nothing to revoke on the server: just forget it on this phone.
+  await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
   resetAnalytics();
 }

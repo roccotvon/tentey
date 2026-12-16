@@ -6,6 +6,7 @@ import { HoldButton, PageHeader, SheetScreen, T, Toggle } from '@/components/ui'
 import { stopListening } from '@/features/listen/listener';
 import { deleteAccount, useAuth } from '@/services/auth';
 import { useChat, useNotes, useSegments } from '@/state/notes';
+import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -23,13 +24,18 @@ export default function DeleteAccount() {
     try {
       await stopListening();
       await deleteAccount();
+      // The account's details live on the phone too: without this, signing in again quietly brings
+      // back the old name and @username, so it looks like nothing was deleted.
+      useSettings.getState().set({ name: '', username: '', about: { source: '', size: '', role: '', team: '' }, freeBusy: 'off', textRecaps: false });
       if (wipeLocal) {
         useNotes.getState().clear();
         useSegments.getState().clear();
         useChat.getState().clear();
       }
       toast('Your account is deleted');
+      // Back to the start, the same as signing out (Home would still show the old account).
       router.dismissAll();
+      router.replace('/onboarding');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Couldn’t delete the account', { tone: 'warn' });
       setBusy(false);

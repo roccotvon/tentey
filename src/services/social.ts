@@ -354,6 +354,8 @@ export async function startDm(other: Profile): Promise<string> {
 // Signing out (or into another account) clears whose teams and chats are on screen.
 supabase.auth.onAuthStateChange((event) => {
   if (event !== 'SIGNED_OUT') return;
+  // The @username belongs to the account that just left; the next one loads its own.
+  useSettings.getState().set({ username: '' });
   useTeams.setState({ teams: [], loaded: false });
   dmPartners.setState({ byTeam: {} });
   people.setState({ byId: {} });
