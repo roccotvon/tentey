@@ -58,6 +58,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   let prefs = loadPrefs();
   let meeting: MeetingState = { active: false, app: '' };
   let recording = false;
+  let failedAt = 0;
   let tray: Tray | null = null;
   const popup = createMeetingPopup(icon);
   // Installed copies start quietly in the tray at login (unless turned off in Account).
@@ -153,6 +154,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       notify('Your notes are ready', title || 'Open Tentey to read them.');
     },
     notesFailed(message: string) {
+      failedAt = Date.now();
       notify('Couldn’t take notes', message);
       // They asked for notes and something's in the way (signing in, the AI switch): show where to fix it.
       show();
@@ -162,7 +164,16 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       const appName = meeting.app || 'Tentey';
       if (choice === 'stop') return void send('notes:stop');
       popup.close();
-      if (choice === 'take' && !recording) send('notes:start', { app: appName, auto: true });
+      if (choice === 'take' && !recording) {
+        send('notes:start', { app: appName, auto: true });
+        // Never fail quietly: if recording hasn't started in a few seconds (signed out, the page
+        // still loading), say so and open Tentey where it can be fixed.
+        setTimeout(() => {
+          if (recording || Date.now() - failedAt < 10_000) return;
+          notify('Tentey isn’t taking notes', 'It couldn’t start. Open Tentey and switch on Record a meeting.');
+          show();
+        }, 8000);
+      }
     },
     /** For trying the card without a call (the tray's "Take notes now" stays as it was). */
     showPopup(appName = 'Discord') {
