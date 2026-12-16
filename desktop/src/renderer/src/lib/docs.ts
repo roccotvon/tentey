@@ -3,12 +3,55 @@
  * kept on this computer for now, saved as you type.
  */
 
-export type BlockType = 'p' | 'h1' | 'h2' | 'h3' | 'li' | 'ol' | 'todo' | 'quote' | 'code' | 'divider';
-export type Block = { id: string; type: BlockType; text: string; done?: boolean };
-export type Page = { id: string; kind: 'page'; title: string; updatedAt: number; blocks: Block[] };
+export type BlockType = 'p' | 'h1' | 'h2' | 'h3' | 'li' | 'ol' | 'todo' | 'quote' | 'code' | 'divider' | 'callout' | 'image' | 'table';
+export type Block = {
+  id: string;
+  type: BlockType;
+  /** Plain text, or (when the page is `rich`) inline HTML limited to b, i, u, s, code and a href. */
+  text: string;
+  done?: boolean;
+  /** List nesting, 0 to 4. */
+  indent?: number;
+  /** An image block's picture, as a data URL, and its caption in `text`. */
+  src?: string;
+  /** A table block's cells, rows of plain text; the first row is the header. */
+  rows?: string[][];
+};
+/** `rich`: block text is inline HTML. Older pages are plain text and get converted when opened. */
+export type Page = { id: string; kind: 'page'; title: string; updatedAt: number; blocks: Block[]; rich?: true };
 
-export type Cell = { v: string; b?: boolean; i?: boolean };
-export type Sheet = { id: string; kind: 'sheet'; title: string; updatedAt: number; cells: Record<string, Cell>; widths: Record<number, number>; rows: number; cols: number };
+/** How a cell's number shows: number with separators, currency, percent, date, time, date and time, or text as typed. */
+export type NumFmt = 'num' | 'cur' | 'pct' | 'date' | 'time' | 'dt' | 'text';
+export type Cell = {
+  /** What was typed: a value, or a formula starting with =. */
+  v: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  s?: boolean;
+  /** Alignment; numbers go right and text left when unset. */
+  a?: 'l' | 'c' | 'r';
+  f?: NumFmt;
+  /** Decimal places for num, cur and pct. */
+  d?: number;
+  /** Fill and text colour, as #rrggbb. */
+  bg?: string;
+  fg?: string;
+  /** Wrap long text onto more lines. */
+  w?: boolean;
+};
+export type Sheet = {
+  id: string;
+  kind: 'sheet';
+  title: string;
+  updatedAt: number;
+  cells: Record<string, Cell>;
+  widths: Record<number, number>;
+  rows: number;
+  cols: number;
+  /** Rows kept on screen while scrolling (0 or 1). */
+  freeze?: number;
+};
 
 export type Doc = Page | Sheet;
 export type DocMeta = { id: string; kind: 'page' | 'sheet'; title: string; updatedAt: number };
