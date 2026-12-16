@@ -4,6 +4,7 @@ import { Download, FileText, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PageEditor } from '@/components/PageEditor';
+import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { SheetEditor, sheetExport } from '@/components/SheetEditor';
 import { docTitle, flushSaves, getDoc, listDocs, newPage, newSheet, pageHtml, pageMarkdown, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
 
@@ -107,6 +108,7 @@ export function Docs({ active }: { active: boolean }) {
 
   return (
     <div className={`docs ${hidden ? 'list-hidden' : ''}`}>
+      {!hidden && <PaneGrip name="docs-list" def={300} min={220} max={520} label="Resize the docs list" />}
       <aside className="docs-list" aria-hidden={hidden}>
         <div className="notes-head">
           <h1>Docs</h1>
@@ -200,7 +202,10 @@ export function Docs({ active }: { active: boolean }) {
         </div>
         {doc?.kind === 'page' ? (
           <div className="page-scroll" key={doc.id}>
-            <PageEditor page={doc} onChange={change} />
+            <div className="page-col">
+              <ReadGrips pad={112} />
+              <PageEditor page={doc} onChange={change} />
+            </div>
           </div>
         ) : doc?.kind === 'sheet' ? (
           <div className="sheet-wrap" key={doc.id}>

@@ -1,6 +1,7 @@
 import { ArrowUp, CornerDownRight, FileText, Loader2, PenSquare, Search, Trash2, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { PaneGrip } from '@/components/PaneGrip';
 import { TentIcon, TentTile } from '@/components/TentMark';
 import {
   addReaction,
@@ -87,6 +88,7 @@ export function Chats({ userId, me, active, onGo }: Props) {
 
   return (
     <div className="chats">
+      <PaneGrip name="chats-list" def={320} min={240} max={520} label="Resize the conversations list" />
       <div className="chat-list">
         <div className="notes-head">
           <h1>Chats</h1>

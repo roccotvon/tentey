@@ -2,6 +2,7 @@ import { CircleCheck, CircleDashed, Mic, MonitorSpeaker } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FollowUp } from '@/components/FollowUp';
+import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { RecordSwitch } from '@/components/RecordSwitch';
 import { clearNotice, clock, levels, setLive, useNotetaker, useTicker } from '@/lib/notetaker';
 import { supabase } from '@/lib/supabase';
@@ -53,6 +54,7 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
 
   return (
     <div className="notes">
+      <PaneGrip name="notes-list" def={340} min={260} max={560} label="Resize the notes list" />
       <div className="notes-list">
         <div className="notes-head">
           <h1>Notes</h1>
@@ -99,6 +101,7 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
           <LiveNote />
         ) : note ? (
           <div className="note-body" key={note.id}>
+            <ReadGrips pad={96} />
             <p className="note-when">
               {when(note.startedAt)}
               {length(note) && ` · ${length(note)}`}
@@ -169,6 +172,7 @@ function LiveNote() {
   const writing = nt.phase === 'finishing';
   return (
     <div className="note-body live">
+      <ReadGrips pad={96} />
       <p className="note-when live-when">
         <span className={`live-dot ${nt.phase}`} />
         {nt.phase === 'recording' ? `Recording · ${clock(now - nt.startedAt)}` : writing ? 'Writing your notes…' : 'Starting…'}

@@ -1,6 +1,7 @@
 import { AtSign, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, Lock, MapPin, Search, Users, Video, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { PaneGrip } from '@/components/PaneGrip';
 import { GoogleLogo } from '@/components/ProviderLogos';
 import { ShareChoice } from '@/components/ShareChoice';
 import { connectGoogle as connectKind, disconnectGoogle as disconnectKind, refreshConnections, useConnections } from '@/lib/connections';
@@ -362,6 +363,7 @@ export function Schedule({ userId, me, active }: { userId: string; me: string; a
 
   return (
     <div className="sched">
+      <PaneGrip name="sched-side" def={300} min={240} max={520} side="right" cap="40%" keepMain={520} label="Resize the Find a time panel" />
       <section className="cal" aria-label="Your week" ref={calRef}>
         <header className="cal-top">
           <h1 key={week}>{weekTitle(week)}</h1>

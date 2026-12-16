@@ -2,6 +2,7 @@ import { ArrowUp, FileText, ShieldCheck, SquarePen } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { Button } from '@/components/Button';
+import { ReadGrips } from '@/components/PaneGrip';
 import { TentIcon } from '@/components/TentMark';
 import { refreshConnections, type Connections } from '@/lib/connections';
 import { loadPrefs, usePrefs } from '@/lib/prefs';
@@ -396,6 +397,7 @@ export function Ask({ userId, active, onGo, onOpenNote }: Props) {
 
       <div className="ask-thread" ref={thread} onScroll={onScroll}>
         <div className="ask-col">
+          <ReadGrips pad={48} />
           {messages.map((m, i) => {
             const prev = messages[i - 1];
             const gap = prev && prev.role !== m.role ? 'turn' : '';

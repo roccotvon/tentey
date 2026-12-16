@@ -20,8 +20,9 @@
 }
 
 .ask-col {
+  position: relative;
   width: 100%;
-  max-width: 720px;
+  max-width: var(--w-read, 640px);
   margin: 0 auto;
 }
 
@@ -32,7 +33,7 @@
   justify-content: space-between;
   gap: 16px;
   width: 100%;
-  max-width: 768px;
+  max-width: calc(var(--w-read, 640px) + 48px);
   margin: 0 auto;
   padding: 4px 24px 14px;
   border-bottom: 1px solid var(--border);

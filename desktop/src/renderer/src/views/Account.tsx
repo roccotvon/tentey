@@ -1,9 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/Button';
 import { GoogleConnections } from '@/components/GoogleConnections';
+import { getWidth, READ, READ_PRESETS, setWidth } from '@/components/PaneGrip';
 import { ShareChoice } from '@/components/ShareChoice';
 import { savePrefs, usePrefs } from '@/lib/prefs';
+
+/** How wide text runs in notes, pages and Ask: a few sizes here, or drag the edge of the text anywhere. */
+function TextWidth() {
+  const w = useSyncExternalStore(
+    (f) => {
+      window.addEventListener('tentey:widths', f);
+      return () => window.removeEventListener('tentey:widths', f);
+    },
+    () => getWidth(READ.name, READ.def),
+  );
+  const near = READ_PRESETS.reduce((a, b) => (Math.abs(b.w - w) < Math.abs(a.w - w) ? b : a));
+  return (
+    <div className="segmented" role="radiogroup" aria-label="Text width">
+      {READ_PRESETS.map((p) => (
+        <button key={p.label} type="button" role="radio" aria-checked={p === near} className={p === near ? 'on' : ''} onClick={() => setWidth(READ.name, p.w === READ.def ? null : p.w)}>
+          {p.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** Who you're signed in as, the AI answer from setup, and signing out. */
 export function Account({ userId, name, handle, email, onSignOut }: { userId: string; name: string; handle: string; email: string; onSignOut: () => void }) {
@@ -44,6 +66,33 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
 
       <p className="group-label">Calendar and email</p>
       <GoogleConnections />
+
+      <p className="group-label">Layout</p>
+      <div className="group">
+        <div className="row column">
+          <div className="label">
+            <b>Text width</b>
+            <span>How wide notes, pages and Ask run. You can also drag the edge of the text, or the line between a list and what you’re reading. Double-click an edge to put it back.</span>
+          </div>
+          <TextWidth />
+        </div>
+        <div className="row">
+          <div className="label">
+            <b>Column sizes</b>
+            <span>Put every list, panel and text width back to how they started.</span>
+          </div>
+          <Button
+            kind="secondary"
+            onClick={() => {
+              for (const k of Object.keys(localStorage)) if (k.startsWith('tentey.w.')) setWidth(k.slice(9), null);
+              localStorage.removeItem('tentey.sideWidth');
+              document.documentElement.style.removeProperty('--side-w');
+            }}
+          >
+            Reset
+          </Button>
+        </div>
+      </div>
 
       <p className="group-label">Meetings</p>
       <div className="group">

@@ -1,7 +1,8 @@
 /* ---------- Chats: the list, and the conversation you picked ---------- */
 .chats {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  grid-template-columns: min(var(--w-chats-list, 320px), 45%) minmax(0, 1fr);
   height: 100%;
 }
 .pane.wide .chats > * {
@@ -556,11 +557,6 @@
   cursor: default;
 }
 
-@media (max-width: 1120px) {
-  .chats {
-    grid-template-columns: 260px minmax(0, 1fr);
-  }
-}
 
 /* Switching chats, or opening New message: the new view fades in and rises a few pixels
    instead of appearing all at once. */

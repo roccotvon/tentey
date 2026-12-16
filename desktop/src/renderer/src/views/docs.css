@@ -1,7 +1,8 @@
 /* ---------- Docs: the list, and the page or sheet you're in ---------- */
 .docs {
+  position: relative;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: min(var(--w-docs-list, 300px), 45%) minmax(0, 1fr);
   height: 100%;
   transition: grid-template-columns 0.32s var(--ease);
 }
@@ -274,8 +275,27 @@
   overflow-y: auto;
   animation: settle 0.4s var(--ease) backwards;
 }
+/* The page's text runs as wide as Text width says, plus its margins. */
+.page-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(var(--w-read, 640px) + 112px);
+  min-height: calc(100% - 40px);
+  margin: 0 auto;
+}
+.page-col > .page-ed {
+  flex: 1;
+  width: 100%;
+}
+.page-col > .read-grip.l {
+  display: none;
+}
+.page-col > .read-grip.r {
+  right: 18px;
+}
 .page-ed {
-  max-width: 720px;
+  max-width: none;
   min-height: calc(100% - 40px);
   margin: 0 auto;
   padding: 24px 56px 160px;

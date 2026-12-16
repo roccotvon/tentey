@@ -427,6 +427,58 @@ button {
 .side-grip.on::after {
   background: var(--border-strong, #d4d4d0);
 }
+/* The edge between a list (or panel) and the rest: a thin line shows when you're on it. */
+.pane-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 9px;
+  cursor: col-resize;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+.pane-grip::after,
+.read-grip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3.5px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background 0.15s var(--ease);
+}
+.pane-grip:hover::after,
+.pane-grip:focus-visible::after,
+.read-grip:hover::after,
+.read-grip:focus-visible::after {
+  background: var(--border-strong, #d4d4d0);
+}
+.pane-grip.on::after,
+.read-grip.on::after {
+  background: var(--text);
+}
+/* The edges of a block of text: drag either one, and the text stays centred. */
+.read-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 9px;
+  cursor: col-resize;
+  outline: none;
+}
+.read-grip.l {
+  left: -30px;
+}
+.read-grip.r {
+  right: -30px;
+}
+.resizing .docs {
+  transition: none;
+}
 .resizing,
 .resizing * {
   cursor: col-resize !important;
@@ -1011,8 +1063,9 @@ button {
   padding: var(--titlebar) 0 0;
 }
 .sched {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) min(var(--w-sched-side, 300px), 40%);
   height: 100%;
 }
 .pane.wide .sched > * {
@@ -1865,9 +1918,6 @@ button {
 }
 
 @media (max-width: 1120px) {
-  .sched {
-    grid-template-columns: minmax(0, 1fr) 260px;
-  }
   .cal {
     padding-left: 16px;
   }
@@ -1878,8 +1928,9 @@ button {
 
 /* ---------- Notes: the list, the one you picked, and the recorder ---------- */
 .notes {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  grid-template-columns: min(var(--w-notes-list, 340px), 45%) minmax(0, 1fr);
   height: 100%;
 }
 .pane.wide .notes > * {
@@ -2038,7 +2089,8 @@ button {
   padding: 8px 48px 48px;
 }
 .note-body {
-  max-width: 680px;
+  position: relative;
+  max-width: var(--w-read, 640px);
   margin: 0 auto;
   animation: settle 0.4s var(--ease) backwards;
 }
@@ -2153,9 +2205,6 @@ button {
   height: 8px;
 }
 @media (max-width: 1120px) {
-  .notes {
-    grid-template-columns: 300px minmax(0, 1fr);
-  }
   .note-read {
     padding: 8px 28px 40px;
   }
