@@ -120,7 +120,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     meeting = s;
     refreshTray();
     // A call started: ask, never record on our own. The card goes when the call ends.
-    if (s.active && prefs.autoNotes && !recording) {
+    if (s.active && prefs.autoNotes && !recording && !popup.isOpen()) {
       // With Google Calendar connected here, the card says which meeting this is and who's in it.
       void gcalNow()
         .catch(() => null)
@@ -143,7 +143,9 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     setRecording(on: boolean, info: { app?: string; title?: string; error?: string } = {}) {
       const was = recording;
       recording = on;
-      if (on) popup.close();
+      // Something must clearly be running while Tentey records: the pill with a timer and Stop.
+      if (on && !was) popup.showRecording(info.app && info.app !== 'Tentey' ? info.app : meeting.app, Date.now());
+      else if (!on) popup.close();
       refreshTray();
       if (on && !was) notify('Tentey is taking notes', `${info.app && info.app !== 'Tentey' ? `Meeting on ${info.app}. ` : ''}Let everyone know. Stop any time from the tray.`);
     },
@@ -156,8 +158,9 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       show();
     },
     /** The card's answer. */
-    popupChoice(choice: 'take' | 'dismiss') {
+    popupChoice(choice: 'take' | 'dismiss' | 'stop') {
       const appName = meeting.app || 'Tentey';
+      if (choice === 'stop') return void send('notes:stop');
       popup.close();
       if (choice === 'take' && !recording) send('notes:start', { app: appName, auto: true });
     },

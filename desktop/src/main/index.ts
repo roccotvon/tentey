@@ -218,7 +218,7 @@ ipcMain.handle('notes:ask-mic', () => notetaker?.askMic() ?? true);
 ipcMain.on('notes:recording', (_e, on: boolean, info?: { app?: string }) => notetaker?.setRecording(on, info));
 ipcMain.on('notes:ready', (_e, title: string) => notetaker?.notesReady(title));
 ipcMain.on('notes:failed', (_e, message: string) => notetaker?.notesFailed(message));
-ipcMain.on('popup:choose', (_e, choice: 'take' | 'dismiss') => notetaker?.popupChoice(choice === 'take' ? 'take' : 'dismiss'));
+ipcMain.on('popup:choose', (_e, choice: string) => notetaker?.popupChoice(choice === 'take' ? 'take' : choice === 'stop' ? 'stop' : 'dismiss'));
 const aiCall = async <T>(work: () => Promise<T>) => {
   try {
     return { ok: true as const, value: await work() };
@@ -261,6 +261,7 @@ void app.whenReady().then(() => {
   notetaker.startTray();
   // `--try-popup` shows the call card without a call, to check it.
   if (process.argv.includes('--try-popup')) setTimeout(() => notetaker?.showPopup('Discord'), 1500);
+  if (process.argv.includes('--try-pill')) setTimeout(() => notetaker?.setRecording(true, { app: 'Google Meet' }), 1500);
   // Opened by a sign-in link while Tentey wasn't running: hand it over once the page is listening.
   pendingLink ??= linkIn(process.argv) ?? null;
   if (pendingLink && main) {

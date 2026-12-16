@@ -58,5 +58,43 @@ export function createMeetingPopup(icon: string) {
     timer = setTimeout(close, LINGER_MS);
   };
 
-  return { show, close, isOpen: () => !!win && !win.isDestroyed() };
+  /**
+   * While Tentey takes notes: a small pill in the same corner with a live timer and Stop, so it's
+   * always clear something is recording. It stays until the notes stop.
+   */
+  const showRecording = (meetingApp: string, since: number) => {
+    close();
+    const { workArea } = screen.getPrimaryDisplay();
+    const w = 300;
+    const h = 76;
+    win = new BrowserWindow({
+      width: w,
+      height: h,
+      x: workArea.x + workArea.width - w - 8,
+      y: workArea.y + 8,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: true,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      focusable: false,
+      show: false,
+      hasShadow: false,
+      alwaysOnTop: true,
+      title: 'Tentey is taking notes',
+      icon,
+      webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false, contextIsolation: true },
+    });
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    const query = { mode: 'rec', app: meetingApp, since: String(since) };
+    if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/popup.html?${new URLSearchParams(query)}`);
+    else void win.loadFile(join(__dirname, '../renderer/popup.html'), { query });
+    win.once('ready-to-show', () => win?.showInactive());
+  };
+
+  return { show, showRecording, close, isOpen: () => !!win && !win.isDestroyed() };
 }

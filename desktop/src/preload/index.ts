@@ -16,7 +16,7 @@ const api = {
   open: (url: string) => ipcRenderer.send('system:open', url),
   /** The card that asks whether to take notes when a call starts. */
   popup: {
-    choose: (choice: 'take' | 'dismiss') => ipcRenderer.send('popup:choose', choice),
+    choose: (choice: 'take' | 'dismiss' | 'stop') => ipcRenderer.send('popup:choose', choice),
   },
   win: {
     minimize: () => ipcRenderer.send('win:minimize'),
