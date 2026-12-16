@@ -1,4 +1,5 @@
 import { Search } from 'lucide-react';
+import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { TentTile } from '@/components/TentMark';
 import { clock, useNotetaker, useTicker } from '@/lib/notetaker';
@@ -12,6 +13,48 @@ type Props = {
   name: string;
   handle: string;
 };
+
+/** Sidebar width: dragged by its right edge, kept between launches. */
+const KEY = 'tentey.sideWidth';
+const MIN = 184;
+const MAX = 320;
+const DEFAULT = 216;
+const clampW = (w: number) => Math.round(Math.min(MAX, Math.max(MIN, w)));
+function applyWidth(w: number) {
+  document.documentElement.style.setProperty('--side-w', `${w}px`);
+}
+const saved = Number(localStorage.getItem(KEY));
+if (saved) applyWidth(clampW(saved));
+
+function Grip() {
+  const [on, setOn] = useState(false);
+  function down(e: ReactPointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const side = e.currentTarget.parentElement!;
+    const left = side.getBoundingClientRect().left;
+    let w = side.getBoundingClientRect().width;
+    setOn(true);
+    document.body.classList.add('resizing');
+    const move = (ev: PointerEvent) => {
+      w = clampW(ev.clientX - left);
+      applyWidth(w);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing');
+      setOn(false);
+      localStorage.setItem(KEY, String(w));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+  function reset() {
+    applyWidth(DEFAULT);
+    localStorage.removeItem(KEY);
+  }
+  return <div className={`side-grip ${on ? 'on' : ''}`} role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize. Double-click to reset." onPointerDown={down} onDoubleClick={reset} />;
+}
 
 export function Sidebar({ pane, onPick, onSearch, name, handle }: Props) {
   const nt = useNotetaker();
@@ -52,6 +95,7 @@ export function Sidebar({ pane, onPick, onSearch, name, handle }: Props) {
           <span>{handle}</span>
         </span>
       </button>
+      <Grip />
     </nav>
   );
 }

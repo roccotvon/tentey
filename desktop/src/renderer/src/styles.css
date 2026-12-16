@@ -370,10 +370,12 @@ button {
 .shell {
   animation: shell-in 0.4s var(--ease) both;
   display: grid;
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: var(--side-w, 216px) 1fr;
   height: 100%;
 }
 .side {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   background: var(--sidebar);
@@ -391,6 +393,43 @@ button {
 .mac .side-top {
   height: 40px;
 }
+/* Drag the sidebar's right edge to resize it; double-click to reset. */
+.side-grip {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 5;
+  -webkit-app-region: no-drag;
+}
+.side-grip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s var(--ease);
+}
+.side-grip:hover::after,
+.side-grip.on::after {
+  background: var(--border-strong, #d4d4d0);
+}
+.resizing,
+.resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+@container (max-width: 200px) {
+  .search-btn .kbd,
+  .nav-item .kbd {
+    display: none;
+  }
+}
+
 /* The logo sits in the title bar's row, and the window can be dragged by it. */
 .brand {
   display: flex;
