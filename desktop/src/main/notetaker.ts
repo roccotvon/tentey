@@ -102,7 +102,8 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   };
 
   const startTray = () => {
-    const img = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 });
+    // Windows picks the tray size from the .ico itself; elsewhere, scale the tile down.
+    const img = process.platform === 'win32' ? nativeImage.createFromPath(icon) : nativeImage.createFromPath(icon).resize({ width: 16, height: 16 });
     tray = new Tray(img);
     tray.on('click', show);
     refreshTray();

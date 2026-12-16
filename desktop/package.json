@@ -40,6 +40,7 @@
   "build": {
     "appId": "xyz.tentey.desktop",
     "productName": "Tentey",
+    "protocols": [{ "name": "Tentey", "schemes": ["tentey"] }],
     "copyright": "Copyright © 2026 Tentey",
     "directories": { "output": "release" },
     "files": ["out/**", "package.json"],
@@ -74,6 +75,6 @@
         "NSAudioCaptureUsageDescription": "Tentey hears the other people in your meeting so your notes include what they said."
       }
     },
-    "extraResources": [{ "from": "build", "to": ".", "filter": ["icon.png"] }]
+    "extraResources": [{ "from": "build", "to": ".", "filter": ["icon.png", "icon.ico"] }]
   }
 }

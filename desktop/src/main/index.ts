@@ -8,7 +8,9 @@ import { allowSystemAudio, createNotetaker, type NotetakerPrefs } from './noteta
 import { secure } from './secure';
 
 const isMac = process.platform === 'darwin';
-const ICON = app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../build/icon.png');
+// Windows gets its own edge-to-edge icon for the taskbar; the Mac uses the rounded tile with room around it.
+const ICON_FILE = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+const ICON = app.isPackaged ? join(process.resourcesPath, ICON_FILE) : join(__dirname, '../../build', ICON_FILE);
 // A separate profile for development and tests, so they never touch your real sign-in.
 if (process.env.TENTEY_USER_DATA) app.setPath('userData', process.env.TENTEY_USER_DATA);
 // For automated checks of a development build only.
@@ -25,13 +27,48 @@ let quitting = false;
 /** Opened by the system at sign-in: start in the tray, ready for a meeting, without a window. */
 const startHidden = process.argv.includes('--background');
 
-// One copy at a time; opening it again brings the window forward.
-if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => {
+/**
+ * Sign-in comes back through a tentey:// link, the same one the iPhone app uses, so the browser hands
+ * straight back to the app (no page on this computer). Development builds, which Windows can't open
+ * by link, use a small return page on 127.0.0.1 instead.
+ */
+const LINK_SIGN_IN = app.isPackaged;
+const AUTH_LINK = 'tentey://auth-callback';
+if (LINK_SIGN_IN) app.setAsDefaultProtocolClient('tentey');
+
+const bringForward = () => {
   if (!main) return;
   if (main.isMinimized()) main.restore();
   main.show();
   main.focus();
+};
+/** A tentey:// link the system opened us with: pass a sign-in result to the page. */
+let pendingLink: string | null = null;
+function openLink(link: string | undefined) {
+  if (!link?.startsWith('tentey://')) return;
+  const url = new URL(link);
+  if (url.host !== 'auth-callback') return;
+  const code = url.searchParams.get('code') ?? undefined;
+  const error = url.searchParams.get('error_description') ?? url.searchParams.get('error') ?? undefined;
+  if (!main) {
+    pendingLink = link;
+    return;
+  }
+  main.webContents.send('auth:callback', code ? { code } : { error: error || 'Sign-in was cancelled.' });
+  bringForward();
+}
+const linkIn = (argv: string[]) => argv.find((a) => a.startsWith('tentey://'));
+
+// One copy at a time; opening it again (or a tentey:// link, on Windows) brings the window forward.
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', (_e, argv) => {
+  bringForward();
+  openLink(linkIn(argv));
+});
+// On the Mac, links arrive as an event.
+app.on('open-url', (e, link) => {
+  e.preventDefault();
+  openLink(link);
 });
 
 type Bounds = { x?: number; y?: number; width: number; height: number; maximized?: boolean };
@@ -64,7 +101,7 @@ function createWindow() {
     icon: ICON,
     // The page draws its own title bar; Windows keeps its minimise, maximise and close buttons.
     titleBarStyle: 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : { titleBarOverlay: { color: '#00000000', symbolColor: '#111110', height: 36 } }),
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : { titleBarOverlay: { color: '#ffffff', symbolColor: '#111110', height: 40 } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -123,6 +160,7 @@ ipcMain.handle('secure:remove', (_e, key: string) => secure.remove(key));
 // Google, Microsoft and GitHub sign-in: start the local return page, open the provider in the
 // browser, and bring the window back with the one-time code when the browser returns.
 ipcMain.handle('auth:redirect', async () => {
+  if (LINK_SIGN_IN) return AUTH_LINK;
   try {
     return await listenForAuth((r) => {
       main?.webContents.send('auth:callback', r);
@@ -144,7 +182,7 @@ ipcMain.handle('auth:providers', () => {
   providers ??= Promise.all(
     ['google', 'apple', 'azure', 'github'].map(async (p) => {
       try {
-        const r = await fetch(`${base}/auth/v1/authorize?provider=${p}&redirect_to=${encodeURIComponent('http://127.0.0.1:47824/auth/callback')}`, {
+        const r = await fetch(`${base}/auth/v1/authorize?provider=${p}&redirect_to=${encodeURIComponent(AUTH_LINK)}`, {
           redirect: 'manual',
           signal: AbortSignal.timeout(6000),
         });
@@ -158,8 +196,9 @@ ipcMain.handle('auth:providers', () => {
   return providers;
 });
 ipcMain.handle('auth:open', (_e, url: string) => {
-  // Only the project's own Supabase sign-in address, never anything else.
-  if (/^https:\/\/[a-z0-9-]+\.supabase\.co\/auth\/v1\/authorize\?/.test(url)) void shell.openExternal(url);
+  // Only the project's own sign-in address (Supabase's, or auth.tentey.com once it serves it).
+  const base = (import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/+$/, '');
+  if (base && url.startsWith(`${base}/auth/v1/authorize?`)) void shell.openExternal(url);
 });
 // The background note-taker: settings, what the page is doing, and the AI calls it needs.
 ipcMain.handle('notes:prefs', () => notetaker?.prefs());
@@ -195,6 +234,13 @@ void app.whenReady().then(() => {
   createWindow();
   notetaker = createNotetaker(() => main, ICON);
   notetaker.startTray();
+  // Opened by a sign-in link while Tentey wasn't running: hand it over once the page is listening.
+  pendingLink ??= linkIn(process.argv) ?? null;
+  if (pendingLink && main) {
+    const link = pendingLink;
+    pendingLink = null;
+    main.webContents.once('did-finish-load', () => setTimeout(() => openLink(link), 800));
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     else main?.show();

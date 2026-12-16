@@ -1,12 +1,12 @@
 import './onboarding.css';
 
 import type { Session } from '@supabase/supabase-js';
-import { ArrowLeft, CalendarDays, Check, Link2, Loader2, Lock, MessagesSquare, NotebookPen, Plus, ShieldCheck, Users, X } from 'lucide-react';
+import { ArrowLeft, Check, Link2, Loader2, Lock, Plus, ShieldCheck, Users, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/Button';
 import { AppleLogo, GitHubLogo, GoogleLogo, MicrosoftLogo } from '@/components/ProviderLogos';
-import { TentIcon, TentMark, TentTile } from '@/components/TentMark';
+import { TentIcon, TentTile } from '@/components/TentMark';
 import {
   cleanUsername,
   createTeam,
@@ -51,12 +51,6 @@ const PROVIDERS: { id: Provider; logo: ReactNode }[] = [
   { id: 'github', logo: <GitHubLogo /> },
 ];
 
-/** What the brand panel shows beside every sign-in and setup screen. */
-const HIGHLIGHTS = [
-  { icon: NotebookPen, title: 'Notes that write themselves', text: 'Tentey listens when a meeting starts and writes it up when it ends.' },
-  { icon: CalendarDays, title: 'Find a time with anyone', text: 'See when you’re both free, never what anyone’s doing.' },
-  { icon: MessagesSquare, title: 'Your team in one place', text: 'Chats, docs and notes, with agents you can call in.' },
-];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RESEND_S = 30;
@@ -374,7 +368,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
   switch (step) {
     case 'email':
       screen = (
-        <Screen title="Sign in to Tentey" lede="The same account as Tentey on your iPhone, however you signed in there. New here? This makes one.">
+        <Screen title="Sign in to Tentey" lede="Sign in the way you do on your phone. New here? This makes your account.">
           {isConfigured ? (
             <>
               <div className="providers">
@@ -575,7 +569,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
         <button type="button" className={`ob-back ${canBack ? '' : 'off'}`} onClick={back} tabIndex={canBack ? 0 : -1} aria-hidden={!canBack}>
           <ArrowLeft size={16} /> Back
         </button>
-        {at >= 0 && (
+        {at >= 0 && !['email', 'code', 'browser'].includes(step) && (
           <div className="ob-progress" aria-label={`Step ${Math.min(at + 1, groups.length)} of ${groups.length}`}>
             {groups.map((grp, i) => (
               <i key={grp} className={i === at ? 'now' : ''} style={{ ['--p' as string]: i < at ? 1 : i === at ? (PART[step] ?? 0.5) : 0 }} />
@@ -643,38 +637,20 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
   );
 }
 
-/** The left half: Tentey's mark, its promise and what it does, the same on every screen. */
+/** The left half: Tentey's mark and its one line, the same on every screen. */
 function Brand() {
   return (
     <aside className="ob-brand" aria-hidden>
       <div className="ob-brand-top drag">
-        <TentTile size={30} />
+        <TentTile size={28} />
         <b>Tentey</b>
       </div>
-      <div className="ob-brand-mid">
-        <h2>
-          Every meeting,
-          <br />
-          under one tent.
-        </h2>
-        <ul>
-          {HIGHLIGHTS.map(({ icon: Icon, title, text }, i) => (
-            <li key={title} style={{ animationDelay: `${0.18 + i * 0.07}s` }}>
-              <span className="ob-brand-icon">
-                <Icon size={17} strokeWidth={1.8} />
-              </span>
-              <span>
-                <b>{title}</b>
-                <span>{text}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <p className="ob-brand-foot">One account for Tentey on your iPhone and your computer. Free and open source.</p>
-      <span className="ob-brand-watermark">
-        <TentMark size={420} color="currentColor" />
-      </span>
+      <h2>
+        Every meeting,
+        <br />
+        under one tent.
+      </h2>
+      <p className="ob-brand-foot">The same account as Tentey on your iPhone.</p>
     </aside>
   );
 }
