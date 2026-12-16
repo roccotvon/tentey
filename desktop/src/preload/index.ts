@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { clipboard, contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
 export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
 export type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean };
@@ -14,6 +14,11 @@ const api = {
     removeItem: (key: string): Promise<void> => ipcRenderer.invoke('secure:remove', key),
   },
   open: (url: string) => ipcRenderer.send('system:open', url),
+  /** Plain-text clipboard, for the spreadsheet's copy and paste. */
+  clipboard: {
+    read: async (): Promise<string> => clipboard.readText(),
+    write: async (text: string): Promise<void> => clipboard.writeText(String(text)),
+  },
   /** A system notification; clicking it opens Tentey on `go` (a sidebar page). */
   notify: (title: string, body: string, go?: string) => ipcRenderer.send('system:notify', title, body, go),
   onNav: (fn: (go: string) => void) => {
@@ -73,6 +78,14 @@ const api = {
     connect: (): Promise<GcalResult<string>> => ipcRenderer.invoke('gcal:connect'),
     disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gcal:disconnect'),
     events: (from: number, to: number): Promise<GcalResult<GEvent[]>> => ipcRenderer.invoke('gcal:events', from, to),
+  },
+  /** Docs on this computer, and exporting them. */
+  docs: {
+    list: (): Promise<{ id: string; kind: 'page' | 'sheet'; title: string; updatedAt: number }[]> => ipcRenderer.invoke('docs:list'),
+    get: (id: string): Promise<unknown> => ipcRenderer.invoke('docs:get', id),
+    save: (doc: { id: string }): Promise<void> => ipcRenderer.invoke('docs:save', doc),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('docs:delete', id),
+    exportAs: (format: 'xlsx' | 'csv' | 'md' | 'pdf', name: string, payload: unknown): Promise<boolean> => ipcRenderer.invoke('docs:export', format, name, payload),
   },
   /** Sending email from your own Gmail (send-only). */
   gmail: {

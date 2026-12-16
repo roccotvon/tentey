@@ -13,6 +13,7 @@ import { Onboarding } from '@/onboarding/Onboarding';
 import { Account } from '@/views/Account';
 import { Ask } from '@/views/Ask';
 import { Chats } from '@/views/Chats';
+import { Docs } from '@/views/Docs';
 import { Home } from '@/views/Home';
 import { Notes } from '@/views/Notes';
 import { Pane } from '@/views/Pane';
@@ -133,7 +134,7 @@ export function App() {
       <main className="main">
         <div className="main-top drag" />
         {PANES.map(({ id }) => (
-          <section key={id} className={`pane fade ${id === 'schedule' || id === 'notes' || id === 'ask' || id === 'chats' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
+          <section key={id} className={`pane fade ${id === 'schedule' || id === 'notes' || id === 'ask' || id === 'chats' || id === 'docs' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
             {id === 'schedule' ? (
               <Schedule userId={userId!} me={profile?.username ?? ''} />
             ) : id === 'notes' ? (
@@ -142,6 +143,8 @@ export function App() {
               <Home userId={userId!} first={name.split(/\s+/)[0] ?? ''} onGo={go} reloadKey={notesKey + (view === 'home' ? 1 : 0)} onOpenNote={() => go('notes')} />
             ) : id === 'chats' ? (
               <Chats userId={userId!} me={profile?.username ?? ''} active={view === 'chats'} onGo={go} />
+            ) : id === 'docs' ? (
+              <Docs active={view === 'docs'} />
             ) : id === 'ask' ? (
               <Ask userId={userId!} active={view === 'ask'} onGo={go} onOpenNote={() => go('notes')} />
             ) : (

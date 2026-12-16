@@ -1,9 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, screen, shell } from 'electron';
 
 import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
+import { deleteDoc, exportFile, getDoc, listDocs, saveDoc } from './docs';
 import { gcalConnect, gcalDisconnect, gcalEvents, gcalStatus } from './gcal';
+import { buildXlsx, type XSheet } from './xlsx';
 import { gmailConnect, gmailDisconnect, gmailSend, gmailStatus } from './gmail';
 import { googleScheme, handleGoogleLink } from './google';
 import { listenForAuth } from './auth-callback';
@@ -263,6 +265,29 @@ ipcMain.handle('chat:call', (_e, path: unknown, body: unknown, token: string) =>
 ipcMain.on('system:notify', (_e, title: unknown, body: unknown, go: unknown) =>
   notetaker?.notify(String(title ?? '').slice(0, 120), String(body ?? '').slice(0, 300), typeof go === 'string' ? go : undefined),
 );
+// Docs: kept on this computer; exports go wherever you choose.
+ipcMain.handle('docs:list', () => listDocs());
+ipcMain.handle('docs:get', (_e, id: string) => getDoc(String(id)));
+ipcMain.handle('docs:save', (_e, doc: { id: string }) => saveDoc(doc));
+ipcMain.handle('docs:delete', (_e, id: string) => deleteDoc(String(id)));
+ipcMain.handle('docs:export', async (e, format: string, name: string, payload: unknown) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const title = String(name ?? 'Untitled');
+  if (format === 'xlsx') return exportFile(win, title, 'xlsx', buildXlsx({ ...(payload as XSheet), name: title }));
+  if (format === 'csv' || format === 'md') return exportFile(win, title, format, String(payload ?? ''));
+  if (format === 'pdf') {
+    // The page's HTML, printed to a PDF by an invisible window.
+    const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+    try {
+      await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(String(payload ?? ''))}`);
+      const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, margins: { top: 0.7, bottom: 0.7, left: 0.75, right: 0.75 }, pageSize: 'Letter' });
+      return exportFile(win, title, 'pdf', pdf);
+    } finally {
+      pdfWin.destroy();
+    }
+  }
+  return false;
+});
 ipcMain.handle('system:info', () => ({ platform: process.platform, version: app.getVersion() }));
 ipcMain.on('system:open', (_e, url: string) => {
   if (/^https:\/\//.test(url)) void shell.openExternal(url);
@@ -276,6 +301,9 @@ app.on('before-quit', () => {
   quitting = true;
 });
 void app.whenReady().then(() => {
+  // No default menu: its shortcuts (Ctrl+R reloads, Ctrl+- zooms) would take keys Docs and the
+  // spreadsheet use. The Mac keeps its standard app and Edit menus so copy and paste work.
+  Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
   allowSystemAudio();
   createWindow();
   notetaker = createNotetaker(() => main, ICON);

@@ -1,0 +1,229 @@
+import './docs.css';
+
+import { Download, FileText, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet as SheetIcon, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { PageEditor } from '@/components/PageEditor';
+import { SheetEditor, sheetExport } from '@/components/SheetEditor';
+import { docTitle, flushSaves, getDoc, listDocs, newPage, newSheet, pageHtml, pageMarkdown, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
+
+const when = (ms: number) => {
+  const d = new Date(ms);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (now.getTime() - ms < 6 * 864e5) return d.toLocaleDateString([], { weekday: 'short' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+
+/** Pages and sheets, written on this computer and saved as you type. */
+export function Docs({ active }: { active: boolean }) {
+  const [list, setList] = useState<DocMeta[] | null>(null);
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [q, setQ] = useState('');
+  const [hidden, setHidden] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [note, setNote] = useState('');
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const reload = useCallback(async () => setList(await listDocs()), []);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  /** A page or sheet you opened and never wrote in isn't worth keeping. */
+  const dropIfEmpty = (d: Doc | null) => {
+    if (!d || d.title.trim()) return;
+    const empty = d.kind === 'page' ? d.blocks.every((b) => !b.text.trim() && b.type !== 'divider') : Object.values(d.cells).every((c) => !c.v);
+    if (!empty) return;
+    void removeDoc(d.id);
+    setList((l) => (l ?? []).filter((x) => x.id !== d.id));
+  };
+  const open = async (id: string) => {
+    if (doc?.id === id) return;
+    flushSaves();
+    dropIfEmpty(doc);
+    const d = await getDoc(id);
+    if (d) setDoc(d);
+  };
+  const create = (kind: 'page' | 'sheet') => {
+    flushSaves();
+    dropIfEmpty(doc);
+    const d = kind === 'page' ? newPage() : newSheet();
+    setDoc(d);
+    setList((l) => [{ id: d.id, kind: d.kind, title: d.title, updatedAt: d.updatedAt }, ...(l ?? [])]);
+    void window.tentey.docs.save(d);
+  };
+  const change = (d: Doc) => {
+    setDoc(d);
+    setList((l) => (l ?? []).map((m) => (m.id === d.id ? { ...m, title: d.title, updatedAt: d.updatedAt } : m)));
+    saveSoon(d);
+  };
+  const remove = async (m: DocMeta) => {
+    if (!window.confirm(`Delete “${docTitle(m)}”? This can’t be undone.`)) return;
+    await removeDoc(m.id);
+    if (doc?.id === m.id) setDoc(null);
+    setList((l) => (l ?? []).filter((x) => x.id !== m.id));
+  };
+
+  // Ctrl+\ shows or hides the list, for more room.
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        setHidden((h) => !h);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
+  useEffect(() => () => flushSaves(), []);
+
+  useEffect(() => {
+    if (!exporting) return;
+    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setExporting(false);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [exporting]);
+
+  const exportAs = async (format: 'xlsx' | 'csv' | 'md' | 'pdf') => {
+    if (!doc) return;
+    setExporting(false);
+    flushSaves();
+    const name = docTitle(doc);
+    let payload: unknown;
+    if (doc.kind === 'sheet') {
+      const x = sheetExport(doc);
+      payload = format === 'xlsx' ? x.xlsx : x.csv;
+    } else payload = format === 'md' ? pageMarkdown(doc) : pageHtml(doc);
+    const ok = await window.tentey.docs.exportAs(format, name, payload);
+    if (ok) {
+      setNote(`Saved as ${{ xlsx: 'an Excel workbook', csv: 'CSV', md: 'Markdown', pdf: 'a PDF' }[format]}.`);
+      setTimeout(() => setNote(''), 2600);
+    }
+  };
+
+  const shown = useMemo(() => (list ?? []).filter((m) => !q || docTitle(m).toLowerCase().includes(q.toLowerCase())), [list, q]);
+
+  return (
+    <div className={`docs ${hidden ? 'list-hidden' : ''}`}>
+      <aside className="docs-list" aria-hidden={hidden}>
+        <div className="notes-head">
+          <h1>Docs</h1>
+        </div>
+        <p className="sub">Pages and spreadsheets, saved on this computer as you type.</p>
+        <div className="docs-new">
+          <button type="button" onClick={() => create('page')}>
+            <FileText size={15} strokeWidth={1.9} /> New page
+          </button>
+          <button type="button" onClick={() => create('sheet')}>
+            <SheetIcon size={15} strokeWidth={1.9} /> New sheet
+          </button>
+        </div>
+        {(list?.length ?? 0) > 4 && (
+          <label className="docs-search">
+            <Search size={14} strokeWidth={2} />
+            <input placeholder="Find a doc" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+        )}
+        <div className="note-items">
+          {list === null
+            ? [0, 1, 2].map((i) => <div key={i} className="note-item skeleton" />)
+            : shown.map((m) => (
+                <div key={m.id} className={`doc-item ${doc?.id === m.id ? 'on' : ''}`}>
+                  <button type="button" className="doc-open" onClick={() => void open(m.id)}>
+                    <span className="doc-ic">{m.kind === 'sheet' ? <SheetIcon size={15} strokeWidth={1.8} /> : <FileText size={15} strokeWidth={1.8} />}</span>
+                    <span className="doc-tx">
+                      <b>{docTitle(m)}</b>
+                      <span>
+                        {m.kind === 'sheet' ? 'Sheet' : 'Page'} · {when(m.updatedAt)}
+                      </span>
+                    </span>
+                  </button>
+                  <button type="button" className="doc-del" aria-label={`Delete ${docTitle(m)}`} onClick={() => void remove(m)}>
+                    <Trash2 size={14} strokeWidth={1.8} />
+                  </button>
+                </div>
+              ))}
+          {list?.length === 0 && (
+            <div className="notes-empty">
+              <b>No docs yet</b>
+              <p>Start a page for meeting prep or a plan, or a sheet for numbers. Sheets export to Excel.</p>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <section className="docs-read">
+        <div className="docs-top">
+          <button type="button" className="icon-btn" aria-label={hidden ? 'Show the list (Ctrl+\\)' : 'Hide the list (Ctrl+\\)'} title={hidden ? 'Show the list (Ctrl+\\)' : 'Hide the list (Ctrl+\\)'} onClick={() => setHidden((h) => !h)}>
+            {hidden ? <PanelLeftOpen size={16} strokeWidth={1.8} /> : <PanelLeftClose size={16} strokeWidth={1.8} />}
+          </button>
+          {doc?.kind === 'sheet' && (
+            <input className="sheet-title" placeholder="Untitled sheet" value={doc.title} onChange={(e) => change({ ...doc, title: e.target.value, updatedAt: Date.now() })} />
+          )}
+          <span className="docs-saved">{note}</span>
+          {doc && (
+            <div className="docs-export" ref={menuRef}>
+              <button type="button" className="followup-btn slim" onClick={() => setExporting((x) => !x)} aria-expanded={exporting}>
+                <Download size={14} strokeWidth={2} /> Export
+              </button>
+              {exporting && (
+                <div className="export-menu" role="menu">
+                  {doc.kind === 'sheet' ? (
+                    <>
+                      <button type="button" role="menuitem" onClick={() => void exportAs('xlsx')}>
+                        <b>Excel workbook</b>
+                        <span>.xlsx, keeps formulas and bold</span>
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => void exportAs('csv')}>
+                        <b>CSV</b>
+                        <span>Values only, for any app</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" role="menuitem" onClick={() => void exportAs('pdf')}>
+                        <b>PDF</b>
+                        <span>Ready to print or send</span>
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => void exportAs('md')}>
+                        <b>Markdown</b>
+                        <span>.md, opens in Notion and most editors</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        {doc?.kind === 'page' ? (
+          <div className="page-scroll" key={doc.id}>
+            <PageEditor page={doc} onChange={change} />
+          </div>
+        ) : doc?.kind === 'sheet' ? (
+          <div className="sheet-wrap" key={doc.id}>
+            <SheetEditor sheet={doc} onChange={change} active={active} />
+          </div>
+        ) : (
+          <div className="note-none">
+            <span className="tile">
+              <FileText size={20} strokeWidth={1.75} />
+            </span>
+            <b>Write a page or start a sheet</b>
+            <p>Pages work like Notion: type / for headings, lists and to-dos. Sheets work like Excel, with formulas and the usual shortcuts, and export to .xlsx.</p>
+            <div className="docs-new center">
+              <button type="button" onClick={() => create('page')}>
+                <Plus size={15} strokeWidth={2} /> New page
+              </button>
+              <button type="button" onClick={() => create('sheet')}>
+                <Plus size={15} strokeWidth={2} /> New sheet
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -49,7 +49,7 @@ export function deleteDoc(id: string): void {
 
 /** Asks where to save an export, then writes it. Returns false if they cancelled. */
 export async function exportFile(win: BrowserWindow | null, name: string, ext: string, data: Uint8Array | string): Promise<boolean> {
-  const filters = { xlsx: 'Excel workbook', csv: 'CSV', md: 'Markdown', html: 'Web page' } as Record<string, string>;
+  const filters = { xlsx: 'Excel workbook', csv: 'CSV', md: 'Markdown', pdf: 'PDF', html: 'Web page' } as Record<string, string>;
   const opts = { defaultPath: join(app.getPath('documents'), `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Untitled'}.${ext}`), filters: [{ name: filters[ext] ?? ext, extensions: [ext] }] };
   const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (r.canceled || !r.filePath) return false;
