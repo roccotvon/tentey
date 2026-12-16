@@ -604,7 +604,7 @@ button {
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   padding: calc(var(--titlebar) + 6px) 48px 48px;
 }
 .pane-inner {
