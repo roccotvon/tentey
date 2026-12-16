@@ -1,6 +1,7 @@
 import { CircleCheck, CircleDashed, Mic, MonitorSpeaker } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { FollowUp } from '@/components/FollowUp';
 import { RecordSwitch } from '@/components/RecordSwitch';
 import { clearNotice, clock, levels, setLive, useNotetaker, useTicker } from '@/lib/notetaker';
 import { supabase } from '@/lib/supabase';
@@ -130,6 +131,7 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
                 </p>
               ),
             )}
+            <FollowUp key={note.id} title={note.title} summary={note.summary} blocks={note.blocks} />
           </div>
         ) : (
           <div className="note-none">

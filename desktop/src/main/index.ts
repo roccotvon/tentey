@@ -4,6 +4,8 @@ import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
 
 import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
 import { gcalConnect, gcalDisconnect, gcalEvents, gcalStatus } from './gcal';
+import { gmailConnect, gmailDisconnect, gmailSend, gmailStatus } from './gmail';
+import { googleScheme, handleGoogleLink } from './google';
 import { listenForAuth } from './auth-callback';
 import { allowSystemAudio, createNotetaker, type NotetakerPrefs } from './notetaker';
 import { secure } from './secure';
@@ -36,6 +38,8 @@ const startHidden = process.argv.includes('--background');
 const LINK_SIGN_IN = app.isPackaged;
 const AUTH_LINK = 'tentey://auth-callback';
 if (LINK_SIGN_IN) app.setAsDefaultProtocolClient('tentey');
+// Google's answer for Calendar and Gmail comes back through the iPhone client's own link.
+if (googleScheme()) app.setAsDefaultProtocolClient(googleScheme());
 
 const bringForward = () => {
   if (!main) return;
@@ -46,6 +50,7 @@ const bringForward = () => {
 /** A tentey:// link the system opened us with: pass a sign-in result to the page. */
 let pendingLink: string | null = null;
 function openLink(link: string | undefined) {
+  if (link && handleGoogleLink(link)) return bringForward();
   if (!link?.startsWith('tentey://')) return;
   const url = new URL(link);
   if (url.host !== 'auth-callback') return;
@@ -58,7 +63,7 @@ function openLink(link: string | undefined) {
   main.webContents.send('auth:callback', code ? { code } : { error: error || 'Sign-in was cancelled.' });
   bringForward();
 }
-const linkIn = (argv: string[]) => argv.find((a) => a.startsWith('tentey://'));
+const linkIn = (argv: string[]) => argv.find((a) => a.startsWith('tentey://') || (!!googleScheme() && a.toLowerCase().startsWith(`${googleScheme().toLowerCase()}:`)));
 
 // One copy at a time; opening it again (or a tentey:// link, on Windows) brings the window forward.
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -242,8 +247,17 @@ ipcMain.handle('gcal:status', () => gcalStatus());
 ipcMain.handle('gcal:connect', () => gcalCall(() => gcalConnect()));
 ipcMain.handle('gcal:disconnect', () => gcalCall(() => gcalDisconnect()));
 ipcMain.handle('gcal:events', (_e, from: number, to: number) => gcalCall(() => gcalEvents(Number(from), Number(to))));
+ipcMain.handle('gmail:status', () => gmailStatus());
+ipcMain.handle('gmail:connect', () => gcalCall(() => gmailConnect()));
+ipcMain.handle('gmail:disconnect', () => gcalCall(() => gmailDisconnect()));
+ipcMain.handle('gmail:send', (_e, mail: { to: string[]; cc?: string[]; subject: string; body: string }) =>
+  gcalCall(() => gmailSend({ to: (mail?.to ?? []).map(String), cc: (mail?.cc ?? []).map(String), subject: String(mail?.subject ?? ''), body: String(mail?.body ?? '') })),
+);
 ipcMain.handle('chat:call', (_e, path: unknown, body: unknown, token: string) =>
   aiCall(() => chatCall(path === 'agent' ? 'agent' : 'notify', body, token)),
+);
+ipcMain.on('system:notify', (_e, title: unknown, body: unknown, go: unknown) =>
+  notetaker?.notify(String(title ?? '').slice(0, 120), String(body ?? '').slice(0, 300), typeof go === 'string' ? go : undefined),
 );
 ipcMain.handle('system:info', () => ({ platform: process.platform, version: app.getVersion() }));
 ipcMain.on('system:open', (_e, url: string) => {

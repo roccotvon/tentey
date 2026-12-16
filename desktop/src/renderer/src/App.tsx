@@ -1,9 +1,10 @@
 import type { Session } from '@supabase/supabase-js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { SearchPalette } from '@/components/SearchPalette';
 import { Sidebar } from '@/components/Sidebar';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
+import { agentName, displayName as personName, personById, plainLine, profilesById, watchIncoming } from '@/lib/chats';
 import { PANES, type PaneId } from '@/lib/nav';
 import { listen, setAccount } from '@/lib/notetaker';
 import { loadPrefs } from '@/lib/prefs';
@@ -77,6 +78,28 @@ export function App() {
   const finishSetup = useCallback(() => setSetupFor(session?.user.id ?? null), [session?.user.id]);
   const leave = useCallback(() => void signOut(), []);
   const go = useCallback((v: View) => setView(v), []);
+
+  // A notification for each new message from someone else, unless you're already looking at Chats.
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
+  useEffect(() => {
+    if (!inApp || !userId) return;
+    const offNav = window.tentey.onNav((v) => {
+      if (v === 'account' || PANES.some((p) => p.id === v)) setView(v as View);
+    });
+    const offMsgs = watchIncoming(async (m) => {
+      if (m.author === userId || m.channel_id) return;
+      if (document.hasFocus() && viewRef.current === 'chats') return;
+      if (m.author) await profilesById([m.author]).catch(() => {});
+      const who = m.agent ? agentName(m.agent) : personName(personById(m.author));
+      const text = plainLine(m.body ?? '') || (m.note ? `Shared a note: ${m.note.title}` : m.card ? 'Shared an event' : 'Sent a message');
+      window.tentey.notify(who, text, 'chats');
+    });
+    return () => {
+      offNav();
+      offMsgs();
+    };
+  }, [inApp, userId]);
 
   // Ctrl/⌘+K searches, Ctrl/⌘+1…6 picks a pane.
   useEffect(() => {

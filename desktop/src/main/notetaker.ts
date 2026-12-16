@@ -72,10 +72,13 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     w.focus();
   };
   const send = (channel: string, payload?: unknown) => getWindow()?.webContents.send(channel, payload);
-  const notify = (title: string, body: string) => {
+  const notify = (title: string, body: string, opts: { go?: string; sound?: boolean } = {}) => {
     if (!Notification.isSupported()) return;
-    const n = new Notification({ title, body, icon, silent: true });
-    n.on('click', show);
+    const n = new Notification({ title, body, icon, silent: !opts.sound });
+    n.on('click', () => {
+      show();
+      if (opts.go) send('nav:go', opts.go);
+    });
     n.show();
   };
 
@@ -137,6 +140,10 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
 
   return {
     startTray,
+    /** A notification from the page (a new message), which opens the right place when clicked. */
+    notify(title: string, body: string, go?: string) {
+      notify(title, body, { go, sound: true });
+    },
     prefs: () => prefs,
     update,
     meeting: () => meeting,

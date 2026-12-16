@@ -14,6 +14,15 @@ const api = {
     removeItem: (key: string): Promise<void> => ipcRenderer.invoke('secure:remove', key),
   },
   open: (url: string) => ipcRenderer.send('system:open', url),
+  /** A system notification; clicking it opens Tentey on `go` (a sidebar page). */
+  notify: (title: string, body: string, go?: string) => ipcRenderer.send('system:notify', title, body, go),
+  onNav: (fn: (go: string) => void) => {
+    const h = (_e: IpcRendererEvent, go: string) => fn(go);
+    ipcRenderer.on('nav:go', h);
+    return () => {
+      ipcRenderer.removeListener('nav:go', h);
+    };
+  },
   /** The card that asks whether to take notes when a call starts. */
   popup: {
     choose: (choice: 'take' | 'dismiss' | 'stop') => ipcRenderer.send('popup:choose', choice),
@@ -64,6 +73,13 @@ const api = {
     connect: (): Promise<GcalResult<string>> => ipcRenderer.invoke('gcal:connect'),
     disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gcal:disconnect'),
     events: (from: number, to: number): Promise<GcalResult<GEvent[]>> => ipcRenderer.invoke('gcal:events', from, to),
+  },
+  /** Sending email from your own Gmail (send-only). */
+  gmail: {
+    status: (): Promise<{ configured: boolean; email: string | null }> => ipcRenderer.invoke('gmail:status'),
+    connect: (): Promise<GcalResult<string>> => ipcRenderer.invoke('gmail:connect'),
+    disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:disconnect'),
+    send: (mail: { to: string[]; cc?: string[]; subject: string; body: string }): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:send', mail),
   },
   chat: {
     /** Calls an agent into a chat: its reply arrives as a new message. */

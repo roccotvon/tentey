@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/Button';
+import { GoogleConnections } from '@/components/GoogleConnections';
 import { ShareChoice } from '@/components/ShareChoice';
 import { loadPrefs, savePrefs } from '@/lib/prefs';
 
@@ -44,6 +45,9 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
         </div>
       </div>
 
+      <p className="group-label">Calendar and email</p>
+      <GoogleConnections />
+
       <p className="group-label">Meetings</p>
       <div className="group">
         <div className="row">
@@ -59,6 +63,15 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
             <span>Starts quietly in the {window.tentey.platform === 'darwin' ? 'menu bar' : 'tray'}, so it’s ready for your first meeting.</span>
           </div>
           <button className={`switch ${nt?.openAtLogin ? 'on' : ''}`} role="switch" aria-checked={!!nt?.openAtLogin} aria-label="Open Tentey when you sign in" disabled={!nt} onClick={() => flip('openAtLogin')} />
+        </div>
+        <div className="row">
+          <div className="label">
+            <b>Notifications</b>
+            <span>New messages, a call starting, and your notes being ready. If nothing shows, check Tentey in {window.tentey.platform === 'darwin' ? 'System Settings, Notifications' : 'Windows Settings, System, Notifications'}.</span>
+          </div>
+          <Button kind="secondary" onClick={() => window.tentey.notify('Notifications are on', 'This is how Tentey lets you know about messages and meetings.', 'account')}>
+            Send a test
+          </Button>
         </div>
       </div>
 

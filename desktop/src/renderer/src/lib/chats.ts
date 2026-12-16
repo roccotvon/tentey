@@ -277,3 +277,14 @@ export function when(iso: string): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 export const clockTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** Every new message in your chats as it arrives (the server only sends you chats you're in). */
+export function watchIncoming(onMessage: (m: Message) => void): () => void {
+  const ch = supabase
+    .channel(`incoming:${Math.random().toString(36).slice(2)}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_messages' }, (p) => onMessage(p.new as Message))
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(ch);
+  };
+}
