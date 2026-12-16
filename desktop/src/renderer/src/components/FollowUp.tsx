@@ -1,7 +1,8 @@
 import { Mail } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { Button } from '@/components/Button';
+import { connectGoogle, refreshConnections, useConnections } from '@/lib/connections';
 
 type Block = { type: string; text: string; done?: boolean };
 const plain = (s: string) => s.replace(/\*\*/g, '');
@@ -26,16 +27,12 @@ function draft(title: string, summary: string | undefined, blocks: Block[] = [])
 /** "Email follow-up" on a note: writes the draft and sends it from your own Gmail. */
 export function FollowUp({ title, summary, blocks }: { title: string; summary?: string; blocks?: Block[] }) {
   const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState<string | null>(null);
+  const from = useConnections().gmail.email;
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-
-  useEffect(() => {
-    if (open) void window.tentey.gmail.status().then((s) => setFrom(s.email));
-  }, [open]);
 
   const start = () => {
     setSubject(`Follow-up: ${title || 'our meeting'}`);
@@ -45,10 +42,9 @@ export function FollowUp({ title, summary, blocks }: { title: string; summary?: 
   };
   const connect = async () => {
     setBusy(true);
-    const r = await window.tentey.gmail.connect();
+    const r = await connectGoogle('gmail');
     setBusy(false);
-    if (r.ok) setFrom(r.value);
-    else setMsg(r.message);
+    if (!r.ok) setMsg(r.message);
   };
   const send = async () => {
     setBusy(true);
@@ -61,7 +57,7 @@ export function FollowUp({ title, summary, blocks }: { title: string; summary?: 
       window.tentey.notify('Follow-up sent', `From ${from ?? 'your Gmail'}.`);
     } else {
       setMsg(r.message);
-      if (r.code === 'not_connected') setFrom(null);
+      if (r.code === 'not_connected') void refreshConnections();
     }
   };
 

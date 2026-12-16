@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SearchPalette } from '@/components/SearchPalette';
 import { Sidebar } from '@/components/Sidebar';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
+import { setConnectHint } from '@/lib/connections';
 import { agentName, displayName as personName, personById, plainLine, profilesById, watchIncoming } from '@/lib/chats';
 import { PANES, type PaneId } from '@/lib/nav';
 import { listen, setAccount } from '@/lib/notetaker';
@@ -125,6 +126,7 @@ export function App() {
   if (!inApp) return <Onboarding session={session} onDone={finishSetup} />;
 
   const email = session?.user.email ?? '';
+  setConnectHint(email); // just remembers the address for Google's sign-in page
   const name = profile?.name?.trim() ?? '';
   const handle = profile?.username ? `@${profile.username}` : email;
 

@@ -3,6 +3,7 @@ import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, use
 
 import { GoogleLogo } from '@/components/ProviderLogos';
 import { ShareChoice } from '@/components/ShareChoice';
+import { connectGoogle as connectKind, disconnectGoogle as disconnectKind, refreshConnections, useConnections } from '@/lib/connections';
 import { ago, AHEAD_DAYS, busyOf, clock, dayLabel, range, findPeople, freeWindows, type Mine, type Person, publishBusy, type Span, type TheirTimes } from '@/lib/freeBusy';
 
 type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean };
@@ -127,13 +128,10 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
   }, [username]);
 
   // ----- Google Calendar on this computer -----
-  const [gcal, setGcal] = useState<{ configured: boolean; email: string | null }>({ configured: false, email: null });
+  const { gcal } = useConnections();
   const [events, setEvents] = useState<GEvent[]>([]);
   const [gBusy, setGBusy] = useState(false);
   const [gError, setGError] = useState('');
-  useEffect(() => {
-    void window.tentey.gcal?.status().then(setGcal);
-  }, []);
   const from = Math.min(week, thisWeek);
   const to = Math.max(week + 7 * DAY_MS, thisWeek + (AHEAD_DAYS + 7) * DAY_MS);
   useEffect(() => {
@@ -144,7 +142,7 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
       if (r.ok) {
         setEvents(r.value);
         setGError('');
-      } else if (r.code === 'not_connected') setGcal((g) => ({ ...g, email: null }));
+      } else if (r.code === 'not_connected') void refreshConnections();
       else setGError('Couldn’t load your Google Calendar. It’ll try again shortly.');
     });
     return () => {
@@ -154,14 +152,12 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
   const connectGoogle = async () => {
     setGBusy(true);
     setGError('');
-    const r = await window.tentey.gcal.connect();
+    const r = await connectKind('gcal');
     setGBusy(false);
-    if (r.ok) setGcal((g) => ({ ...g, email: r.value }));
-    else setGError(r.message);
+    if (!r.ok) setGError(r.message);
   };
   const disconnectGoogle = async () => {
-    await window.tentey.gcal.disconnect();
-    setGcal((g) => ({ ...g, email: null }));
+    await disconnectKind('gcal');
     setEvents([]);
   };
   const timed = useMemo(() => events.filter((e) => !e.allDay), [events]);

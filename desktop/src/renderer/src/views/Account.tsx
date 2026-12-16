@@ -3,15 +3,12 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/Button';
 import { GoogleConnections } from '@/components/GoogleConnections';
 import { ShareChoice } from '@/components/ShareChoice';
-import { loadPrefs, savePrefs } from '@/lib/prefs';
+import { savePrefs, usePrefs } from '@/lib/prefs';
 
 /** Who you're signed in as, the AI answer from setup, and signing out. */
 export function Account({ userId, name, handle, email, onSignOut }: { userId: string; name: string; handle: string; email: string; onSignOut: () => void }) {
-  const [ai, setAi] = useState(() => loadPrefs(userId).aiConsent === true);
-  const toggle = () => {
-    savePrefs(userId, { aiConsent: !ai });
-    setAi(!ai);
-  };
+  const ai = usePrefs(userId).aiConsent === true;
+  const toggle = () => savePrefs(userId, { aiConsent: !ai });
   const [nt, setNt] = useState<{ autoNotes: boolean; openAtLogin: boolean } | null>(null);
   useEffect(() => {
     void window.tentey.notes.prefs().then(setNt);

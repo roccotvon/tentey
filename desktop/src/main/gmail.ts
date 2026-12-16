@@ -5,7 +5,7 @@ import { googleAccess, googleConnect, googleDisconnect, googleStatus } from './g
  * your inbox. The message goes straight from this computer to Google.
  */
 export const gmailStatus = () => googleStatus('mail');
-export const gmailConnect = () => googleConnect('mail');
+export const gmailConnect = (hint?: string) => googleConnect('mail', hint);
 export const gmailDisconnect = () => googleDisconnect('mail');
 
 export type Email = { to: string[]; cc?: string[]; subject: string; body: string };

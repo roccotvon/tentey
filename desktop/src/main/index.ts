@@ -250,11 +250,11 @@ const gcalCall = async <T>(work: () => Promise<T>) => {
   }
 };
 ipcMain.handle('gcal:status', () => gcalStatus());
-ipcMain.handle('gcal:connect', () => gcalCall(() => gcalConnect()));
+ipcMain.handle('gcal:connect', (_e, hint?: string) => gcalCall(() => gcalConnect(typeof hint === 'string' ? hint : undefined)));
 ipcMain.handle('gcal:disconnect', () => gcalCall(() => gcalDisconnect()));
 ipcMain.handle('gcal:events', (_e, from: number, to: number) => gcalCall(() => gcalEvents(Number(from), Number(to))));
 ipcMain.handle('gmail:status', () => gmailStatus());
-ipcMain.handle('gmail:connect', () => gcalCall(() => gmailConnect()));
+ipcMain.handle('gmail:connect', (_e, hint?: string) => gcalCall(() => gmailConnect(typeof hint === 'string' ? hint : undefined)));
 ipcMain.handle('gmail:disconnect', () => gcalCall(() => gmailDisconnect()));
 ipcMain.handle('gmail:send', (_e, mail: { to: string[]; cc?: string[]; subject: string; body: string }) =>
   gcalCall(() => gmailSend({ to: (mail?.to ?? []).map(String), cc: (mail?.cc ?? []).map(String), subject: String(mail?.subject ?? ''), body: String(mail?.body ?? '') })),

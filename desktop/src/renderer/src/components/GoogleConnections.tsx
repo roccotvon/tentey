@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { Button } from '@/components/Button';
 import { GoogleLogo } from '@/components/ProviderLogos';
+import { connectGoogle, disconnectGoogle, useConnections, type Kind } from '@/lib/connections';
 
-type Status = { configured: boolean; email: string | null };
-type Kind = 'gmail' | 'gcal';
 
 const COPY: Record<Kind, { name: string; what: string }> = {
   gmail: { name: 'Gmail', what: 'Send follow-ups from your own address. Send-only: Tentey can never read your inbox.' },
@@ -13,25 +12,18 @@ const COPY: Record<Kind, { name: string; what: string }> = {
 
 /** Connect or disconnect one Google feature. Sign-in happens in your browser; tokens stay on this computer. */
 function Row({ kind }: { kind: Kind }) {
-  const api = window.tentey[kind];
-  const [s, setS] = useState<Status | null>(null);
+  const all = useConnections();
+  const s = all.loaded ? all[kind] : null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  useEffect(() => {
-    void api.status().then(setS);
-  }, [api]);
   const connect = async () => {
     setBusy(true);
     setErr('');
-    const r = await api.connect();
+    const r = await connectGoogle(kind);
     setBusy(false);
-    if (r.ok) setS((p) => ({ configured: p?.configured ?? true, email: r.value }));
-    else setErr(r.message);
+    if (!r.ok) setErr(r.message);
   };
-  const disconnect = async () => {
-    await api.disconnect();
-    setS((p) => (p ? { ...p, email: null } : p));
-  };
+  const disconnect = () => void disconnectGoogle(kind);
   return (
     <div className="row">
       <span className="conn-logo" aria-hidden>

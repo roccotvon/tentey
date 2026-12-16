@@ -75,7 +75,7 @@ const api = {
   /** Google Calendar on this computer, read-only. */
   gcal: {
     status: (): Promise<{ configured: boolean; email: string | null }> => ipcRenderer.invoke('gcal:status'),
-    connect: (): Promise<GcalResult<string>> => ipcRenderer.invoke('gcal:connect'),
+    connect: (hint?: string): Promise<GcalResult<string>> => ipcRenderer.invoke('gcal:connect', hint),
     disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gcal:disconnect'),
     events: (from: number, to: number): Promise<GcalResult<GEvent[]>> => ipcRenderer.invoke('gcal:events', from, to),
   },
@@ -88,9 +88,17 @@ const api = {
     exportAs: (format: 'xlsx' | 'csv' | 'md' | 'pdf', name: string, payload: unknown): Promise<boolean> => ipcRenderer.invoke('docs:export', format, name, payload),
   },
   /** Sending email from your own Gmail (send-only). */
+  /** Calls fn whenever Google Calendar or Gmail is connected, disconnected or needs connecting again. */
+  onGoogleChanged: (fn: () => void) => {
+    const h = () => fn();
+    ipcRenderer.on('google:changed', h);
+    return () => {
+      ipcRenderer.removeListener('google:changed', h);
+    };
+  },
   gmail: {
     status: (): Promise<{ configured: boolean; email: string | null }> => ipcRenderer.invoke('gmail:status'),
-    connect: (): Promise<GcalResult<string>> => ipcRenderer.invoke('gmail:connect'),
+    connect: (hint?: string): Promise<GcalResult<string>> => ipcRenderer.invoke('gmail:connect', hint),
     disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:disconnect'),
     send: (mail: { to: string[]; cc?: string[]; subject: string; body: string }): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:send', mail),
   },

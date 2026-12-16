@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 
 import { Button } from '@/components/Button';
 import { TentIcon } from '@/components/TentMark';
-import { loadPrefs } from '@/lib/prefs';
+import { loadPrefs, usePrefs } from '@/lib/prefs';
 import { supabase } from '@/lib/supabase';
 
 import './ask.css';
@@ -221,7 +221,7 @@ export function Ask({ userId, active, onGo, onOpenNote }: Props) {
   const [text, setText] = useState('');
   const [needConsent, setNeedConsent] = useState(false);
   const waiting = messages.some((m) => m.pending);
-  const consent = loadPrefs(userId).aiConsent === true;
+  const consent = usePrefs(userId).aiConsent === true;
   const thread = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);

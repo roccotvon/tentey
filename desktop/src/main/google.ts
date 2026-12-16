@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { app, shell } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 
 import { secure } from './secure';
 
@@ -44,6 +44,10 @@ const read = (g: GrantName): Saved | null => {
   }
 };
 const save = (g: GrantName, s: Saved | null) => (s ? secure.set(GRANTS[g].key, JSON.stringify(s)) : secure.remove(GRANTS[g].key));
+/** Tells every window a connection came or went, so Home, Schedule and Account all agree at once. */
+const changed = () => {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('google:changed');
+};
 
 export const googleEmail = (g: GrantName) => read(g)?.email ?? null;
 export const googleStatus = (g: GrantName) => ({ configured: googleConfigured(), email: googleEmail(g) });
@@ -71,7 +75,7 @@ export function handleGoogleLink(link: string): boolean {
 const pending: Partial<Record<GrantName, Promise<string>>> = {};
 
 /** Opens Google's sign-in in the browser and waits for the answer. Returns the connected email. */
-export function googleConnect(g: GrantName): Promise<string> {
+export function googleConnect(g: GrantName, hint?: string): Promise<string> {
   if (!googleConfigured()) return Promise.reject(new Error(`This build can’t connect ${GRANTS[g].name} yet.`));
   if (pending[g]) return pending[g]!;
   const client: 'desktop' | 'ios' = DESKTOP_ID ? 'desktop' : 'ios';
@@ -109,6 +113,8 @@ export function googleConnect(g: GrantName): Promise<string> {
         state,
         access_type: 'offline',
         prompt: 'consent',
+        // Opens Google on the same address they use for Tentey, when there is one.
+        ...(hint && /@/.test(hint) ? { login_hint: hint } : {}),
       }).toString();
       void shell.openExternal(auth.toString());
     };
@@ -169,6 +175,7 @@ async function exchange(g: GrantName, client: 'desktop' | 'ios', code: string, v
   }
   const saved: Saved = { email: email || 'Google account', refresh: t.refresh_token, access: t.access_token!, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000, client };
   save(g, saved);
+  changed();
   return saved;
 }
 
@@ -185,6 +192,7 @@ export async function googleAccess(g: GrantName): Promise<string> {
   } catch (e) {
     if ((e as { code?: string }).code === 'invalid_grant' || (e as { code?: string }).code === 'unauthorized_client') {
       save(g, null);
+      changed();
       throw Object.assign(new Error(`${GRANTS[g].name} needs connecting again.`), { code: 'not_connected' });
     }
     throw e;
@@ -194,5 +202,6 @@ export async function googleAccess(g: GrantName): Promise<string> {
 export async function googleDisconnect(g: GrantName): Promise<void> {
   const s = read(g);
   save(g, null);
+  changed();
   if (s) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(s.refresh)}`, { method: 'POST' }).catch(() => {});
 }

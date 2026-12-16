@@ -8,7 +8,7 @@ import { googleAccess, googleConnect, googleDisconnect, googleEmail, googleStatu
 export type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean; people?: string[] };
 
 export const gcalStatus = () => googleStatus('calendar');
-export const gcalConnect = () => googleConnect('calendar');
+export const gcalConnect = (hint?: string) => googleConnect('calendar', hint);
 export const gcalDisconnect = () => googleDisconnect('calendar');
 const access = () => googleAccess('calendar');
 const read = () => googleEmail('calendar');
