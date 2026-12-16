@@ -64,7 +64,7 @@ function createWindow() {
     icon: ICON,
     // The page draws its own title bar; Windows keeps its minimise, maximise and close buttons.
     titleBarStyle: 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : { titleBarOverlay: { color: '#00000000', symbolColor: '#111110', height: 44 } }),
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : { titleBarOverlay: { color: '#00000000', symbolColor: '#111110', height: 36 } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -135,6 +135,27 @@ ipcMain.handle('auth:redirect', async () => {
   } catch {
     return null;
   }
+});
+// Which sign-in methods Supabase is set up for (Apple needs extra setup to work in a browser), so
+// the sign-in screen only offers ones that work. Asked once per launch.
+let providers: Promise<string[]> | null = null;
+ipcMain.handle('auth:providers', () => {
+  const base = (import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/+$/, '');
+  providers ??= Promise.all(
+    ['google', 'apple', 'azure', 'github'].map(async (p) => {
+      try {
+        const r = await fetch(`${base}/auth/v1/authorize?provider=${p}&redirect_to=${encodeURIComponent('http://127.0.0.1:47824/auth/callback')}`, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(6000),
+        });
+        return r.status >= 300 && r.status < 400 ? p : null;
+      } catch {
+        return 'unknown';
+      }
+    }),
+  ).then((list) => (list.includes('unknown') ? ['google', 'azure', 'github'] : (list.filter(Boolean) as string[])));
+  providers.then((l) => l.length === 0 && (providers = null)).catch(() => (providers = null));
+  return providers;
 });
 ipcMain.handle('auth:open', (_e, url: string) => {
   // Only the project's own Supabase sign-in address, never anything else.

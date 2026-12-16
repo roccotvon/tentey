@@ -78,11 +78,50 @@ Everything is cross-platform. Before shipping a Mac build:
 2. Sign and notarize with an Apple Developer ID. Set `CSC_LINK` / `CSC_KEY_PASSWORD` and `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` for electron-builder. Unsigned builds work locally, but Gatekeeper blocks them on other Macs.
 3. Check the traffic-light buttons, ⌘ shortcuts and Keychain prompt on real hardware.
 
+## Installer and code signing
+
+`npm run dist:win` builds `release/Tentey-Setup-<version>.exe`, a short walkthrough installer (NSIS, set up under `build.nsis` in `package.json`):
+
+1. **Welcome**, with the black Tentey panel on the left. Its button reads Install.
+2. **Installing**, with the small Tentey header at the top right.
+3. **Finish**, with "Run Tentey" ticked.
+
+It installs just for the current user (no administrator prompt, no "who is this for" page) and adds desktop and Start menu shortcuts. The art lives in `build/`:
+
+| File | What it is |
+| --- | --- |
+| `build/icon.png` | App icon, 1024 px rounded tile (Mac, the window and the tray) |
+| `build/icon.ico` | Windows icon, 16 to 256 px, each size drawn on its own |
+| `build/installerSidebar.bmp` | 164 x 314 panel on the Welcome and Finish pages (and the uninstaller's) |
+| `build/installerHeader.bmp` | 150 x 57 header on the Installing page |
+| `build/installer.nsh` | Page wording, the Install button, and skipping the per-user/per-machine page |
+
+The BMPs must stay 24-bit and exactly those sizes.
+
+**Until the installer is signed, Windows warns about it.** SmartScreen shows "Windows protected your PC" with "Unknown publisher", and people have to click **More info → Run anyway**. Signing puts a verified publisher name on the installer and the app, and the warning goes away as signed downloads build up reputation.
+
+**Signing with Azure Artifact Signing** (formerly Trusted Signing) is the cheapest route: about US$10 a month, and individuals in the US and Canada qualify after Microsoft checks their identity. The publisher shown is the verified name on the account. Once the account and a certificate profile exist, add this to `build.win` in `package.json`:
+
+```json
+"azureSignOptions": {
+  "publisherName": "<the name on your certificate, exactly>",
+  "endpoint": "https://<region>.codesigning.azure.net",
+  "certificateProfileName": "<certificate profile>",
+  "codeSigningAccountName": "<signing account>"
+}
+```
+
+and set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` (an app registration that has the signer role on the account) before `npm run dist:win`. electron-builder installs the `TrustedSigning` PowerShell module and signs the app and the installer.
+
+**The alternative is an OV or EV code-signing certificate** from a certificate authority, a few hundred dollars a year. Its key has to live on a hardware token or a cloud HSM, so you sign with `build.win.signtoolOptions` (`certificateSubjectName` or `certificateSha1`) on the machine that holds it. Use one or the other: `signtoolOptions` and `azureSignOptions` can't be combined.
+
+The Mac build needs its own signing: an Apple Developer ID and notarization (see [Mac](#mac)).
+
 ## Layout
 
 ```
 src/main/          Electron main process: window, encrypted session store, sign-in return page
 src/preload/       The small API the page may use (window.tentey)
 src/renderer/src/  React app: onboarding/, views/, components/, lib/
-build/icon.png     App icon (same as the phone app)
+build/icon.png     App icon, rounded tile (icon.ico on Windows)
 ```

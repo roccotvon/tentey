@@ -1,15 +1,128 @@
 /*
- * Sign-in and first-run setup, like a setup assistant: one question per screen, centred. Back at
- * the top left, progress along the top, the main button at the bottom. Screens fade into each
- * other; nothing slides.
+ * Sign-in and first-run setup. Tentey's brand panel on the left, the same on every screen; one
+ * question per screen on the right. Everything sits at fixed positions: the title at the same
+ * height and the main button in the same place on every screen, so moving between them never
+ * shifts anything. Screens fade into each other; nothing slides.
  */
 
 .ob {
   position: fixed;
   inset: 0;
+  display: grid;
+  grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
+  background: var(--paper);
+}
+
+/* ----- The brand panel ----- */
+.ob-brand {
+  position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--paper);
+  min-height: 0;
+  padding: 0 48px 36px;
+  overflow: hidden;
+  background: #111110;
+  color: #fff;
+}
+.ob-brand-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 76px;
+  flex: none;
+}
+.mac .ob-brand-top {
+  margin-top: 30px;
+  height: 56px;
+}
+.ob-brand-top b {
+  font: 400 27px/1 var(--serif);
+  letter-spacing: -0.01em;
+}
+.ob-brand .tent-tile {
+  background: #fff;
+  border-radius: 9px;
+}
+.ob-brand .tent-tile path {
+  fill: #111110;
+  stroke: #111110;
+}
+.ob-brand-mid {
+  position: relative;
+  z-index: 1;
+  margin-top: clamp(28px, 12vh, 128px);
+}
+.ob-brand h2 {
+  margin: 0;
+  font: 400 clamp(40px, 4.4vw, 56px) / 1.02 var(--serif);
+  letter-spacing: -0.02em;
+  animation: ob-in 0.6s var(--ease) 0.06s both;
+}
+.ob-brand ul {
+  display: grid;
+  gap: 18px;
+  margin: 36px 0 0;
+  padding: 0;
+  max-width: 380px;
+  list-style: none;
+}
+.ob-brand li {
+  display: flex;
+  gap: 14px;
+  animation: ob-in 0.6s var(--ease) both;
+}
+.ob-brand-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.ob-brand li b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.ob-brand li span span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.58);
+}
+.ob-brand-foot {
+  position: relative;
+  z-index: 1;
+  margin: auto 0 0;
+  padding-top: 24px;
+  max-width: 340px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.42);
+}
+.ob-brand-watermark {
+  position: absolute;
+  right: -96px;
+  bottom: -40px;
+  color: rgba(255, 255, 255, 0.035);
+  pointer-events: none;
+  animation: ob-drift 14s ease-in-out infinite alternate;
+}
+@keyframes ob-drift {
+  to {
+    transform: translate(-14px, -10px);
+  }
+}
+
+/* ----- The question side ----- */
+.ob-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 .ob-top {
   position: relative;
@@ -17,10 +130,7 @@
   height: 64px;
   display: flex;
   align-items: center;
-  padding: 0 20px;
-}
-.mac .ob-top {
-  padding-left: 88px;
+  padding: 0 24px;
 }
 .ob-back {
   display: inline-flex;
@@ -82,33 +192,23 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: clamp(12px, 6vh, 64px) 32px 24px;
+  scrollbar-gutter: stable both-edges;
+  padding: clamp(16px, 8vh, 88px) 40px 16px;
 }
 .ob-screen {
   width: 100%;
-  max-width: 460px;
-  margin: auto 0;
-  text-align: center;
+  max-width: 420px;
+  margin: 0 auto;
 }
-/* Each screen settles in piece by piece: the icon, then the title, the line under it, the answer. */
+/* Each screen settles in piece by piece: the title, the line under it, then the answer. */
 .ob-screen > * {
   animation: ob-in 0.5s var(--ease) both;
 }
 .ob-screen > :nth-child(2) {
   animation-delay: 0.04s;
 }
-.ob-screen > :nth-child(3) {
+.ob-screen > :nth-child(n + 3) {
   animation-delay: 0.08s;
-}
-.ob-screen > :nth-child(n + 4) {
-  animation-delay: 0.12s;
-}
-.ob-screen > .ob-icon,
-.ob-screen > .ob-mark {
-  animation-name: ob-icon-in;
 }
 @keyframes ob-in {
   from {
@@ -116,45 +216,16 @@
     filter: blur(4px);
   }
 }
-@keyframes ob-icon-in {
-  from {
-    opacity: 0;
-    transform: scale(0.86);
-  }
-}
-.ob-mark {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 28px;
-}
-.ob-mark .tent-tile {
-  box-shadow: 0 12px 32px rgba(17, 17, 15, 0.18);
-}
-.ob-icon {
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 24px;
-  border-radius: 19px;
-  background: var(--text);
-  color: #fff;
-}
-.ob-icon.soft {
-  background: var(--surface);
-  color: var(--text);
-}
 .ob-screen h1 {
   margin: 0;
-  font: 400 44px/1.08 var(--serif);
+  font: 400 40px/1.08 var(--serif);
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
 .ob-lede {
-  margin: 12px auto 0;
-  max-width: 400px;
-  font-size: 16px;
-  line-height: 24px;
+  margin: 10px 0 0;
+  font-size: 15.5px;
+  line-height: 23px;
   color: var(--text-2);
   text-wrap: pretty;
 }
@@ -163,23 +234,31 @@
   font-weight: 550;
 }
 .ob-content {
-  margin-top: 32px;
-  text-align: left;
+  margin-top: 28px;
+}
+.ob-wait {
+  display: block;
+  margin: 18vh auto 0;
 }
 
+/* The main button sits in the same place on every screen; the line above it is always reserved. */
 .ob-foot {
   flex: none;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
-  padding: 16px 32px 32px;
-  min-height: 132px;
+  width: 100%;
+  max-width: 500px;
+  height: 140px;
+  margin: 0 auto;
+  padding: 8px 40px 0;
 }
 .ob-foot .btn.lg {
-  width: 320px;
+  width: 100%;
 }
 .ob-foot .btn.quiet {
+  align-self: center;
   height: 36px;
   border-radius: 99px;
 }
@@ -188,7 +267,6 @@
   min-height: 20px;
   font-size: 13.5px;
   color: var(--danger);
-  text-align: center;
   opacity: 0;
   transition: opacity var(--fade);
 }
@@ -200,28 +278,11 @@
   color: var(--text-2);
 }
 
-/* Welcome */
-.ob-hero {
-  margin: 0;
-  font: 400 72px/1 var(--serif);
-  letter-spacing: -0.02em;
-}
-.ob-tagline {
-  margin: 10px 0 0;
-  font: 400 26px/1.2 var(--serif);
-  color: var(--text-2);
-}
-.ob-fine {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: var(--text-3);
-}
-
 /* The six-digit code: one real input under six boxes, so typing, pasting and autofill all work. */
 .code {
   position: relative;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 10px;
 }
 .code input {
@@ -276,7 +337,8 @@
 }
 .code-under {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
+  margin-left: -12px;
   margin-top: 16px;
 }
 

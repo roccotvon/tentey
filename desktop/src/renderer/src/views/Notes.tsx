@@ -1,8 +1,8 @@
-import { CircleCheck, CircleDashed, Mic, Square } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { CircleCheck, CircleDashed, Mic, MonitorSpeaker } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { Button } from '@/components/Button';
-import { clearNotice, startNotes, stopNotes, useNotetaker } from '@/lib/notetaker';
+import { RecordSwitch } from '@/components/RecordSwitch';
+import { clearNotice, clock, levels, setLive, useNotetaker, useTicker } from '@/lib/notetaker';
 import { supabase } from '@/lib/supabase';
 
 type Block = { id: string; type: 'h' | 'p' | 'li' | 'todo'; text: string; done?: boolean };
@@ -16,12 +16,6 @@ const when = (ms: number) => {
   return `${day}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
 };
 const length = (n: Note) => (n.endedAt && n.endedAt > n.startedAt ? `${Math.max(1, Math.round((n.endedAt - n.startedAt) / 60000))} min` : '');
-const clock = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`;
-};
 
 /** **bold** marks drawn as bold. */
 function Rich({ text }: { text: string }) {
@@ -29,20 +23,9 @@ function Rich({ text }: { text: string }) {
   return <>{parts.map((p, i) => (i % 2 ? <b key={i}>{p}</b> : <span key={i}>{p}</span>))}</>;
 }
 
-export function useTicker(on: boolean) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [on]);
-  return now;
-}
-
 /** The recorder's state, a list of your notes (the same ones as on your iPhone), and the one you picked. */
 export function Notes({ reloadKey }: { reloadKey: number }) {
   const nt = useNotetaker();
-  const now = useTicker(nt.phase === 'recording');
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
@@ -72,34 +55,12 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
       <div className="notes-list">
         <div className="notes-head">
           <h1>Notes</h1>
-          {nt.phase === 'idle' && (
-            <Button kind="primary" onClick={() => void startNotes('Tentey', false)}>
-              <Mic size={15} /> Take notes
-            </Button>
-          )}
         </div>
         <p className="sub">Every meeting, written up with its action items. The same notes as on your iPhone.</p>
 
-        {nt.phase !== 'idle' && (
-          <div className={`rec-card ${nt.phase}`}>
-            <span className="rec-dot" />
-            <div className="rec-text">
-              <b>{nt.phase === 'finishing' ? 'Writing your notes…' : nt.phase === 'starting' ? 'Getting ready…' : 'Taking notes'}</b>
-              <span>
-                {nt.phase === 'recording'
-                  ? `${clock(now - nt.startedAt)}${nt.app && nt.app !== 'Tentey' ? ` · ${nt.app}` : ''} · Stops when the meeting ends`
-                  : nt.phase === 'finishing'
-                    ? 'This takes about a minute. You can close the window.'
-                    : 'Starting the microphone.'}
-              </span>
-            </div>
-            {nt.phase === 'recording' && (
-              <Button kind="secondary" onClick={() => void stopNotes()}>
-                <Square size={12} fill="currentColor" /> Stop
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="notes-rec">
+          <RecordSwitch />
+        </div>
         {nt.error && (
           <div className="note-problem" role="alert">
             <span>{nt.error}</span>
@@ -133,7 +94,9 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
       </div>
 
       <article className="note-read">
-        {note ? (
+        {nt.phase !== 'idle' ? (
+          <LiveNote />
+        ) : note ? (
           <div className="note-body" key={note.id}>
             <p className="note-when">
               {when(note.startedAt)}
@@ -173,11 +136,61 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
             <span className="tile">
               <Mic size={20} strokeWidth={1.75} />
             </span>
-            <b>Tentey listens when your meetings start</b>
-            <p>When Zoom, Teams, Meet or another call starts using your microphone, Tentey takes notes in the background and writes them up when the call ends. You get a notification each time.</p>
+            <b>Flip the switch when a meeting starts</b>
+            <p>Tentey hears your microphone and your computer’s sound, and writes the notes when you switch it off. When Zoom, Teams or Meet starts a call, it switches on by itself.</p>
           </div>
         )}
       </article>
+    </div>
+  );
+}
+
+/** The note while it records: name it, watch both sources being heard, type your own notes. */
+function LiveNote() {
+  const nt = useNotetaker();
+  const now = useTicker(nt.phase === 'recording');
+  const mic = useRef<HTMLElement>(null);
+  const computer = useRef<HTMLElement>(null);
+  // The meters move with the sound, written straight to the bars so nothing else redraws.
+  useEffect(() => {
+    if (nt.phase !== 'recording') return;
+    let frame = 0;
+    const tick = () => {
+      const l = levels();
+      mic.current?.style.setProperty('--level', String(l.mic));
+      computer.current?.style.setProperty('--level', String(l.computer));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [nt.phase]);
+  const writing = nt.phase === 'finishing';
+  return (
+    <div className="note-body live">
+      <p className="note-when live-when">
+        <span className={`live-dot ${nt.phase}`} />
+        {nt.phase === 'recording' ? `Recording · ${clock(now - nt.startedAt)}` : writing ? 'Writing your notes…' : 'Starting…'}
+      </p>
+      <input className="live-title" placeholder="Untitled meeting" value={nt.title} maxLength={120} disabled={writing} onChange={(e) => setLive({ title: e.target.value })} />
+      <div className="live-sources">
+        <span className={`live-source ${nt.sources.mic ? '' : 'off'}`} ref={mic}>
+          <Mic size={14} />
+          Your microphone
+          <i />
+        </span>
+        <span className={`live-source ${nt.sources.computer ? '' : 'off'}`} ref={computer}>
+          <MonitorSpeaker size={14} />
+          {nt.sources.computer || nt.phase !== 'recording' ? 'Computer sound' : 'Computer sound unavailable'}
+          <i />
+        </span>
+      </div>
+      <textarea
+        className="live-typed"
+        placeholder="Type your own notes here if you like. Tentey adds its write-up below them when you switch off."
+        value={nt.typed}
+        disabled={writing}
+        onChange={(e) => setLive({ typed: e.target.value })}
+      />
     </div>
   );
 }

@@ -10,6 +10,8 @@ import { loadPrefs } from '@/lib/prefs';
 import { signOut, supabase } from '@/lib/supabase';
 import { Onboarding } from '@/onboarding/Onboarding';
 import { Account } from '@/views/Account';
+import { Ask } from '@/views/Ask';
+import { Home } from '@/views/Home';
 import { Notes } from '@/views/Notes';
 import { Pane } from '@/views/Pane';
 import { Schedule } from '@/views/Schedule';
@@ -107,13 +109,17 @@ export function App() {
       <main className="main">
         <div className="main-top drag" />
         {PANES.map(({ id }) => (
-          <section key={id} className={`pane fade ${id === 'schedule' || id === 'notes' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
+          <section key={id} className={`pane fade ${id === 'schedule' || id === 'notes' || id === 'ask' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
             {id === 'schedule' ? (
               <Schedule userId={userId!} me={profile?.username ?? ''} />
             ) : id === 'notes' ? (
               <Notes reloadKey={notesKey + (view === 'notes' ? 1 : 0)} />
+            ) : id === 'home' ? (
+              <Home userId={userId!} first={name.split(/\s+/)[0] ?? ''} onGo={go} reloadKey={notesKey + (view === 'home' ? 1 : 0)} onOpenNote={() => go('notes')} />
+            ) : id === 'ask' ? (
+              <Ask userId={userId!} active={view === 'ask'} onGo={go} onOpenNote={() => go('notes')} />
             ) : (
-              <Pane id={id} first={name.split(/\s+/)[0] ?? ''} onGo={go} />
+              <Pane id={id} />
             )}
           </section>
         ))}

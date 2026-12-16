@@ -1,12 +1,12 @@
 import './onboarding.css';
 
 import type { Session } from '@supabase/supabase-js';
-import { ArrowLeft, AtSign, Check, ExternalLink, Keyboard, Link2, Loader2, Lock, Mail, PartyPopper, Plus, ShieldCheck, Sparkles, UserRound, Users, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, Link2, Loader2, Lock, MessagesSquare, NotebookPen, Plus, ShieldCheck, Users, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/Button';
-import { GitHubLogo, GoogleLogo, MicrosoftLogo } from '@/components/ProviderLogos';
-import { TentTile } from '@/components/TentMark';
+import { AppleLogo, GitHubLogo, GoogleLogo, MicrosoftLogo } from '@/components/ProviderLogos';
+import { TentIcon, TentMark, TentTile } from '@/components/TentMark';
 import {
   cleanUsername,
   createTeam,
@@ -25,7 +25,7 @@ import { MOD } from '@/lib/platform';
 import { loadPrefs, savePrefs } from '@/lib/prefs';
 import { isConfigured, onBrowserSignIn, plain, type Provider, PROVIDER_NAME, sendEmailCode, signInWithProvider, signOut, verifyEmailCode } from '@/lib/supabase';
 
-type Step = 'welcome' | 'email' | 'code' | 'browser' | 'name' | 'username' | 'team' | 'teamNew' | 'teamJoin' | 'ai' | 'keys' | 'done';
+type Step = 'email' | 'code' | 'browser' | 'name' | 'username' | 'team' | 'teamNew' | 'teamJoin' | 'ai' | 'keys' | 'done';
 type Group = 'signin' | 'you' | 'team' | 'ai' | 'keys';
 
 const GROUP: Partial<Record<Step, Group>> = {
@@ -46,8 +46,16 @@ const ALL_GROUPS: Group[] = ['signin', 'you', 'team', 'ai', 'keys'];
 
 const PROVIDERS: { id: Provider; logo: ReactNode }[] = [
   { id: 'google', logo: <GoogleLogo /> },
+  { id: 'apple', logo: <AppleLogo /> },
   { id: 'azure', logo: <MicrosoftLogo /> },
   { id: 'github', logo: <GitHubLogo /> },
+];
+
+/** What the brand panel shows beside every sign-in and setup screen. */
+const HIGHLIGHTS = [
+  { icon: NotebookPen, title: 'Notes that write themselves', text: 'Tentey listens when a meeting starts and writes it up when it ends.' },
+  { icon: CalendarDays, title: 'Find a time with anyone', text: 'See when you’re both free, never what anyone’s doing.' },
+  { icon: MessagesSquare, title: 'Your team in one place', text: 'Chats, docs and notes, with agents you can call in.' },
 ];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -55,7 +63,7 @@ const RESEND_S = 30;
 
 /** The same words the phone app shows before anything goes to the AI provider. */
 const AI_POINTS = [
-  { icon: Sparkles, text: <><b>Notes and answers.</b> Your recordings, notes and the messages you call an agent into go to xAI, our AI provider, to transcribe them and write notes, answers and replies.</> },
+  { icon: TentIcon, text: <><b>Notes and answers.</b> Your recordings, notes and the messages you call an agent into go to xAI, our AI provider, to transcribe them and write notes, answers and replies.</> },
   { icon: ShieldCheck, text: <><b>Not used for training.</b> xAI doesn’t train on them, and audio is deleted once it’s transcribed.</> },
   { icon: Lock, text: <><b>Your call.</b> Change it any time in Account.</> },
 ];
@@ -76,7 +84,7 @@ const SHORTCUTS: [string, string][] = [
  */
 export function Onboarding({ session, onDone }: { session: Session | null; onDone: () => void }) {
   const userId = session?.user.id ?? null;
-  const [stack, setStack] = useState<Step[]>(['welcome']);
+  const [stack, setStack] = useState<Step[]>(['email']);
   const step = stack[stack.length - 1]!;
   const go = useCallback((s: Step) => setStack((st) => [...st, s]), []);
   const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
@@ -103,11 +111,11 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
     setNotice('');
   }, [step]);
 
-  // Signed out: start again from the welcome screen.
+  // Signed out: start again from signing in.
   useEffect(() => {
     if (userId) return;
     setPlan(null);
-    setStack((st) => (['email', 'code', 'browser'].includes(st[st.length - 1]!) ? st : ['welcome']));
+    setStack((st) => (['email', 'code', 'browser'].includes(st[st.length - 1]!) ? st : ['email']));
   }, [userId]);
 
   // Signed in: work out which setup screens this person needs.
@@ -168,6 +176,14 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
 
   // Google, Microsoft or GitHub happens in the browser; it comes back here with a one-time code.
   const [provider, setProvider] = useState<Provider | null>(null);
+  // Only the sign-in methods Supabase is set up for (Apple appears once it's set up for browsers).
+  const [offered, setOffered] = useState<Provider[]>(['google', 'azure', 'github']);
+  useEffect(() => {
+    void window.tentey.auth
+      .providers()
+      .then((l) => l.length && setOffered(l as Provider[]))
+      .catch(() => {});
+  }, []);
   useEffect(
     () =>
       onBrowserSignIn((message) => {
@@ -266,7 +282,6 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
   // ----- what Continue does on each screen -----
 
   const ready: Record<Step, boolean> = {
-    welcome: true,
     email: EMAIL.test(email.trim()) && isConfigured,
     code: code.length === 6,
     browser: !!provider,
@@ -283,8 +298,6 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
   const primary = (): void => {
     if (busy || !ready[step]) return;
     switch (step) {
-      case 'welcome':
-        return go('email');
       case 'email':
         return void sendCode();
       case 'code':
@@ -344,7 +357,6 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
   const waiting = signedIn && !plan && step !== 'code';
 
   const labels: Partial<Record<Step, string>> = {
-    welcome: 'Get started',
     email: 'Continue',
     code: 'Continue',
     browser: 'Open the browser again',
@@ -360,25 +372,13 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
 
   let screen: ReactNode;
   switch (step) {
-    case 'welcome':
-      screen = (
-        <>
-          <div className="ob-mark">
-            <TentTile size={84} />
-          </div>
-          <h1 className="ob-hero">Tentey</h1>
-          <p className="ob-tagline">Every meeting, under one tent.</p>
-          <p className="ob-lede">Chats, docs, notes and your schedule for the whole team. One account with Tentey on your iPhone.</p>
-        </>
-      );
-      break;
     case 'email':
       screen = (
-        <Screen icon={<UserRound size={28} strokeWidth={1.75} />} title="Sign in to Tentey" lede="Use the same account as on your phone. New here? This makes one.">
+        <Screen title="Sign in to Tentey" lede="The same account as Tentey on your iPhone, however you signed in there. New here? This makes one.">
           {isConfigured ? (
             <>
               <div className="providers">
-                {PROVIDERS.map(({ id, logo }) => (
+                {PROVIDERS.filter((p) => offered.includes(p.id)).map(({ id, logo }) => (
                   <button key={id} type="button" className="provider" disabled={busy} onClick={() => startProvider(id)}>
                     {busy && provider === id ? <Loader2 size={18} className="spin" /> : logo}
                     <span>Continue with {PROVIDER_NAME[id]}</span>
@@ -411,7 +411,6 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
     case 'browser':
       screen = (
         <Screen
-          icon={<ExternalLink size={28} strokeWidth={1.75} />}
           title="Finish in your browser"
           lede={
             <>
@@ -424,7 +423,6 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
     case 'code':
       screen = (
         <Screen
-          icon={<Mail size={28} strokeWidth={1.75} />}
           title="Check your email"
           lede={
             <>
@@ -443,7 +441,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
       break;
     case 'name':
       screen = (
-        <Screen icon={<UserRound size={28} strokeWidth={1.75} />} title="What’s your name?" lede="This is how teammates see you in chats, docs and notes.">
+        <Screen title="What’s your name?" lede="This is how teammates see you in chats, docs and notes.">
           <label className="field">
             <span>Full name</span>
             <input className="input" placeholder="Your name" autoFocus autoComplete="name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
@@ -462,7 +460,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
               ? `@${u} is yours.`
               : `@${u} is taken. Try another.`;
       screen = (
-        <Screen icon={<AtSign size={28} strokeWidth={1.75} />} title="Pick a username" lede="Teammates find and mention you by it. It’s the same on your phone.">
+        <Screen title="Pick a username" lede="Teammates find and mention you by it. It’s the same on your phone.">
           <label className="field">
             <span>Username</span>
             <div className="input-wrap">
@@ -486,7 +484,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
     }
     case 'team':
       screen = (
-        <Screen icon={<Users size={28} strokeWidth={1.75} />} title="Bring your team in" lede="Chats, docs and notes live in a team. You can always do this later.">
+        <Screen title="Bring your team in" lede="Chats, docs and notes live in a team. You can always do this later.">
           <div className="choices" role="radiogroup">
             <Choice on={teamChoice === 'new'} i={0} icon={<Plus size={20} />} title="Start a new team" detail="Name it, then invite people." onPick={() => setTeamChoice('new')} />
             <Choice on={teamChoice === 'join'} i={1} icon={<Link2 size={20} />} title="Join a team" detail="Use an invite link a teammate sent you." onPick={() => setTeamChoice('join')} />
@@ -497,7 +495,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
       break;
     case 'teamNew':
       screen = (
-        <Screen icon={<Plus size={28} strokeWidth={1.75} />} title="Name your team" lede="Use your company’s or group’s name. You can invite people once it’s made.">
+        <Screen title="Name your team" lede="Use your company’s or group’s name. You can invite people once it’s made.">
           <label className="field">
             <span>Team name</span>
             <input className="input" placeholder="Acme sales" autoFocus maxLength={60} value={teamName} onChange={(e) => setTeamName(e.target.value)} disabled={busy} />
@@ -507,7 +505,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
       break;
     case 'teamJoin':
       screen = (
-        <Screen icon={<Link2 size={28} strokeWidth={1.75} />} title="Join a team" lede="Paste the invite link a teammate sent you, or just its code.">
+        <Screen title="Join a team" lede="Paste the invite link a teammate sent you, or just its code.">
           <label className="field">
             <span>Invite link</span>
             <input className="input" placeholder="tentey.com/join/…" autoFocus spellCheck={false} value={invite} onChange={(e) => setInvite(e.target.value)} disabled={busy} />
@@ -532,7 +530,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
       break;
     case 'ai':
       screen = (
-        <Screen icon={<Sparkles size={28} strokeWidth={1.75} />} title="Use Tentey’s AI?" lede="It writes notes from your meetings and answers questions about your team’s work.">
+        <Screen title="Use Tentey’s AI?" lede="It writes notes from your meetings and answers questions about your team’s work.">
           <ul className="points">
             {AI_POINTS.map(({ icon: Icon, text }, i) => (
               <li key={i}>
@@ -546,7 +544,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
       break;
     case 'keys':
       screen = (
-        <Screen icon={<Keyboard size={28} strokeWidth={1.75} />} title="Made for the keyboard" lede="Everything in Tentey is a shortcut away.">
+        <Screen title="Made for the keyboard" lede="Everything in Tentey is a shortcut away.">
           <div className="keys">
             {SHORTCUTS.map(([label, key]) => (
               <div key={label}>
@@ -562,7 +560,6 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
     case 'done':
       screen = (
         <Screen
-          icon={<PartyPopper size={28} strokeWidth={1.75} />}
           title={name.trim() ? `You’re all set, ${name.trim().split(/\s+/)[0]}` : 'You’re all set'}
           lede="Tentey is ready. Everything you set up is on your phone too."
         />
@@ -571,7 +568,9 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
   }
 
   return (
-    <form className="ob" onSubmit={submit} noValidate>
+    <div className="ob">
+      <Brand />
+      <form className="ob-main" onSubmit={submit} noValidate>
       <header className="ob-top drag">
         <button type="button" className={`ob-back ${canBack ? '' : 'off'}`} onClick={back} tabIndex={canBack ? 0 : -1} aria-hidden={!canBack}>
           <ArrowLeft size={16} /> Back
@@ -633,22 +632,56 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
               >
                 Don’t allow
               </Button>
-            ) : step === 'welcome' ? (
-              <p className="ob-fine">Free and open source.</p>
             ) : (
               <span style={{ height: 36 }} />
             )}
           </>
         )}
       </footer>
-    </form>
+      </form>
+    </div>
   );
 }
 
-function Screen({ icon, title, lede, children }: { icon: ReactNode; title: string; lede?: ReactNode; children?: ReactNode }) {
+/** The left half: Tentey's mark, its promise and what it does, the same on every screen. */
+function Brand() {
+  return (
+    <aside className="ob-brand" aria-hidden>
+      <div className="ob-brand-top drag">
+        <TentTile size={30} />
+        <b>Tentey</b>
+      </div>
+      <div className="ob-brand-mid">
+        <h2>
+          Every meeting,
+          <br />
+          under one tent.
+        </h2>
+        <ul>
+          {HIGHLIGHTS.map(({ icon: Icon, title, text }, i) => (
+            <li key={title} style={{ animationDelay: `${0.18 + i * 0.07}s` }}>
+              <span className="ob-brand-icon">
+                <Icon size={17} strokeWidth={1.8} />
+              </span>
+              <span>
+                <b>{title}</b>
+                <span>{text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="ob-brand-foot">One account for Tentey on your iPhone and your computer. Free and open source.</p>
+      <span className="ob-brand-watermark">
+        <TentMark size={420} color="currentColor" />
+      </span>
+    </aside>
+  );
+}
+
+function Screen({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) {
   return (
     <>
-      <div className="ob-icon">{icon}</div>
       <h1>{title}</h1>
       {lede && <p className="ob-lede">{lede}</p>}
       {children && <div className="ob-content">{children}</div>}

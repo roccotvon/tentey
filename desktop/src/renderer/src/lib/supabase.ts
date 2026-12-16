@@ -21,8 +21,8 @@ export const supabase = createClient(url || 'https://invalid.supabase.co', key |
   },
 });
 
-export type Provider = 'google' | 'azure' | 'github';
-export const PROVIDER_NAME: Record<Provider, string> = { google: 'Google', azure: 'Microsoft', github: 'GitHub' };
+export type Provider = 'google' | 'apple' | 'azure' | 'github';
+export const PROVIDER_NAME: Record<Provider, string> = { google: 'Google', apple: 'Apple', azure: 'Microsoft', github: 'GitHub' };
 
 /**
  * Google, Microsoft or GitHub: opens the provider in your browser. When you finish there, the
@@ -38,7 +38,9 @@ export async function signInWithProvider(provider: Provider): Promise<void> {
       ? { queryParams: { prompt: 'select_account' } }
       : provider === 'github'
         ? { scopes: 'read:user user:email' }
-        : { scopes: 'email', queryParams: { prompt: 'select_account' } };
+        : provider === 'apple'
+          ? { scopes: 'name email' }
+          : { scopes: 'email', queryParams: { prompt: 'select_account' } };
   const { data, error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo, skipBrowserRedirect: true, ...extra } });
   if (error || !data?.url) throw error ?? new Error('Couldn’t start sign-in.');
   await window.tentey.auth.openInBrowser(data.url);

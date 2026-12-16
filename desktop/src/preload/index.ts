@@ -43,6 +43,8 @@ const api = {
     /** Starts the local page sign-in returns to; null if it can't (the port is taken). */
     redirect: (): Promise<string | null> => ipcRenderer.invoke('auth:redirect'),
     openInBrowser: (url: string): Promise<void> => ipcRenderer.invoke('auth:open', url),
+    /** The sign-in methods that work right now: google, apple, azure (Microsoft), github. */
+    providers: (): Promise<string[]> => ipcRenderer.invoke('auth:providers'),
     onCallback: (fn: (r: { code?: string; error?: string }) => void) => {
       const listener = (_e: IpcRendererEvent, r: { code?: string; error?: string }) => fn(r);
       ipcRenderer.on('auth:callback', listener);

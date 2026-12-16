@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { loadPrefs } from './prefs';
 import { supabase } from './supabase';
@@ -23,9 +23,15 @@ export type NotetakerState = {
   error: string;
   /** The last notes written, for a moment after. */
   ready: { id: string; title: string } | null;
+  /** The meeting's name, if you gave it one while recording. */
+  title: string;
+  /** What you typed while recording; kept above Tentey's notes. */
+  typed: string;
+  /** What's being heard: your microphone, and the computer's own sound (the others in the call). */
+  sources: { mic: boolean; computer: boolean };
 };
 
-let state: NotetakerState = { phase: 'idle', app: '', startedAt: 0, error: '', ready: null };
+let state: NotetakerState = { phase: 'idle', app: '', startedAt: 0, error: '', ready: null, title: '', typed: '', sources: { mic: false, computer: false } };
 const listeners = new Set<() => void>();
 const set = (p: Partial<NotetakerState>) => {
   state = { ...state, ...p };
@@ -39,6 +45,26 @@ export const useNotetaker = () =>
     },
     () => state,
   );
+
+/** The time now, ticking every second while `on`, for timers. */
+export function useTicker(on: boolean) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+
+/** 63:05 or 1:03:05. */
+export function clock(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`;
+}
 
 const STRETCH_MS = 3 * 60_000;
 const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? 'audio/webm';
@@ -54,6 +80,23 @@ let recorder: MediaRecorder | null = null;
 let cutTimer: ReturnType<typeof setInterval> | undefined;
 let stretches: Stretch[] = [];
 let onNoteSaved: (() => void) | null = null;
+let meters: { mic: AnalyserNode | null; computer: AnalyserNode | null } = { mic: null, computer: null };
+
+/** How loud each source is right now, 0 to 1, for the level meters. */
+export function levels(): { mic: number; computer: number } {
+  const read = (a: AnalyserNode | null) => {
+    if (!a) return 0;
+    const buf = new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    return Math.min(1, Math.sqrt(sum / buf.length) * 4);
+  };
+  return { mic: read(meters.mic), computer: read(meters.computer) };
+}
+
+/** Names the meeting or updates what you typed, while it records. */
+export const setLive = (p: { title?: string; typed?: string }) => set(p);
 
 const token = async () => (await supabase.auth.getSession()).data.session?.access_token ?? '';
 
@@ -109,7 +152,7 @@ export async function startNotes(app: string, auto: boolean) {
     if (auto) window.tentey.notes.failed(why);
     return;
   }
-  set({ phase: 'starting', app, error: '', ready: null });
+  set({ phase: 'starting', app, error: '', ready: null, title: '', typed: '' });
   try {
     if (!(await window.tentey.notes.askMic())) throw new Error('Tentey needs the microphone. Allow it in System Settings, Privacy & Security.');
     const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -124,12 +167,20 @@ export async function startNotes(app: string, auto: boolean) {
     }
     ctx = new AudioContext();
     const dest = ctx.createMediaStreamDestination();
-    for (const s of streams) if (s.getAudioTracks().length) ctx.createMediaStreamSource(new MediaStream(s.getAudioTracks())).connect(dest);
+    const meter = (s: MediaStream) => {
+      const src = ctx!.createMediaStreamSource(new MediaStream(s.getAudioTracks()));
+      const an = ctx!.createAnalyser();
+      an.fftSize = 1024;
+      src.connect(dest);
+      src.connect(an);
+      return an;
+    };
+    meters = { mic: meter(mic), computer: streams[1] ? meter(streams[1]) : null };
     mixed = dest.stream;
     stretches = [];
     cut();
     cutTimer = setInterval(cut, STRETCH_MS);
-    set({ phase: 'recording', startedAt: Date.now() });
+    set({ phase: 'recording', startedAt: Date.now(), sources: { mic: true, computer: !!streams[1] } });
     window.tentey.notes.recording(true, { app });
   } catch (e) {
     teardown();
@@ -147,6 +198,17 @@ function teardown() {
   void ctx?.close().catch(() => undefined);
   ctx = null;
   mixed = null;
+  meters = { mic: null, computer: null };
+}
+
+/** What you typed, as note lines: "- " or "• " lines become bullets, the rest plain text. */
+function typedBlocks(text: string) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  return [
+    { id: uid('b'), type: 'h' as const, text: 'Your notes', icon: 'topic' },
+    ...lines.map((l) => (/^[-•*]\s+/.test(l) ? { id: uid('b'), type: 'li' as const, text: l.replace(/^[-•*]\s+/, '') } : { id: uid('b'), type: 'p' as const, text: l })),
+  ];
 }
 
 const letter = (n: number) => String.fromCharCode(65 + (Math.abs(Math.round(n)) % 26));
@@ -219,9 +281,13 @@ export async function stopNotes() {
     if (stretches.some((s) => s.text === null)) throw new Error('Part of the meeting couldn’t be transcribed. Check your connection.');
     const transcript = script(stretches);
     stretches = [];
-    // Nobody spoke (a test, a muted call): nothing to keep.
+    const mine = typedBlocks(state.typed);
+    const named = state.title.trim();
+    // Nobody spoke (a test, a muted call, a short check): nothing to write up and nothing wrong.
+    // Whatever you typed is still kept as a note.
     if (!transcript.trim()) {
-      set({ phase: 'idle', error: '' });
+      if (mine.length) await save({ title: named || 'Meeting notes', summary: '', blocks: mine }, startedAt, endedAt);
+      else set({ phase: 'idle', error: '', title: '', typed: '' });
       return;
     }
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -236,42 +302,57 @@ export async function stopNotes() {
     }
     const raw = res.value as Record<string, unknown> | null;
     const out = ((raw && typeof raw === 'object' && 'notes' in raw ? raw.notes : raw) ?? {}) as Out;
-    const now = Date.now();
-    const note = {
-      id: uid('note'),
-      status: 'ready',
-      source: 'heard',
+    await save(
+      {
+        title: named || out.title?.trim() || `${state.app && state.app !== 'Tentey' ? `${state.app} meeting` : 'Meeting'}`,
+        kind: KINDS.includes(out.kind ?? '') ? out.kind : 'meeting',
+        summary: out.summary?.trim() ?? '',
+        blocks: [...mine, ...blocksFrom(out)],
+        people: (out.people ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 12),
+        remember: (out.remember ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 5),
+        ...(out.folder?.trim() ? { folder: out.folder.trim() } : {}),
+        plans: (out.plans ?? []).filter((p) => p.title && p.start).map((p) => ({ id: uid('plan'), title: p.title!.trim(), start: p.start!, minutes: p.minutes ?? 30 })),
+        ...(mine.length ? { edited: true } : {}),
+      },
       startedAt,
       endedAt,
-      updatedAt: now,
-      seconds: Math.round((endedAt - startedAt) / 1000),
-      title: out.title?.trim() || `${state.app && state.app !== 'Tentey' ? `${state.app} meeting` : 'Meeting'}`,
-      kind: KINDS.includes(out.kind ?? '') ? out.kind : 'meeting',
-      summary: out.summary?.trim() ?? '',
-      blocks: blocksFrom(out),
-      people: (out.people ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 12),
-      remember: (out.remember ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 5),
-      ...(out.folder?.trim() ? { folder: out.folder.trim() } : {}),
-      plans: (out.plans ?? []).filter((p) => p.title && p.start).map((p) => ({ id: uid('plan'), title: p.title!.trim(), start: p.start!, minutes: p.minutes ?? 30 })),
-    };
-    const { error } = await supabase.from('notes').upsert({
-      id: note.id,
-      data: note,
-      title: note.title,
-      folder: note.folder ?? null,
-      started_at: new Date(startedAt).toISOString(),
-      updated_at: new Date(now).toISOString(),
-      deleted: false,
-    });
-    if (error) throw new Error('Your notes were written but couldn’t be saved. Check your connection.');
-    set({ phase: 'idle', ready: { id: note.id, title: note.title }, error: '' });
-    window.tentey.notes.ready(note.title);
-    onNoteSaved?.();
+    );
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Couldn’t write your notes.';
     set({ phase: 'idle', error: message });
     window.tentey.notes.failed(message);
   }
+}
+
+/** Saves a note to your account in the phone's shape, so it's on your iPhone too. */
+async function save(fields: { title: string; summary: string; blocks: unknown[]; [k: string]: unknown }, startedAt: number, endedAt: number) {
+  const now = Date.now();
+  const note = {
+    id: uid('note'),
+    status: 'ready',
+    source: 'heard',
+    startedAt,
+    endedAt,
+    updatedAt: now,
+    seconds: Math.round((endedAt - startedAt) / 1000),
+    kind: 'meeting',
+    people: [],
+    remember: [],
+    ...fields,
+  };
+  const { error } = await supabase.from('notes').upsert({
+    id: note.id,
+    data: note,
+    title: note.title,
+    folder: (note as { folder?: string }).folder ?? null,
+    started_at: new Date(startedAt).toISOString(),
+    updated_at: new Date(now).toISOString(),
+    deleted: false,
+  });
+  if (error) throw new Error('Your notes were written but couldn’t be saved. Check your connection.');
+  set({ phase: 'idle', ready: { id: note.id, title: note.title }, error: '', title: '', typed: '' });
+  window.tentey.notes.ready(note.title);
+  onNoteSaved?.();
 }
 
 export const clearNotice = () => set({ ready: null, error: '' });

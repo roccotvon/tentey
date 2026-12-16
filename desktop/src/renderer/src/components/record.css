@@ -1,0 +1,147 @@
+/* The big record switch: the whole card is the control. Off is light, on goes black. */
+.rec-switch {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  padding: 16px 16px 16px 20px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.35s var(--ease),
+    color 0.35s var(--ease),
+    box-shadow 0.2s,
+    transform 0.15s var(--ease);
+}
+.rec-switch:hover:not(:disabled) {
+  box-shadow:
+    var(--shadow-card),
+    0 6px 18px rgba(17, 17, 15, 0.07);
+}
+.rec-switch:active:not(:disabled) {
+  transform: scale(0.99);
+}
+.rec-switch:focus-visible {
+  outline: none;
+  box-shadow:
+    var(--shadow-card),
+    var(--ring);
+}
+.rec-switch:disabled {
+  cursor: default;
+}
+.rec-switch.on,
+.rec-switch.finishing {
+  background: var(--text);
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(17, 17, 15, 0.18);
+}
+.rec-switch-text {
+  flex: 1;
+  min-width: 0;
+}
+.rec-switch-text b {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rec-switch-text span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+  transition: color 0.35s var(--ease);
+}
+.rec-switch.on .rec-switch-text span,
+.rec-switch.finishing .rec-switch-text span {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* The switch itself: big, so it's plainly the thing to press. */
+.rec-switch-track {
+  position: relative;
+  flex: none;
+  width: 76px;
+  height: 44px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  transition: background-color 0.35s var(--ease);
+}
+.rec-switch:hover:not(:disabled):not(.on) .rec-switch-track {
+  background: #d6d6d1;
+}
+.rec-switch.on .rec-switch-track,
+.rec-switch.finishing .rec-switch-track {
+  background: #fff;
+}
+.rec-switch-knob {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 99px;
+  background: #fff;
+  color: var(--text);
+  box-shadow:
+    0 1px 2px rgba(17, 17, 15, 0.2),
+    0 3px 8px rgba(17, 17, 15, 0.12);
+  transition:
+    left 0.4s var(--ease),
+    width 0.2s var(--ease),
+    background-color 0.35s var(--ease);
+}
+.rec-switch:active:not(:disabled) .rec-switch-knob {
+  width: 42px;
+}
+.rec-switch.on .rec-switch-knob,
+.rec-switch.finishing .rec-switch-knob {
+  left: calc(100% - 40px);
+  background: var(--text);
+  color: #fff;
+}
+.rec-switch.on:active:not(:disabled) .rec-switch-knob {
+  left: calc(100% - 46px);
+}
+.rec-switch-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  animation: rec-pulse 1.6s ease-in-out infinite;
+}
+.rec-switch.starting .rec-switch-dot,
+.rec-switch.finishing .rec-switch-knob {
+  animation: rec-wait 0.9s ease-in-out infinite alternate;
+}
+.rec-switch.compact {
+  padding: 12px 12px 12px 16px;
+  border-radius: 16px;
+}
+.rec-switch.compact .rec-switch-text b {
+  font-size: 14.5px;
+}
+.rec-switch.compact .rec-switch-track {
+  width: 60px;
+  height: 36px;
+}
+.rec-switch.compact .rec-switch-knob {
+  width: 28px;
+  height: 28px;
+}
+.rec-switch.compact.on .rec-switch-knob,
+.rec-switch.compact.finishing .rec-switch-knob {
+  left: calc(100% - 32px);
+}
