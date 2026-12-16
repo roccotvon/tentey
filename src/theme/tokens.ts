@@ -48,8 +48,10 @@ const light: Palette = {
   border: 'rgba(17,17,15,0.08)',
   borderStrong: 'rgba(17,17,15,0.16)',
   text: '#111110',
-  textSecondary: '#62625D',
-  textTertiary: '#9C9C96',
+  // Three stepped greys (CIE lightness 5, 34, 47). Tertiary is the lightest that still reads at 4.5:1
+  // (WCAG AA for body text) on the page and on cards; it used to be 2.5 to 2.8:1.
+  textSecondary: '#50504C',
+  textTertiary: '#70706A',
   textInverse: '#FFFFFF',
   accent: '#111110',
   onAccent: '#FFFFFF',
@@ -71,8 +73,9 @@ const dark: Palette = {
   border: 'rgba(255,255,255,0.09)',
   borderStrong: 'rgba(255,255,255,0.18)',
   text: '#F3F3F0',
-  textSecondary: 'rgba(243,243,240,0.6)',
-  textTertiary: 'rgba(243,243,240,0.36)',
+  // Tertiary reads at 4.5:1 on black and the dark surfaces (it was about 3:1).
+  textSecondary: 'rgba(243,243,240,0.68)',
+  textTertiary: 'rgba(243,243,240,0.48)',
   textInverse: '#0A0A0B',
   accent: '#F3F3F0',
   onAccent: '#0A0A0B',
