@@ -2,7 +2,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
 
+import { AiError, transcribe, writeNotes } from './ai';
 import { listenForAuth } from './auth-callback';
+import { allowSystemAudio, createNotetaker, type NotetakerPrefs } from './notetaker';
 import { secure } from './secure';
 
 const isMac = process.platform === 'darwin';
@@ -18,6 +20,10 @@ if (!app.isPackaged && process.env.TENTEY_DEBUG_PORT) {
 }
 
 let main: BrowserWindow | null = null;
+let notetaker: ReturnType<typeof createNotetaker> | null = null;
+let quitting = false;
+/** Opened by the system at sign-in: start in the tray, ready for a meeting, without a window. */
+const startHidden = process.argv.includes('--background');
 
 // One copy at a time; opening it again brings the window forward.
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -65,13 +71,19 @@ function createWindow() {
       contextIsolation: true,
       // Keep compiled code between launches, so the second launch onward starts faster.
       v8CacheOptions: 'bypassHeatCheck',
-      // Development checks drive the window while it's covered; keep it painting for them.
-      backgroundThrottling: !(process.env.TENTEY_DEBUG_PORT && !app.isPackaged),
+      // Notes keep recording with the window closed to the tray, so the page never slows down.
+      backgroundThrottling: false,
     },
   });
   main.once('ready-to-show', () => {
     if (b.maximized) main?.maximize();
-    main?.show();
+    if (!startHidden) main?.show();
+  });
+  // Closing the window keeps Tentey in the tray, so it can take notes when a meeting starts.
+  main.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    main?.hide();
   });
 
   let timer: NodeJS.Timeout | undefined;
@@ -128,18 +140,43 @@ ipcMain.handle('auth:open', (_e, url: string) => {
   // Only the project's own Supabase sign-in address, never anything else.
   if (/^https:\/\/[a-z0-9-]+\.supabase\.co\/auth\/v1\/authorize\?/.test(url)) void shell.openExternal(url);
 });
+// The background note-taker: settings, what the page is doing, and the AI calls it needs.
+ipcMain.handle('notes:prefs', () => notetaker?.prefs());
+ipcMain.handle('notes:set-prefs', (_e, p: Partial<NotetakerPrefs>) => notetaker?.update(p));
+ipcMain.handle('notes:meeting', () => notetaker?.meeting());
+ipcMain.handle('notes:ask-mic', () => notetaker?.askMic() ?? true);
+ipcMain.on('notes:recording', (_e, on: boolean, info?: { app?: string }) => notetaker?.setRecording(on, info));
+ipcMain.on('notes:ready', (_e, title: string) => notetaker?.notesReady(title));
+ipcMain.on('notes:failed', (_e, message: string) => notetaker?.notesFailed(message));
+const aiCall = async <T>(work: () => Promise<T>) => {
+  try {
+    return { ok: true as const, value: await work() };
+  } catch (e) {
+    return { ok: false as const, status: e instanceof AiError ? e.status : 0, code: e instanceof AiError ? e.code : undefined, message: e instanceof Error ? e.message : 'Failed' };
+  }
+};
+ipcMain.handle('ai:transcribe', (_e, audio: ArrayBuffer, mime: string, token: string) => aiCall(() => transcribe(audio, mime, token)));
+ipcMain.handle('ai:notes', (_e, body: unknown, token: string) => aiCall(() => writeNotes(body, token)));
 ipcMain.handle('system:info', () => ({ platform: process.platform, version: app.getVersion() }));
 ipcMain.on('system:open', (_e, url: string) => {
   if (/^https:\/\//.test(url)) void shell.openExternal(url);
 });
 
 app.setAppUserModelId('xyz.tentey.desktop');
+app.on('before-quit', () => {
+  quitting = true;
+});
 void app.whenReady().then(() => {
+  allowSystemAudio();
   createWindow();
+  notetaker = createNotetaker(() => main, ICON);
+  notetaker.startTray();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else main?.show();
   });
 });
+// The window hides rather than closes; Tentey quits from the tray or the app menu.
 app.on('window-all-closed', () => {
-  if (!isMac) app.quit();
+  if (!isMac && quitting) app.quit();
 });

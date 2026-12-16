@@ -1,0 +1,290 @@
+import { useSyncExternalStore } from 'react';
+
+import { loadPrefs } from './prefs';
+import { supabase } from './supabase';
+
+/**
+ * Takes notes of a meeting, in the background, the same way the phone does:
+ * 1. records your microphone and the computer's own sound (the other people in the call), mixed;
+ * 2. every few minutes closes a stretch and has it transcribed while the meeting goes on;
+ * 3. when the meeting ends, has the transcript written up as notes and saves them to your
+ *    account, so they're on your phone too. The audio is never kept.
+ *
+ * Started by the meeting watcher (main/meetings.ts) or by hand; stopped by hand or when the
+ * meeting app lets go of the microphone.
+ */
+
+export type Phase = 'idle' | 'starting' | 'recording' | 'finishing';
+export type NotetakerState = {
+  phase: Phase;
+  app: string;
+  startedAt: number;
+  /** A problem worth showing, in plain words. */
+  error: string;
+  /** The last notes written, for a moment after. */
+  ready: { id: string; title: string } | null;
+};
+
+let state: NotetakerState = { phase: 'idle', app: '', startedAt: 0, error: '', ready: null };
+const listeners = new Set<() => void>();
+const set = (p: Partial<NotetakerState>) => {
+  state = { ...state, ...p };
+  listeners.forEach((l) => l());
+};
+export const useNotetaker = () =>
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => state,
+  );
+
+const STRETCH_MS = 3 * 60_000;
+const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? 'audio/webm';
+
+type Stretch = { at: number; text: string | null; turns: { speaker: number; text: string }[]; work: Promise<void> };
+
+let userId = '';
+let name = '';
+let streams: MediaStream[] = [];
+let ctx: AudioContext | null = null;
+let mixed: MediaStream | null = null;
+let recorder: MediaRecorder | null = null;
+let cutTimer: ReturnType<typeof setInterval> | undefined;
+let stretches: Stretch[] = [];
+let onNoteSaved: (() => void) | null = null;
+
+const token = async () => (await supabase.auth.getSession()).data.session?.access_token ?? '';
+
+/** Who's signed in, so notes go to the right account. Called when the app opens or the account changes. */
+export function setAccount(id: string, displayName: string, saved?: () => void) {
+  userId = id;
+  name = displayName;
+  onNoteSaved = saved ?? null;
+}
+
+async function transcribeStretch(s: Stretch, blob: Blob) {
+  const audio = await blob.arrayBuffer();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await window.tentey.notes.transcribe(audio, blob.type || MIME, await token());
+    if (res.ok) {
+      s.text = res.value.text;
+      s.turns = res.value.turns;
+      return;
+    }
+    // Their plan or a sign-in problem won't fix itself by trying again.
+    if (res.status === 401 || res.status === 402 || res.status === 413) break;
+    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+  }
+}
+
+/** Starts a fresh stretch on the mixed stream, closing the one before (if any). */
+function cut() {
+  if (!mixed) return;
+  const prev = recorder;
+  const next = new MediaRecorder(mixed, { mimeType: MIME, audioBitsPerSecond: 32_000 });
+  const chunks: Blob[] = [];
+  const stretch: Stretch = { at: Date.now(), text: null, turns: [], work: Promise.resolve() };
+  let done!: () => void;
+  stretch.work = new Promise<void>((r) => (done = r));
+  next.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  next.onstop = () => {
+    const blob = new Blob(chunks, { type: MIME });
+    void (blob.size > 2000 ? transcribeStretch(stretch, blob) : Promise.resolve((stretch.text = ''))).finally(done);
+  };
+  next.start(1000);
+  stretches.push(stretch);
+  recorder = next;
+  if (prev && prev.state !== 'inactive') prev.stop();
+}
+
+/** Starts taking notes. `auto` when a meeting started it rather than you. */
+export async function startNotes(app: string, auto: boolean) {
+  if (state.phase !== 'idle') return;
+  if (!userId) return;
+  if (loadPrefs(userId).aiConsent !== true) {
+    const why = 'Turn on Tentey’s AI in Account, under Privacy, to take notes of meetings.';
+    set({ error: why });
+    if (auto) window.tentey.notes.failed(why);
+    return;
+  }
+  set({ phase: 'starting', app, error: '', ready: null });
+  try {
+    if (!(await window.tentey.notes.askMic())) throw new Error('Tentey needs the microphone. Allow it in System Settings, Privacy & Security.');
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    streams = [mic];
+    // The other people in the call come through the computer's own sound.
+    try {
+      const sys = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+      sys.getVideoTracks().forEach((t) => t.stop());
+      if (sys.getAudioTracks().length) streams.push(sys);
+    } catch {
+      // Without it, notes come from the microphone alone (fine on speakers, thinner on headphones).
+    }
+    ctx = new AudioContext();
+    const dest = ctx.createMediaStreamDestination();
+    for (const s of streams) if (s.getAudioTracks().length) ctx.createMediaStreamSource(new MediaStream(s.getAudioTracks())).connect(dest);
+    mixed = dest.stream;
+    stretches = [];
+    cut();
+    cutTimer = setInterval(cut, STRETCH_MS);
+    set({ phase: 'recording', startedAt: Date.now() });
+    window.tentey.notes.recording(true, { app });
+  } catch (e) {
+    teardown();
+    const message = e instanceof Error && /permission|denied|notallowed/i.test(`${e.name} ${e.message}`) ? 'Tentey couldn’t use the microphone. Allow it in your system’s privacy settings.' : e instanceof Error ? e.message : 'Couldn’t start taking notes.';
+    set({ phase: 'idle', error: message });
+    window.tentey.notes.failed(message);
+  }
+}
+
+function teardown() {
+  clearInterval(cutTimer);
+  cutTimer = undefined;
+  streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+  streams = [];
+  void ctx?.close().catch(() => undefined);
+  ctx = null;
+  mixed = null;
+}
+
+const letter = (n: number) => String.fromCharCode(65 + (Math.abs(Math.round(n)) % 26));
+/** The transcript as Tentey's writer reads it, the same shape the phone sends. */
+function script(list: Stretch[]): string {
+  return list
+    .map((s, i) => {
+      const multi = s.turns.length && new Set(s.turns.map((t) => t.speaker)).size > 1;
+      const body = (multi ? s.turns.map((t) => `Voice ${letter(t.speaker)}: ${t.text}`).join('\n') : (s.text ?? '')).trim();
+      return body ? `[Stretch ${i + 1}]\n${body}` : '';
+    })
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+type Out = {
+  title?: string;
+  kind?: string;
+  summary?: string;
+  sections?: { heading?: string; icon?: string; bullets?: string[] }[];
+  todos?: { text?: string; due?: string | null }[];
+  people?: string[];
+  remember?: string[];
+  followups?: string[];
+  folder?: string;
+  plans?: { title?: string; start?: string; minutes?: number }[];
+};
+
+let seq = 0;
+const uid = (p: string) => `${p}-${Date.now().toString(36)}-${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+const KINDS = ['meeting', 'class', 'convo', 'thought', 'call', 'other'];
+const ICONS = ['decision', 'action', 'numbers', 'money', 'timeline', 'people', 'idea', 'question', 'risk', 'learning', 'goal', 'topic'];
+
+/** Notes in the phone's shape: headings with bullets, then next steps, then what's still open. */
+function blocksFrom(out: Out) {
+  const blocks: { id: string; type: 'h' | 'li' | 'todo' | 'p'; text: string; done?: boolean; due?: string; icon?: string }[] = [];
+  const b = (type: 'h' | 'li' | 'todo', text: string, extra = {}) => blocks.push({ id: uid('b'), type, text, ...extra });
+  for (const s of out.sections ?? []) {
+    const bullets = (s.bullets ?? []).map((x) => x.trim()).filter(Boolean);
+    if (!bullets.length) continue;
+    if (s.heading?.trim()) b('h', s.heading.trim(), { icon: ICONS.includes(s.icon ?? '') ? s.icon : 'topic' });
+    bullets.forEach((x) => b('li', x));
+  }
+  const todos = (out.todos ?? []).filter((t) => t.text?.trim());
+  if (todos.length) {
+    b('h', 'Next steps', { icon: 'action' });
+    todos.forEach((t) => b('todo', t.text!.trim(), { done: false, ...(t.due ? { due: t.due } : {}) }));
+  }
+  const open = (out.followups ?? []).map((f) => f.trim()).filter(Boolean);
+  if (open.length) {
+    b('h', 'Still open', { icon: 'question' });
+    open.forEach((f) => b('li', f));
+  }
+  return blocks;
+}
+
+/** Stops recording, then transcribes what's left, writes the notes and saves them. */
+export async function stopNotes() {
+  if (state.phase !== 'recording') return;
+  const startedAt = state.startedAt;
+  const endedAt = Date.now();
+  set({ phase: 'finishing' });
+  window.tentey.notes.recording(false);
+  const last = recorder;
+  recorder = null;
+  if (last && last.state !== 'inactive') last.stop();
+  teardown();
+  try {
+    await Promise.all(stretches.map((s) => s.work));
+    if (stretches.some((s) => s.text === null)) throw new Error('Part of the meeting couldn’t be transcribed. Check your connection.');
+    const transcript = script(stretches);
+    stretches = [];
+    // Nobody spoke (a test, a muted call): nothing to keep.
+    if (!transcript.trim()) {
+      set({ phase: 'idle', error: '' });
+      return;
+    }
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const res = await window.tentey.notes.write(
+      { transcript, startedAt: new Date(startedAt).toISOString(), endedAt: new Date(endedAt).toISOString(), timezone, name: name || undefined, folders: [], events: [] },
+      await token(),
+    );
+    if (!res.ok) {
+      throw new Error(
+        res.code === 'limit' ? 'You’ve used this month’s free notes.' : res.status === 402 ? 'Notes need a Tentey subscription.' : res.status === 0 ? 'Couldn’t reach Tentey. Check your connection.' : 'Couldn’t write your notes. Try again later.',
+      );
+    }
+    const raw = res.value as Record<string, unknown> | null;
+    const out = ((raw && typeof raw === 'object' && 'notes' in raw ? raw.notes : raw) ?? {}) as Out;
+    const now = Date.now();
+    const note = {
+      id: uid('note'),
+      status: 'ready',
+      source: 'heard',
+      startedAt,
+      endedAt,
+      updatedAt: now,
+      seconds: Math.round((endedAt - startedAt) / 1000),
+      title: out.title?.trim() || `${state.app && state.app !== 'Tentey' ? `${state.app} meeting` : 'Meeting'}`,
+      kind: KINDS.includes(out.kind ?? '') ? out.kind : 'meeting',
+      summary: out.summary?.trim() ?? '',
+      blocks: blocksFrom(out),
+      people: (out.people ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 12),
+      remember: (out.remember ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 5),
+      ...(out.folder?.trim() ? { folder: out.folder.trim() } : {}),
+      plans: (out.plans ?? []).filter((p) => p.title && p.start).map((p) => ({ id: uid('plan'), title: p.title!.trim(), start: p.start!, minutes: p.minutes ?? 30 })),
+    };
+    const { error } = await supabase.from('notes').upsert({
+      id: note.id,
+      data: note,
+      title: note.title,
+      folder: note.folder ?? null,
+      started_at: new Date(startedAt).toISOString(),
+      updated_at: new Date(now).toISOString(),
+      deleted: false,
+    });
+    if (error) throw new Error('Your notes were written but couldn’t be saved. Check your connection.');
+    set({ phase: 'idle', ready: { id: note.id, title: note.title }, error: '' });
+    window.tentey.notes.ready(note.title);
+    onNoteSaved?.();
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'Couldn’t write your notes.';
+    set({ phase: 'idle', error: message });
+    window.tentey.notes.failed(message);
+  }
+}
+
+export const clearNotice = () => set({ ready: null, error: '' });
+
+/** Hooks the tray and the meeting watcher up to the recorder. Returns an unsubscribe. */
+export function listen(): () => void {
+  const offs = [
+    window.tentey.notes.on('notes:start', (p) => {
+      const { app, auto } = (p ?? {}) as { app?: string; auto?: boolean };
+      void startNotes(app ?? 'Tentey', Boolean(auto));
+    }),
+    window.tentey.notes.on('notes:stop', () => void stopNotes()),
+    window.tentey.notes.on('notes:meeting-ended', () => void stopNotes()),
+  ];
+  return () => offs.forEach((o) => o());
+}

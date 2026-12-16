@@ -44,7 +44,33 @@ The Supabase project needs:
 - **Authentication → Providers:** Google, Azure (Microsoft) and GitHub must be on. They are today.
 - **Each provider's own OAuth app** must allow Supabase's callback, `https://<project-ref>.supabase.co/auth/v1/callback`. For Google, that's the **Web application** client in Google Cloud Console (APIs & Services → Credentials → Authorized redirect URIs). Supabase's Google provider must list that web client's ID first. An iOS client ID can't be used for browser sign-in.
 
+## Meeting notes, automatically
+
+Tentey takes notes of a meeting by itself, the way meeting note-takers do:
+
+1. **It notices a meeting start.** `src/main/meetings.ts` checks every few seconds which apps are using the
+   microphone. It never listens to do this. On Windows it reads the list Windows keeps under
+   `CapabilityAccessManager\ConsentStore\microphone`, where an app still using the mic shows a stop time of 0. On a
+   Mac it reads `pmset -g assertions` (a browser in a call holds "WebRTC has active PeerConnections") and looks for
+   Zoom's in-meeting `CptHost` process. Only meeting apps and browsers count (Zoom, Teams, Meet in a browser,
+   Webex, Slack, Discord, FaceTime and others). It must hold for 8 seconds, so a quick mic check doesn't start
+   notes.
+2. **It records in the background.** The page records the microphone plus the computer's own sound (the other
+   people in the call), mixed into one track. Every 3 minutes it closes a stretch and sends it to `/api/transcribe`,
+   the same endpoint the phone uses, so the meeting is mostly transcribed by the time it ends. A notification says
+   it started. The tray and the sidebar show it's on, with Stop.
+3. **It writes the notes when the meeting ends.** When the meeting app has let go of the mic for 20 seconds, the
+   transcript goes to `/api/notes`. The note is saved to the `notes` table in the same shape the phone uses, so it
+   shows on the iPhone too. The audio is never kept.
+
+Closing the window keeps Tentey in the tray (menu bar on a Mac), so it's there for the next meeting. Quit from the
+tray. In Account, under Meetings, you can switch off automatic notes and choose to open Tentey when you sign in (it
+starts hidden). Notes need Tentey's AI switched on, under Privacy. `VITE_API_URL` in `.env` is the AI server (the
+phone's `EXPO_PUBLIC_API_URL`). The main process calls it, so the page's content security policy stays unchanged.
+
 ## Mac
+
+Meeting notes on a Mac: the first recording asks for the microphone, and system sound asks for Screen & System Audio Recording (`NSMicrophoneUsageDescription` and `NSAudioCaptureUsageDescription` are set in `package.json`). Without the second, notes come from the microphone alone.
 
 Everything is cross-platform. Before shipping a Mac build:
 

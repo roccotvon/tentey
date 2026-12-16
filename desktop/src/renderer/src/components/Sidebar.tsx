@@ -1,6 +1,8 @@
 import { Search } from 'lucide-react';
 
 import { TentTile } from '@/components/TentMark';
+import { useNotetaker } from '@/lib/notetaker';
+import { useTicker } from '@/views/Notes';
 import { PANES, type PaneId } from '@/lib/nav';
 import { MOD } from '@/lib/platform';
 
@@ -13,6 +15,10 @@ type Props = {
 };
 
 export function Sidebar({ pane, onPick, onSearch, name, handle }: Props) {
+  const nt = useNotetaker();
+  const now = useTicker(nt.phase === 'recording');
+  const mins = Math.floor((now - nt.startedAt) / 60000);
+  const secs = Math.floor(((now - nt.startedAt) % 60000) / 1000);
   return (
     <nav className="side" aria-label="Tentey">
       <div className="side-top drag" />
@@ -35,6 +41,13 @@ export function Sidebar({ pane, onPick, onSearch, name, handle }: Props) {
           </button>
         ))}
       </div>
+      {nt.phase !== 'idle' && (
+        <button className="side-rec" onClick={() => onPick('notes')}>
+          <span className="rec-dot" />
+          <b>{nt.phase === 'finishing' ? 'Writing notes' : 'Taking notes'}</b>
+          {nt.phase === 'recording' && <span>{`${mins}:${String(Math.max(0, secs)).padStart(2, '0')}`}</span>}
+        </button>
+      )}
       <button className={`me ${pane === 'account' ? 'on' : ''}`} onClick={() => onPick('account')} aria-label="Account">
         <span className="avatar">{(name || handle || '?').trim()[0]?.toUpperCase()}</span>
         <span className="who">

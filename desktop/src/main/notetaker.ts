@@ -1,0 +1,146 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { app, type BrowserWindow, desktopCapturer, Menu, nativeImage, Notification, session, systemPreferences, Tray } from 'electron';
+
+import { type MeetingState, watchMeetings } from './meetings';
+
+/**
+ * The background note-taker. Tentey stays in the tray when its window is closed, watches for a
+ * meeting to start (see meetings.ts), and tells the page to start taking notes; the page records,
+ * transcribes as it goes and writes the notes when the meeting ends. A notification says so each
+ * time, and the tray shows it's on, so recording is never silent.
+ */
+
+export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
+const DEFAULTS: NotetakerPrefs = { autoNotes: true, openAtLogin: false };
+const file = () => join(app.getPath('userData'), 'notetaker.json');
+
+export function loadPrefs(): NotetakerPrefs {
+  try {
+    return { ...DEFAULTS, ...(JSON.parse(readFileSync(file(), 'utf8')) as Partial<NotetakerPrefs>) };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+function savePrefs(p: NotetakerPrefs) {
+  try {
+    writeFileSync(file(), JSON.stringify(p));
+  } catch {
+    // Not worth bothering anyone over.
+  }
+}
+
+/** Lets the page hear the computer's own sound (the other people in the call) alongside the mic. */
+export function allowSystemAudio() {
+  session.defaultSession.setDisplayMediaRequestHandler(
+    (_request, callback) => {
+      void desktopCapturer
+        .getSources({ types: ['screen'] })
+        .then((sources) => callback(sources[0] ? { video: sources[0], audio: 'loopback' } : {}))
+        .catch(() => callback({}));
+    },
+    { useSystemPicker: false },
+  );
+  // Only Tentey's own page may record (the window never shows other sites). Its system sound comes
+  // with a screen video track it stops at once; it never asks for the camera.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+    const own = /^(file:|http:\/\/localhost:)/.test(wc.getURL());
+    if (permission === 'media' || permission === 'display-capture') return callback(own);
+    callback(permission === 'notifications' || permission === 'clipboard-sanitized-write');
+  });
+}
+
+export function createNotetaker(getWindow: () => BrowserWindow | null, icon: string) {
+  let prefs = loadPrefs();
+  let meeting: MeetingState = { active: false, app: '' };
+  let recording = false;
+  let tray: Tray | null = null;
+
+  const show = () => {
+    const w = getWindow();
+    if (!w) return;
+    if (w.isMinimized()) w.restore();
+    w.show();
+    w.focus();
+  };
+  const send = (channel: string, payload?: unknown) => getWindow()?.webContents.send(channel, payload);
+  const notify = (title: string, body: string) => {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, icon, silent: true });
+    n.on('click', show);
+    n.show();
+  };
+
+  const refreshTray = () => {
+    if (!tray) return;
+    tray.setToolTip(recording ? 'Tentey · Taking notes' : 'Tentey');
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: recording ? 'Taking notes…' : meeting.active ? `In a meeting on ${meeting.app}` : 'No meeting right now', enabled: false },
+        recording ? { label: 'Stop taking notes', click: () => send('notes:stop') } : { label: 'Take notes now', click: () => send('notes:start', { app: meeting.app || 'Tentey', auto: false }) },
+        { type: 'separator' },
+        {
+          label: 'Take notes when a meeting starts',
+          type: 'checkbox',
+          checked: prefs.autoNotes,
+          click: (item) => update({ autoNotes: item.checked }),
+        },
+        { label: 'Open Tentey', click: show },
+        { type: 'separator' },
+        { label: 'Quit Tentey', click: () => app.quit() },
+      ]),
+    );
+  };
+
+  const update = (p: Partial<NotetakerPrefs>) => {
+    prefs = { ...prefs, ...p };
+    savePrefs(prefs);
+    if (p.openAtLogin !== undefined) app.setLoginItemSettings({ openAtLogin: prefs.openAtLogin, args: ['--background'] });
+    refreshTray();
+    send('notes:prefs', prefs);
+    return prefs;
+  };
+
+  const startTray = () => {
+    const img = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 });
+    tray = new Tray(img);
+    tray.on('click', show);
+    refreshTray();
+  };
+
+  const stopWatching = watchMeetings((s) => {
+    meeting = s;
+    refreshTray();
+    if (s.active && prefs.autoNotes && !recording) send('notes:start', { app: s.app, auto: true });
+    else if (!s.active && recording) send('notes:meeting-ended');
+  });
+
+  return {
+    startTray,
+    prefs: () => prefs,
+    update,
+    meeting: () => meeting,
+    /** The page reports what it's doing, so the tray and notifications match. */
+    setRecording(on: boolean, info: { app?: string; title?: string; error?: string } = {}) {
+      const was = recording;
+      recording = on;
+      refreshTray();
+      if (on && !was) notify('Tentey is taking notes', `${info.app && info.app !== 'Tentey' ? `Meeting on ${info.app}. ` : ''}Let everyone know. Stop any time from the tray.`);
+    },
+    notesReady(title: string) {
+      notify('Your notes are ready', title || 'Open Tentey to read them.');
+    },
+    notesFailed(message: string) {
+      notify('Couldn’t write your notes', message);
+    },
+    /** On a Mac the microphone needs the person's OK once. */
+    async askMic(): Promise<boolean> {
+      if (process.platform !== 'darwin') return true;
+      return systemPreferences.askForMediaAccess('microphone');
+    },
+    dispose() {
+      stopWatching();
+      tray?.destroy();
+    },
+  };
+}

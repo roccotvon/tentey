@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 
 export default defineConfig({
-  main: { plugins: [externalizeDepsPlugin()] },
+  // The main process reads VITE_API_URL (Tentey's AI server) from .env too.
+  main: { plugins: [externalizeDepsPlugin()], envPrefix: ['VITE_'], envDir: resolve('.') },
   preload: { plugins: [externalizeDepsPlugin()] },
   renderer: {
     root: 'src/renderer',

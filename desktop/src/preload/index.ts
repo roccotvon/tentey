@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
+export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
+export type AiResult<T> = { ok: true; value: T } | { ok: false; status: number; code?: string; message: string };
+
 /** The little the page may ask of the app: the encrypted session store, opening links, and browser sign-in. */
 const api = {
   platform: process.platform,
@@ -9,6 +12,24 @@ const api = {
     removeItem: (key: string): Promise<void> => ipcRenderer.invoke('secure:remove', key),
   },
   open: (url: string) => ipcRenderer.send('system:open', url),
+  notes: {
+    prefs: (): Promise<NotetakerPrefs> => ipcRenderer.invoke('notes:prefs'),
+    setPrefs: (p: Partial<NotetakerPrefs>): Promise<NotetakerPrefs> => ipcRenderer.invoke('notes:set-prefs', p),
+    meeting: (): Promise<{ active: boolean; app: string }> => ipcRenderer.invoke('notes:meeting'),
+    askMic: (): Promise<boolean> => ipcRenderer.invoke('notes:ask-mic'),
+    recording: (on: boolean, info?: { app?: string }) => ipcRenderer.send('notes:recording', on, info),
+    ready: (title: string) => ipcRenderer.send('notes:ready', title),
+    failed: (message: string) => ipcRenderer.send('notes:failed', message),
+    transcribe: (audio: ArrayBuffer, mime: string, token: string): Promise<AiResult<{ text: string; turns: { speaker: number; text: string }[] }>> =>
+      ipcRenderer.invoke('ai:transcribe', audio, mime, token),
+    write: (body: unknown, token: string): Promise<AiResult<unknown>> => ipcRenderer.invoke('ai:notes', body, token),
+    /** What the tray and the meeting watcher ask for: start, stop, the meeting ending, new settings. */
+    on: (channel: 'notes:start' | 'notes:stop' | 'notes:meeting-ended' | 'notes:prefs', fn: (payload: unknown) => void) => {
+      const listener = (_e: IpcRendererEvent, payload: unknown) => fn(payload);
+      ipcRenderer.on(channel, listener);
+      return () => void ipcRenderer.removeListener(channel, listener);
+    },
+  },
   auth: {
     /** Starts the local page sign-in returns to; null if it can't (the port is taken). */
     redirect: (): Promise<string | null> => ipcRenderer.invoke('auth:redirect'),

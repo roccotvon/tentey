@@ -5,10 +5,12 @@ import { SearchPalette } from '@/components/SearchPalette';
 import { Sidebar } from '@/components/Sidebar';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
 import { PANES, type PaneId } from '@/lib/nav';
+import { listen, setAccount } from '@/lib/notetaker';
 import { loadPrefs } from '@/lib/prefs';
 import { signOut, supabase } from '@/lib/supabase';
 import { Onboarding } from '@/onboarding/Onboarding';
 import { Account } from '@/views/Account';
+import { Notes } from '@/views/Notes';
 import { Pane } from '@/views/Pane';
 import { Schedule } from '@/views/Schedule';
 
@@ -25,6 +27,7 @@ export function App() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [view, setView] = useState<View>('home');
   const [searching, setSearching] = useState(false);
+  const [notesKey, setNotesKey] = useState(0);
 
   // Someone who finished setup on this computer goes straight in, with their profile from the
   // last visit on screen at once; a fresh copy is fetched behind it.
@@ -60,6 +63,13 @@ export function App() {
   useEffect(() => {
     if (inApp) void myProfile().then(setProfile).catch(() => {});
   }, [inApp]);
+
+  // The background note-taker: who to save notes for, and the tray and meeting watcher's requests.
+  const displayName = profile?.name?.trim() ?? '';
+  useEffect(() => {
+    setAccount(inApp && userId ? userId : '', displayName, () => setNotesKey((k) => k + 1));
+  }, [inApp, userId, displayName]);
+  useEffect(() => (inApp ? listen() : undefined), [inApp]);
 
   const finishSetup = useCallback(() => setSetupFor(session?.user.id ?? null), [session?.user.id]);
   const leave = useCallback(() => void signOut(), []);
@@ -97,8 +107,14 @@ export function App() {
       <main className="main">
         <div className="main-top drag" />
         {PANES.map(({ id }) => (
-          <section key={id} className={`pane fade ${id === 'schedule' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
-            {id === 'schedule' ? <Schedule userId={userId!} me={profile?.username ?? ''} /> : <Pane id={id} first={name.split(/\s+/)[0] ?? ''} onGo={go} />}
+          <section key={id} className={`pane fade ${id === 'schedule' || id === 'notes' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
+            {id === 'schedule' ? (
+              <Schedule userId={userId!} me={profile?.username ?? ''} />
+            ) : id === 'notes' ? (
+              <Notes reloadKey={notesKey + (view === 'notes' ? 1 : 0)} />
+            ) : (
+              <Pane id={id} first={name.split(/\s+/)[0] ?? ''} onGo={go} />
+            )}
           </section>
         ))}
         <section className={`pane fade ${view === 'account' ? '' : 'off'}`} aria-hidden={view !== 'account'}>

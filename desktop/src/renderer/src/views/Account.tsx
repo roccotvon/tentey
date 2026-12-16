@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/Button';
 import { ShareChoice } from '@/components/ShareChoice';
@@ -11,6 +11,12 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
     savePrefs(userId, { aiConsent: !ai });
     setAi(!ai);
   };
+  const [nt, setNt] = useState<{ autoNotes: boolean; openAtLogin: boolean } | null>(null);
+  useEffect(() => {
+    void window.tentey.notes.prefs().then(setNt);
+    return window.tentey.notes.on('notes:prefs', (p) => setNt(p as { autoNotes: boolean; openAtLogin: boolean }));
+  }, []);
+  const flip = (k: 'autoNotes' | 'openAtLogin') => nt && void window.tentey.notes.setPrefs({ [k]: !nt[k] }).then(setNt);
   return (
     <div className="pane-inner">
       <h1>Account</h1>
@@ -35,6 +41,24 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
             <b>Email</b>
           </div>
           <span className="value">{email}</span>
+        </div>
+      </div>
+
+      <p className="group-label">Meetings</p>
+      <div className="group">
+        <div className="row">
+          <div className="label">
+            <b>Take notes when a meeting starts</b>
+            <span>When Zoom, Teams, Meet or another call starts using your microphone, Tentey records in the background and writes the notes when it ends. A notification tells you each time.</span>
+          </div>
+          <button className={`switch ${nt?.autoNotes ? 'on' : ''}`} role="switch" aria-checked={!!nt?.autoNotes} aria-label="Take notes when a meeting starts" disabled={!nt} onClick={() => flip('autoNotes')} />
+        </div>
+        <div className="row">
+          <div className="label">
+            <b>Open Tentey when you sign in</b>
+            <span>Starts quietly in the {window.tentey.platform === 'darwin' ? 'menu bar' : 'tray'}, so it’s ready for your first meeting.</span>
+          </div>
+          <button className={`switch ${nt?.openAtLogin ? 'on' : ''}`} role="switch" aria-checked={!!nt?.openAtLogin} aria-label="Open Tentey when you sign in" disabled={!nt} onClick={() => flip('openAtLogin')} />
         </div>
       </div>
 

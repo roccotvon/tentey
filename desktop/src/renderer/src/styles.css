@@ -1456,3 +1456,328 @@ button {
     display: none;
   }
 }
+
+/* ---------- Notes: the list, the one you picked, and the recorder ---------- */
+.notes {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  height: 100%;
+}
+.pane.wide .notes > * {
+  animation: settle 0.45s var(--ease) both;
+}
+.pane.wide.off .notes > * {
+  animation: none;
+}
+.pane.wide .notes > .note-read {
+  animation-delay: 0.06s;
+}
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 4px 20px 0 28px;
+  border-right: 1px solid var(--border);
+}
+.notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.notes-head h1 {
+  margin: 0;
+  font: 400 36px/1.1 var(--serif);
+  letter-spacing: -0.01em;
+}
+.notes-head .btn {
+  gap: 6px;
+}
+.notes-list .sub {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+}
+.note-items {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 18px -8px 0;
+  padding: 0 8px 24px;
+}
+.note-item {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s;
+  animation: settle 0.4s var(--ease) both;
+}
+.note-item:hover {
+  background: var(--surface);
+}
+.note-item.on {
+  background: var(--surface-2);
+}
+.note-item b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.note-sum {
+  display: -webkit-box;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-2);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.note-item.skeleton {
+  height: 74px;
+  margin-bottom: 6px;
+  background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.notes-empty {
+  padding: 28px 8px;
+  text-align: center;
+}
+.notes-empty b {
+  font-size: 15px;
+}
+.notes-empty p {
+  margin: 6px auto 0;
+  max-width: 280px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.note-problem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--text);
+  animation: settle 0.35s var(--ease) both;
+}
+.note-problem .link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.rec-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 14px 14px 16px;
+  border-radius: 16px;
+  background: var(--text);
+  color: #fff;
+  animation: settle 0.4s var(--ease) both;
+}
+.rec-card .rec-text {
+  flex: 1;
+  min-width: 0;
+}
+.rec-card b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.rec-card span:not(.rec-dot) {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.66);
+  font-variant-numeric: tabular-nums;
+}
+.rec-card .btn.secondary {
+  gap: 6px;
+  background: #fff;
+  border-color: transparent;
+  color: var(--text);
+}
+.rec-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  animation: rec-pulse 1.6s ease-in-out infinite;
+}
+.rec-card.finishing .rec-dot,
+.rec-card.starting .rec-dot {
+  animation: rec-wait 1s ease-in-out infinite alternate;
+}
+@keyframes rec-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 255, 255, 0);
+  }
+}
+@keyframes rec-wait {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.note-read {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 48px 48px;
+}
+.note-body {
+  max-width: 680px;
+  margin: 0 auto;
+  animation: settle 0.4s var(--ease) both;
+}
+.note-when {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.note-body h2 {
+  margin: 6px 0 0;
+  font: 400 34px/1.12 var(--serif);
+  letter-spacing: -0.01em;
+}
+.note-summary {
+  margin: 12px 0 0;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.note-body h3 {
+  margin: 28px 0 6px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.note-body .bl {
+  margin: 0;
+  padding: 3px 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.note-body .bl.li {
+  position: relative;
+  padding-left: 18px;
+}
+.note-body .bl.li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 13px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.note-body .bl.todo {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.note-body .bl.todo svg {
+  flex: none;
+  margin-top: 5px;
+  color: var(--text-2);
+}
+.note-body .bl.todo.done span {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.note-none {
+  max-width: 420px;
+  margin: 18vh auto 0;
+  text-align: center;
+  animation: settle 0.45s var(--ease) both;
+}
+.note-none .tile {
+  display: grid;
+  place-items: center;
+  margin: 0 auto 16px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+}
+.note-none b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.note-none p {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+/* The sidebar pill while Tentey takes notes. */
+.side-rec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 10px 8px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--text);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  animation: settle 0.4s var(--ease) both;
+}
+.side-rec b {
+  flex: 1;
+  font-weight: 600;
+}
+.side-rec span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.7);
+}
+.side-rec .rec-dot {
+  width: 8px;
+  height: 8px;
+}
+@media (max-width: 1120px) {
+  .notes {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+  .note-read {
+    padding: 8px 28px 40px;
+  }
+}

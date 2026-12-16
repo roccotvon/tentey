@@ -47,7 +47,11 @@
       "target": ["dmg", "zip"],
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
-      "hardenedRuntime": true
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Tentey takes notes of your meetings when you ask it to, or when a meeting starts.",
+        "NSAudioCaptureUsageDescription": "Tentey hears the other people in your meeting so your notes include what they said."
+      }
     },
     "extraResources": [{ "from": "build", "to": ".", "filter": ["icon.png"] }]
   }
