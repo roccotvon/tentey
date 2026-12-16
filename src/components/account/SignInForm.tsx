@@ -3,14 +3,17 @@ import { Keyboard, Linking, StyleSheet, TextInput, useWindowDimensions, View } f
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
-import { Button, T } from '@/components/ui';
+import { Button, T, TextField } from '@/components/ui';
 import { AppleLogo, GitHubLogo, GoogleLogo } from '@/components/brand/ProviderLogos';
 import { config } from '@/lib/config';
 import { appleSignInAvailable, sendEmailCode, signInWithApple, signInWithGitHub, signInWithGoogle, verifyEmailCode } from '@/services/auth';
 import { myProfile } from '@/services/social';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { inputType, radius, type as typeScale } from '@/theme/tokens';
+import { radius, type as typeScale } from '@/theme/tokens';
+
+// No line height on a text box: iOS draws its text lower than the box's middle with one.
+const { lineHeight: _codeLine, ...codeType } = typeScale.title1;
 
 /** The user closed Apple's, Google's or GitHub's sheet: not an error worth a toast. */
 const cancelled = (e: unknown) => {
@@ -111,7 +114,7 @@ export function SignInForm({
             keyboardType="number-pad"
             textContentType="oneTimeCode"
             autoFocus
-            style={[typeScale.title1, styles.code, { color: colors.text, backgroundColor: colors.surface }]}
+            style={[codeType, styles.code, { color: colors.text, backgroundColor: colors.surface }]}
           />
           <Button label="Verify" loading={busy} disabled={code.length !== 6} onPress={() => void done(() => verifyEmailCode(email.trim(), code))} />
           <Button label="Use a different email" variant="ghost" onPress={() => (setSent(false), setCode(''))} />
@@ -140,11 +143,10 @@ export function SignInForm({
           )}
 {byEmail ? (
             <Animated.View entering={FadeInDown.duration(260)} style={{ gap: 10, marginTop: 6 }}>
-              <TextInput
+              <TextField
                 value={email}
                 onChangeText={setEmail}
                 placeholder="you@company.com"
-                placeholderTextColor={colors.textTertiary}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -153,7 +155,7 @@ export function SignInForm({
                 returnKeyType="send"
                 autoFocus
                 onSubmitEditing={() => void sendCode()}
-                style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+                style={[styles.input, { borderColor: colors.border }]}
               />
               <Button label="Email me a code" loading={busy} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onPress={() => void sendCode()} />
               <Button label="Back" variant="ghost" onPress={() => (Keyboard.dismiss(), setByEmail(false))} />

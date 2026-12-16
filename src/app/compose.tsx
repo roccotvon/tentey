@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { LENGTHS, lengthLabel, Stepper } from '@/components/calendar/Stepper';
-import { Button, Chip, PageHeader, PressableScale, SheetScreen, T, Toggle } from '@/components/ui';
+import { Button, Chip, PageHeader, PressableScale, SheetScreen, T, TextField, Toggle } from '@/components/ui';
 import { CalendarDays, Mail, Sparkles } from '@/components/ui/icons';
 import { addDays, fromDateKey, toDateKey } from '@/lib/time';
 import { addEvent, lastPlacement } from '@/services/calendar';
@@ -207,7 +207,6 @@ export default function Compose() {
       </SheetScreen>
     );
   }
-  const input = [inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }];
 
   return (
     <SheetScreen gap={14} stagger={false}>
@@ -244,7 +243,7 @@ export default function Compose() {
       </View>
 
       <View style={{ gap: 8 }}>
-        <TextInput value={to} onChangeText={setTo} placeholder="To: name@company.com" placeholderTextColor={colors.textTertiary} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" style={input} />
+        <TextField value={to} onChangeText={setTo} placeholder="To: name@company.com" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" style={styles.input} />
         {suggestions.length ? (
           <View style={styles.row}>
             {suggestions.map((c) => (
@@ -262,7 +261,7 @@ export default function Compose() {
           </View>
         ) : null}
       </View>
-      <TextInput value={subject} onChangeText={setSubject} placeholder="Subject" placeholderTextColor={colors.textTertiary} maxLength={200} style={input} />
+      <TextField value={subject} onChangeText={setSubject} placeholder="Subject" maxLength={200} style={styles.input} />
       <TextInput
         value={body}
         onChangeText={setBody}
@@ -282,7 +281,7 @@ export default function Compose() {
         </View>
         {inviting ? (
           <View style={{ gap: 10 }}>
-            <TextInput value={meeting} onChangeText={setMeeting} placeholder="Meeting title" placeholderTextColor={colors.textTertiary} maxLength={120} style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.bg }]} />
+            <TextField value={meeting} onChangeText={setMeeting} placeholder="Meeting title" maxLength={120} style={[styles.input, { backgroundColor: colors.bg }]} />
             <Stepper label="Day" value={start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} onPrev={() => shiftDay(-1)} onNext={() => shiftDay(1)} />
             <Stepper label="Starts" value={start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} onPrev={() => setStart((d) => new Date(d.getTime() - 15 * 60_000))} onNext={() => setStart((d) => new Date(d.getTime() + 15 * 60_000))} />
             <View style={styles.row}>

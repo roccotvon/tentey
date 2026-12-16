@@ -1,18 +1,17 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { shareInvite } from '@/components/teams/invite';
 import { Monogram } from '@/components/teams/Monogram';
 import { TeamAvatar } from '@/components/teams/TeamAvatar';
-import { Button, PageHeader, PressableScale, SheetScreen, T } from '@/components/ui';
-import { Check, ImagePlus, Plus, X } from '@/components/ui/icons';
+import { Button, PageHeader, PressableScale, SheetScreen, T, TextField } from '@/components/ui';
+import { AtSign, Check, ImagePlus, Plus, X } from '@/components/ui/icons';
 import { pickTeamPhoto } from '@/lib/teamPhoto';
 import { createTeam, findPeople, type Profile } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { inputType } from '@/theme/tokens';
 
 /** Name a team and add people by @username. */
 export default function NewTeam() {
@@ -63,15 +62,7 @@ export default function NewTeam() {
             </View>
           )}
         </PressableScale>
-        <TextInput
-          value={name}
-          onChangeText={setName}
-          placeholder="Team name"
-          placeholderTextColor={colors.textTertiary}
-          maxLength={60}
-          autoFocus
-          style={[inputType.body, styles.input, { flex: 1, color: colors.text, backgroundColor: colors.surface }]}
-        />
+        <TextField value={name} onChangeText={setName} placeholder="Team name" maxLength={60} autoFocus returnKeyType="next" style={styles.name} />
       </View>
       {picked.length ? (
         <View style={styles.picked}>
@@ -87,15 +78,7 @@ export default function NewTeam() {
         <T variant="footnote" tone="secondary" weight="500">
           Add people now, or share an invite link next
         </T>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search by @username"
-          placeholderTextColor={colors.textTertiary}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-        />
+        <TextField value={query} onChangeText={setQuery} placeholder="username" autoCapitalize="none" autoCorrect={false} left={<AtSign size={17} color={colors.textTertiary} strokeWidth={1.8} />} />
         {found.map((p) => {
           const on = picked.some((x) => x.id === p.id);
           return (
@@ -125,7 +108,8 @@ export default function NewTeam() {
 }
 
 const styles = StyleSheet.create({
-  input: { height: 52, borderRadius: 14, paddingHorizontal: 16 },
+  // The name box is the picture's height, so the two line up.
+  name: { flex: 1, height: 64, borderRadius: 19 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   addPhoto: { width: 64, height: 64, borderRadius: 19, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
   picked: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

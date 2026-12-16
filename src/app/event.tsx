@@ -1,14 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { LENGTHS, lengthLabel, Stepper } from '@/components/calendar/Stepper';
-import { Button, Chip, PageHeader, SheetScreen, T } from '@/components/ui';
+import { Button, Chip, PageHeader, SheetScreen, T, TextField } from '@/components/ui';
 import { addDays, fromDateKey, toDateKey, todayKey } from '@/lib/time';
 import { addEvent, deleteEvent, lastPlacement, updateEvent, useCalendar } from '@/services/calendar';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { inputType } from '@/theme/tokens';
 import { alert } from '@/lib/dialog';
 
 
@@ -99,13 +98,7 @@ export default function EventSheet() {
         </View>
       ) : (
         <View style={styles.group}>
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="Title"
-            placeholderTextColor={colors.textTertiary}
-            style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-          />
+          <TextField value={title} onChangeText={setTitle} placeholder="Title" />
           {where ? (
             <T variant="footnote" tone="secondary">
               {where}
@@ -150,6 +143,5 @@ const styles = StyleSheet.create({
   group: { gap: 14 },
   card: { borderRadius: 16, borderCurve: 'continuous', paddingHorizontal: 16 },
   detail: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 13 },
-  input: { height: 52, borderRadius: 14, paddingHorizontal: 16 },
   lengths: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

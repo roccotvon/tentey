@@ -1,15 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Monogram } from '@/components/teams/Monogram';
-import { PageHeader, PressableScale, SheetScreen, T } from '@/components/ui';
-import { Plus } from '@/components/ui/icons';
+import { PageHeader, PressableScale, SheetScreen, T, TextField } from '@/components/ui';
+import { AtSign, Plus } from '@/components/ui/icons';
 import { addMembers, findPeople, type Profile } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { inputType } from '@/theme/tokens';
 
 /** Add someone to a team by @username (team owners only; the server checks). */
 export default function AddPeople() {
@@ -38,16 +37,7 @@ export default function AddPeople() {
   return (
     <SheetScreen gap={18}>
       <PageHeader close title="Add people" />
-      <TextInput
-        autoFocus
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Search by @username"
-        placeholderTextColor={colors.textTertiary}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-      />
+      <TextField autoFocus value={query} onChangeText={setQuery} placeholder="username" autoCapitalize="none" autoCorrect={false} left={<AtSign size={17} color={colors.textTertiary} strokeWidth={1.8} />} />
       {found.map((p) => (
         <PressableScale key={p.id} haptic="tick" onPress={() => void add(p)} style={styles.person}>
           <Monogram text={p.name || p.username} size={36} />
@@ -67,6 +57,5 @@ export default function AddPeople() {
 }
 
 const styles = StyleSheet.create({
-  input: { height: 52, borderRadius: 14, paddingHorizontal: 16 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
 });

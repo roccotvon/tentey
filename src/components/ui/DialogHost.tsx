@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { Easing, FadeInDown, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,11 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeDialog, registerDialogHost, useDialog, useDialogHosts, type Dialog, type DialogButton } from '@/lib/dialog';
 import { haptics } from '@/theme/haptics';
 import { useTheme } from '@/theme/ThemeProvider';
-import { inputType, radius } from '@/theme/tokens';
+import { radius } from '@/theme/tokens';
 
 import { Button } from './Button';
 import { PressableScale } from './PressableScale';
 import { T } from './Text';
+import { TextField } from './TextField';
 
 /** A short, plain rise: no bounce, no zoom. */
 const rise = FadeInDown.duration(220).easing(Easing.out(Easing.cubic)).withInitialValues({ transform: [{ translateY: 14 }] });
@@ -154,16 +155,7 @@ function PromptBody({ dialog }: { dialog: Extract<Dialog, { kind: 'prompt' }> })
   return (
     <View style={styles.pad}>
       <Heading title={dialog.title} message={dialog.message} />
-      <TextInput
-        value={text}
-        onChangeText={setText}
-        placeholder={dialog.placeholder}
-        placeholderTextColor={colors.textTertiary}
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={done}
-        style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
-      />
+      <TextField value={text} onChangeText={setText} placeholder={dialog.placeholder} autoFocus returnKeyType="done" onSubmitEditing={done} style={[styles.input, { borderColor: colors.border }]} />
       <View style={styles.buttons}>
         <Button label={dialog.confirm} size="md" disabled={!text.trim()} onPress={done} />
         <Button

@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { shareInvite } from '@/components/teams/invite';
 import { Monogram } from '@/components/teams/Monogram';
 import { TeamAvatar } from '@/components/teams/TeamAvatar';
-import { Button, Group, PageHeader, PressableScale, Row, SheetScreen, T } from '@/components/ui';
+import { Button, Group, PageHeader, PressableScale, Row, SheetScreen, T, TextField } from '@/components/ui';
 import { ImagePlus, Link, LogOut, Sparkles, Trash2, UserPlus } from '@/components/ui/icons';
 import { pickTeamPhoto } from '@/lib/teamPhoto';
 import { showMenu } from '@/lib/menu';
@@ -13,7 +13,6 @@ import { useAuth } from '@/services/auth';
 import { deleteTeam, leaveTeam, removeMember, renameTeam, resetInviteLink, setTeamPhoto, teamMembers, useTeams, type Profile } from '@/services/social';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { inputType } from '@/theme/tokens';
 import { alert } from '@/lib/dialog';
 
 type Member = Profile & { role: string };
@@ -115,14 +114,7 @@ export default function TeamSettings() {
         </T>
         {owner ? (
           <View style={styles.nameRow}>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              onSubmitEditing={() => void saveName()}
-              maxLength={60}
-              returnKeyType="done"
-              style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-            />
+            <TextField value={name} onChangeText={setName} onSubmitEditing={() => void saveName()} maxLength={60} returnKeyType="done" style={{ flex: 1 }} />
             {name.trim() && name.trim() !== team?.name ? <Button label="Save" size="sm" onPress={() => void saveName()} /> : null}
           </View>
         ) : (
@@ -192,7 +184,6 @@ const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 10, paddingTop: 4 },
   photoBadge: { position: 'absolute', right: -4, bottom: -4, width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  input: { flex: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
   divider: { borderBottomWidth: StyleSheet.hairlineWidth },
   badge: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },

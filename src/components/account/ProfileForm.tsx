@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Button, T } from '@/components/ui';
+import { Button, T, TextField } from '@/components/ui';
+import { AtSign } from '@/components/ui/icons';
 import { cleanUsername, myProfile, saveProfile, USERNAME, usernameFree } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { inputType } from '@/theme/tokens';
 
 /** Your name and the @username teammates find you by. Used by the profile sheet and onboarding. */
 export function ProfileForm({ onSaved, cta = 'Save' }: { onSaved: () => void; cta?: string }) {
@@ -59,35 +59,22 @@ export function ProfileForm({ onSaved, cta = 'Save' }: { onSaved: () => void; ct
         <T variant="footnote" tone="secondary" weight="500">
           Name
         </T>
-        <TextInput
-          value={name}
-          onChangeText={setName}
-          placeholder="Your name"
-          placeholderTextColor={colors.textTertiary}
-          textContentType="name"
-          style={[inputType.body, styles.input, { color: colors.text, backgroundColor: colors.surface }]}
-        />
+        <TextField value={name} onChangeText={setName} placeholder="Your name" textContentType="name" />
       </View>
       <View style={{ gap: 8 }}>
         <T variant="footnote" tone="secondary" weight="500">
           Username
         </T>
-        <View style={[styles.input, styles.at, { backgroundColor: colors.surface }]}>
-          <T variant="body" tone="tertiary">
-            @
-          </T>
-          <TextInput
-            value={username}
-            onChangeText={(t) => setUsername(cleanUsername(t))}
-            placeholder="username"
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            textContentType="username"
-            maxLength={20}
-            style={[inputType.body, { flex: 1, color: colors.text, paddingVertical: 0 }]}
-          />
-        </View>
+        <TextField
+          value={username}
+          onChangeText={(t) => setUsername(cleanUsername(t))}
+          placeholder="username"
+          autoCapitalize="none"
+          autoCorrect={false}
+          textContentType="username"
+          maxLength={20}
+          left={<AtSign size={17} color={colors.textTertiary} strokeWidth={1.8} />}
+        />
         <T variant="caption" tone={valid && free === false ? 'danger' : 'tertiary'}>
           {hint}
         </T>
@@ -96,8 +83,3 @@ export function ProfileForm({ onSaved, cta = 'Save' }: { onSaved: () => void; ct
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  input: { height: 52, borderRadius: 14, paddingHorizontal: 16 },
-  at: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-});
