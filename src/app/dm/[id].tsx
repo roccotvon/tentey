@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Conversation } from '@/components/teams/Conversation';
 import { Monogram } from '@/components/teams/Monogram';
 import { IconButton, T } from '@/components/ui';
-import { ChevronLeft } from '@/components/ui/icons';
+import { CalendarClock, ChevronLeft } from '@/components/ui/icons';
 import { dmPartners, loadTeams, seen, useTeams, useThread } from '@/services/social';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
@@ -57,7 +57,11 @@ export default function DirectMessage() {
             ) : null}
           </View>
         </View>
-        <View style={{ width: 40 }} />
+        {them ? (
+          <IconButton icon={CalendarClock} label={`Find a time with ${title}`} onPress={() => router.push({ pathname: '/find-time', params: { u: them.username } })} />
+        ) : (
+          <View style={{ width: 40 }} />
+        )}
       </View>
       <Conversation
         teamId={id}

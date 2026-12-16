@@ -23,6 +23,7 @@ import {
   type CalendarProvider,
 } from './calendarAccounts';
 import { pickCalendar } from './cloud';
+import { publishBusy } from './freeBusy';
 import { syncMeetingNudges } from './notify';
 import { GrantExpired } from './oauth';
 
@@ -231,6 +232,8 @@ export function loadAround(day: DateKey): Promise<void> {
       for (const k of Object.keys(byDay)) byDay[k].sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start);
       useCalendar.setState({ byDay, calendars: [...deviceNow.calendars, ...remote.flatMap((r) => r.calendars)], loadedAt: Date.now() });
       void syncMeetingNudges(events);
+      // Find a time: shares only when you're busy (never what it is), and only if you turned it on.
+      void publishBusy(events, from.getTime(), to.getTime()).catch(() => undefined);
     } catch {
       // A calendar that won't read leaves the schedule as it was rather than breaking the screen.
     } finally {

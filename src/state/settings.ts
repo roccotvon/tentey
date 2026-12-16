@@ -36,6 +36,8 @@ type Settings = {
   about: { source: string; size: string; role: string; team: string };
   /** Whether they've agreed to send recordings, notes and team messages to the AI provider (xAI). Guideline 5.1.2(i). */
   aiConsent: boolean;
+  /** Find a time: who can see when you're free (only busy times, never what they are). */
+  freeBusy: 'off' | 'chats' | 'anyone';
   set: (patch: Partial<Omit<Settings, 'set' | 'reset'>>) => void;
   reset: () => void;
 };
@@ -58,6 +60,7 @@ const initial = {
   appLock: false,
   about: { source: '', size: '', role: '', team: '' },
   aiConsent: false,
+  freeBusy: 'off' as 'off' | 'chats' | 'anyone',
 };
 
 export const useSettings = create<Settings>()(

@@ -14,22 +14,24 @@ import { alert } from '@/lib/dialog';
 
 /** Add an event, or change or cancel one of yours. Changes go straight to the real calendar. */
 export default function EventSheet() {
-  const { id, day } = useLocalSearchParams<{ id?: string; day?: string }>();
+  // at / minutes / title: a meeting picked in Find a time.
+  const { id, day, at, minutes: length, title: suggested } = useLocalSearchParams<{ id?: string; day?: string; at?: string; minutes?: string; title?: string }>();
   const { colors } = useTheme();
   const byDay = useCalendar((s) => s.byDay);
   const existing = useMemo(() => (id ? Object.values(byDay).flat().find((e) => e.id === id) : undefined), [byDay, id]);
 
   const initial = useMemo(() => {
     if (existing) return new Date(existing.start);
+    if (at && Number.isFinite(Number(at))) return new Date(Number(at));
     const d = fromDateKey(day ?? todayKey());
     const now = new Date();
     d.setHours(Math.min(22, now.getHours() + 1), 0, 0, 0);
     return d;
-  }, [existing, day]);
+  }, [existing, day, at]);
 
-  const [title, setTitle] = useState(existing?.title ?? '');
+  const [title, setTitle] = useState(existing?.title ?? suggested ?? '');
   const [start, setStart] = useState(initial);
-  const [minutes, setMinutes] = useState(existing ? Math.max(5, Math.round((existing.end - existing.start) / 60_000)) : 30);
+  const [minutes, setMinutes] = useState(existing ? Math.max(5, Math.round((existing.end - existing.start) / 60_000)) : Math.min(480, Math.max(5, Number(length) || 30)));
   const [busy, setBusy] = useState(false);
   const readOnly = Boolean(existing && (!existing.editable || !existing.eventId));
   // Which calendar, and for a connected account which service, so it's clear where a change goes.

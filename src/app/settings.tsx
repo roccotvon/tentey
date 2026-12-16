@@ -3,13 +3,15 @@ import { useCallback, useState } from 'react';
 import { Linking, View } from 'react-native';
 
 import { Button, Group, PageHeader, Row, Segmented, SheetScreen, T, Toggle } from '@/components/ui';
-import { AtSign, Bell, Brain, CalendarDays, Info, Lock, LogOut, Mail, MessageSquareText, Mic, Shield, Sparkles, Trash2, UserRound } from '@/components/ui/icons';
+import { AtSign, Bell, Brain, CalendarClock, CalendarDays, Info, Lock, LogOut, Mail, MessageSquareText, Mic, Shield, Sparkles, Trash2, UserRound } from '@/components/ui/icons';
 import { canLock, unlock } from '@/features/lock/AppLock';
 import { startListening, stopListening, useListener } from '@/features/listen/listener';
 import { config } from '@/lib/config';
 import { askText } from '@/lib/menu';
 import { signOut, useAuth } from '@/services/auth';
 import { ConnectAccounts } from '@/components/accounts/ConnectAccounts';
+import { pickShare } from '@/components/calendar/FindTimeSharing';
+import { SHARE_LABEL } from '@/services/freeBusy';
 import { useCalendar, useCalendarsOn } from '@/services/calendar';
 import { notifyPermission } from '@/services/notify';
 import { AI_DISCLOSURE } from '@/services/cloud';
@@ -153,6 +155,7 @@ export default function Settings() {
 
       <Group title="Calendar and email" footer="Tentey shows your meetings, adds or moves events when you ask, and sends follow-ups from your address. It can never read your inbox. Sign-ins stay on this phone." index={3}>
         <ConnectAccounts bare />
+        {user ? <Row icon={CalendarClock} label="Who can find a time with you" detail={SHARE_LABEL[s.freeBusy]} onPress={pickShare} last /> : null}
       </Group>
 
       {calendarsOn && calendars.length ? (

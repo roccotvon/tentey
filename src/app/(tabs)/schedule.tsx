@@ -7,7 +7,7 @@ import { ConnectCalendars } from '@/components/calendar/ConnectCalendars';
 import { NoteCard, timeOf } from '@/components/notes/NoteCard';
 import { WeekStrip } from '@/components/today/WeekStrip';
 import { IconButton, PageHeader, PressableScale, SectionLabel, T, TabScreen } from '@/components/ui';
-import { CalendarDays, MapPin, Plus } from '@/components/ui/icons';
+import { CalendarDays, MapPin, Plus, Users } from '@/components/ui/icons';
 import type { CalEvent } from '@/domain/types';
 import { formatLongDate, todayKey, type DateKey } from '@/lib/time';
 import { useCalendarsOn, useDayEvents } from '@/services/calendar';
@@ -112,7 +112,12 @@ export default function Schedule() {
       <PageHeader
         title="Schedule"
         sub={isToday ? `Today, ${formatLongDate(day).split(', ')[1]}` : formatLongDate(day)}
-        right={on ? <IconButton icon={Plus} label="New event" variant="accent" onPress={() => router.push({ pathname: '/event', params: { day } })} /> : null}
+        right={
+          <View style={styles.actions}>
+            <IconButton icon={Users} label="Find a time" onPress={() => router.push('/find-time')} />
+            {on ? <IconButton icon={Plus} label="New event" variant="accent" onPress={() => router.push({ pathname: '/event', params: { day } })} /> : null}
+          </View>
+        }
       />
       <WeekStrip selected={day} onSelect={setDay} />
 
@@ -178,6 +183,7 @@ const styles = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3 },
   empty: { paddingVertical: 28, alignItems: 'center' },
   connect: { borderRadius: 22, borderCurve: 'continuous', padding: 20, gap: 8 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   connectIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   sources: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 6 },
 });

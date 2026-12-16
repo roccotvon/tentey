@@ -62,6 +62,7 @@ function Navigator() {
         <Stack.Screen name="username" options={sheet} />
         <Stack.Screen name="banner/[id]" options={sheet} />
         <Stack.Screen name="event" options={sheet} />
+        <Stack.Screen name="find-time" options={sheet} />
         <Stack.Screen name="compose" options={sheet} />
         <Stack.Screen name="join/[code]" options={sheet} />
         <Stack.Screen name="team/new" options={sheet} />
