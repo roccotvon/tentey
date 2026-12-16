@@ -64,13 +64,17 @@ export function Chats({ userId, me, active, onGo }: Props) {
   const [composing, setComposing] = useState(false);
   const [, bump] = useState(0);
 
+  // A load that fails tries once more on its own a few seconds later, then offers Try again.
   const refresh = useCallback(() => {
-    loadDms(userId)
-      .then((d) => {
-        setDms(d);
-        setFailed(false);
-      })
-      .catch(() => setFailed(true));
+    const go = (again: boolean) =>
+      loadDms(userId)
+        .then((d) => {
+          setDms(d);
+          setFailed(false);
+        })
+        .catch(() => (again ? setTimeout(() => go(false), 3000) : setFailed(true)));
+    setFailed(false);
+    void go(true);
   }, [userId]);
 
   useEffect(() => {
@@ -107,11 +111,17 @@ export function Chats({ userId, me, active, onGo }: Props) {
               <span className="chat-row-sub">Ask about your day, your meetings and your team</span>
             </span>
           </button>
-          {dms === null && !failed && (
-            <div className="chat-wait">
-              <Loader2 size={16} className="spin" />
-            </div>
-          )}
+          {dms === null &&
+            !failed &&
+            [0, 1, 2].map((i) => (
+              <div key={i} className="chat-row chat-skel" aria-hidden="true">
+                <i className="av" />
+                <span>
+                  <i />
+                  <i />
+                </span>
+              </div>
+            ))}
           {failed && (
             <p className="chat-note">
               Couldn’t load your chats.{' '}
@@ -568,3 +578,4 @@ function Conversation({ dm, userId, visible, onSent }: { dm: Dm; userId: string;
     </div>
   );
 }
+

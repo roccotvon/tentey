@@ -156,7 +156,7 @@ async function macCallApps(): Promise<string[]> {
  * A meeting starts after the microphone has been in use for `startAfter` ms and ends after it's
  * been free for `endAfter` ms (muting doesn't free it, so a muted stretch doesn't end the notes).
  */
-export function watchMeetings(onChange: (s: MeetingState) => void, opts = { every: 4000, startAfter: 8000, endAfter: 20_000 }): () => void {
+export function watchMeetings(onChange: (s: MeetingState) => void, opts = { every: 2000, startAfter: 4000, endAfter: 15_000 }): () => void {
   let active = false;
   let app = '';
   let since = 0;

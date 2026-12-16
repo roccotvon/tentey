@@ -13,12 +13,16 @@ if (q.get('mode') === 'rec') {
   const callApp = q.get('app') || '';
   document.body.classList.add('rec-mode');
   document.body.innerHTML = `<div class="pill" role="status" aria-live="polite">
-    <span class="dot" aria-hidden="true"></span>
-    <span class="rec-text"><b>Taking notes</b><span id="rt">0:00</span></span>
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="-3 -3 106 86" width="17" height="14"><path fill="#fff" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" d="M47.6 1.7C48.8 0.3 51.2 0.3 52.4 1.7Q77 30 99.6 60.7C100.3 61.7 99.9 63 98.8 63.4L64.6 79.3C63.8 79.7 62.9 79.3 62.7 78.4L50 26L37.3 78.4C37.1 79.3 36.2 79.7 35.4 79.3L1.2 63.4C0.1 63 -0.3 61.7 0.4 60.7Q23 30 47.6 1.7Z"/></svg>
+      <i></i>
+    </span>
+    <span class="rec-text"><b>Tentey is taking notes</b><span id="rt">0:00</span></span>
+    <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     <button type="button" class="stop" id="stop">Stop</button>
   </div>`;
   const rt = document.getElementById('rt')!;
-  const where = callApp && callApp !== 'your browser' ? ` · ${callApp}` : '';
+  const where = callApp && callApp !== 'Tentey' ? ` · ${callApp === 'your browser' ? 'Browser call' : callApp}` : '';
   const tick = () => {
     const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
     const h = Math.floor(s / 3600);

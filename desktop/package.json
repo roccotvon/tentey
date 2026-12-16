@@ -1,6 +1,6 @@
 {
   "name": "tentey-desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Tentey for Windows and Mac: every meeting, under one tent.",
   "license": "MIT",
   "author": { "name": "Tentey", "url": "https://tentey.com" },
@@ -38,7 +38,7 @@
   },
   "productName": "Tentey",
   "build": {
-    "appId": "xyz.tentey.desktop",
+    "appId": "com.tentey.desktop",
     "productName": "Tentey",
     "protocols": [{ "name": "Tentey", "schemes": ["tentey"] }],
     "copyright": "Copyright © 2026 Tentey",

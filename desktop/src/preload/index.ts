@@ -1,6 +1,6 @@
 import { clipboard, contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
-export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
+export type NotetakerPrefs = { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean };
 export type Guest = { name: string; email: string; you: boolean; organizer: boolean; reply: 'accepted' | 'declined' | 'tentative' | 'needsAction' };
 export type GEvent = {
   id: string;

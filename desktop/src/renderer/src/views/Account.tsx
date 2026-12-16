@@ -31,12 +31,12 @@ function TextWidth() {
 export function Account({ userId, name, handle, email, onSignOut }: { userId: string; name: string; handle: string; email: string; onSignOut: () => void }) {
   const ai = usePrefs(userId).aiConsent === true;
   const toggle = () => savePrefs(userId, { aiConsent: !ai });
-  const [nt, setNt] = useState<{ autoNotes: boolean; openAtLogin: boolean } | null>(null);
+  const [nt, setNt] = useState<{ autoNotes: boolean; autoStart: boolean; openAtLogin: boolean } | null>(null);
   useEffect(() => {
     void window.tentey.notes.prefs().then(setNt);
-    return window.tentey.notes.on('notes:prefs', (p) => setNt(p as { autoNotes: boolean; openAtLogin: boolean }));
+    return window.tentey.notes.on('notes:prefs', (p) => setNt(p as { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean }));
   }, []);
-  const flip = (k: 'autoNotes' | 'openAtLogin') => nt && void window.tentey.notes.setPrefs({ [k]: !nt[k] }).then(setNt);
+  const flip = (k: 'autoNotes' | 'autoStart' | 'openAtLogin') => nt && void window.tentey.notes.setPrefs({ [k]: !nt[k] }).then(setNt);
   return (
     <div className="pane-inner">
       <h1>Account</h1>
@@ -102,6 +102,13 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
             <span>When Zoom, Teams, Meet, Discord or another call starts using your microphone, a small card asks whether to take notes. Nothing is recorded until you say yes.</span>
           </div>
           <button className={`switch ${nt?.autoNotes ? 'on' : ''}`} role="switch" aria-checked={!!nt?.autoNotes} aria-label="Ask to take notes when a call starts" disabled={!nt} onClick={() => flip('autoNotes')} />
+        </div>
+        <div className="row">
+          <div className="label">
+            <b>Start notes by itself</b>
+            <span>Skips the question: notes start as soon as a call starts using your microphone, and stop when it ends. A pill in the corner shows they’re on, with Stop. Let the people on the call know.</span>
+          </div>
+          <button className={`switch ${nt?.autoStart ? 'on' : ''}`} role="switch" aria-checked={!!nt?.autoStart} aria-label="Start notes by itself when a call starts" disabled={!nt} onClick={() => flip('autoStart')} />
         </div>
         <div className="row">
           <div className="label">

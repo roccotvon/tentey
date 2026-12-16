@@ -65,8 +65,8 @@ export function createMeetingPopup(icon: string) {
   const showRecording = (meetingApp: string, since: number) => {
     close();
     const { workArea } = screen.getPrimaryDisplay();
-    const w = 300;
-    const h = 76;
+    const w = 330;
+    const h = 80;
     win = new BrowserWindow({
       width: w,
       height: h,

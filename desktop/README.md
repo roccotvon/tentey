@@ -105,6 +105,10 @@ Everything is cross-platform. Before shipping a Mac build:
 2. Sign and notarize with an Apple Developer ID. Set `CSC_LINK` / `CSC_KEY_PASSWORD` and `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` for electron-builder. Unsigned builds work locally, but Gatekeeper blocks them on other Macs.
 3. Check the traffic-light buttons, ⌘ shortcuts and Keychain prompt on real hardware.
 
+## Meetings: when notes start and stop
+
+The watcher (`src/main/meetings.ts`) checks every 2 seconds which apps hold the microphone; a call counts after 4 seconds and ends 15 seconds after the microphone is free. By default a card asks whether to take notes; it comes up at once, and names the calendar meeting only if Google answers within a second. **Start notes by itself** (Account, or the tray) skips the card. Notes stop when the call ends, and notes started by hand stop after ten silent minutes. While recording, a pill in the corner and one in the sidebar show it, with Stop.
+
 ## Installer and code signing
 
 `npm run dist:win` builds `release/Tentey-Setup-<version>.exe`, a short walkthrough installer (NSIS, set up under `build.nsis` in `package.json`):

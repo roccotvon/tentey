@@ -29,11 +29,42 @@ export const gcalDisconnect = () => googleDisconnect('calendar');
 const access = () => googleAccess('calendar');
 const read = () => googleEmail('calendar');
 
+const fail = (message: string, code: string) => Object.assign(new Error(message), { code });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * One call to Google Calendar. A token Google turned down early gets renewed once; being told to
+ * slow down waits and tries again; no connection says so, so the page can word it.
+ */
 async function api<T>(path: string, tok: string): Promise<T> {
-  const res = await fetch(`https://www.googleapis.com/calendar/v3${path}`, { headers: { Authorization: `Bearer ${tok}` }, signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`Google Calendar returned ${res.status}`);
-  return (await res.json()) as T;
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`https://www.googleapis.com/calendar/v3${path}`, { headers: { Authorization: `Bearer ${tok}` }, signal: AbortSignal.timeout(20_000) });
+    } catch {
+      if (attempt < 1) {
+        await wait(1500);
+        continue;
+      }
+      throw fail('Couldn’t reach Google. Check your connection.', 'offline');
+    }
+    if (res.ok) return (await res.json()) as T;
+    const why = res.status === 403 || res.status === 429 ? ((await res.json().catch(() => ({}))) as { error?: { errors?: { reason?: string }[] } }).error?.errors?.[0]?.reason ?? '' : '';
+    if (res.status === 401 && attempt < 1) {
+      tok = await googleAccess('calendar', true);
+      continue;
+    }
+    if ((res.status === 429 || /rateLimit|userRateLimit|quotaExceeded/i.test(why) || res.status >= 500) && attempt < 2) {
+      await wait(1000 * 2 ** attempt + Math.random() * 500);
+      continue;
+    }
+    if (res.status === 401) throw fail('Google Calendar needs connecting again.', 'not_connected');
+    throw fail(`Google Calendar returned ${res.status}${why ? ` (${why})` : ''}.`, res.status === 403 && !why.includes('ate') ? 'denied' : 'google');
+  }
 }
+
+/** Your list of calendars changes rarely, so it's read at most every ten minutes. */
+let calendars: { at: number; who: string; items: GCal[] } | null = null;
 
 type GCal = { id: string; summary?: string; backgroundColor?: string; selected?: boolean; accessRole?: string; primary?: boolean };
 type GItem = {
@@ -73,16 +104,21 @@ const joinLink = (e: GItem) => e.hangoutLink ?? e.conferenceData?.entryPoints?.f
 /** Your events between two times, from every calendar you show in Google Calendar. */
 export async function gcalEvents(from: number, to: number): Promise<GEvent[]> {
   const tok = await access();
-  const list = await api<{ items?: GCal[] }>('/users/me/calendarList?minAccessRole=freeBusyReader', tok);
-  const cals = (list.items ?? []).filter((c) => c.selected !== false || c.primary);
+  const who = read() ?? '';
+  if (!calendars || calendars.who !== who || Date.now() - calendars.at > 10 * 60_000) {
+    const list = await api<{ items?: GCal[] }>('/users/me/calendarList?minAccessRole=reader', tok);
+    calendars = { at: Date.now(), who, items: list.items ?? [] };
+  }
+  const cals = calendars.items.filter((c) => c.selected !== false || c.primary);
   const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '250' });
-  const per = await Promise.all(
-    cals.map((c) =>
-      api<{ items?: GItem[] }>(`/calendars/${encodeURIComponent(c.id)}/events?${q}`, tok)
-        .then((r) => (r.items ?? []).map((e) => ({ e, c })))
-        .catch(() => []),
-    ),
-  );
+  // One calendar that won't load (a shared one you lost access to) doesn't stop the rest. All of them failing is an error.
+  const tries = await Promise.allSettled(cals.map((c) => api<{ items?: GItem[] }>(`/calendars/${encodeURIComponent(c.id)}/events?${q}`, tok).then((r) => (r.items ?? []).map((e) => ({ e, c })))));
+  const failed = tries.filter((t): t is PromiseRejectedResult => t.status === 'rejected');
+  if (cals.length && failed.length === cals.length) {
+    calendars = null;
+    throw failed[0]!.reason;
+  }
+  const per = tries.map((t) => (t.status === 'fulfilled' ? t.value : []));
   const out: GEvent[] = [];
   for (const { e, c } of per.flat()) {
     if (e.status === 'cancelled' || !e.start || !e.end) continue;

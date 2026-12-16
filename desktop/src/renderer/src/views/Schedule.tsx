@@ -169,21 +169,46 @@ export function Schedule({ userId, me, active }: { userId: string; me: string; a
   const [gError, setGError] = useState('');
   const from = Math.min(week, thisWeek);
   const to = Math.max(week + 7 * DAY_MS, thisWeek + (AHEAD_DAYS + 7) * DAY_MS);
+  // Read every five minutes (and when you change week). A miss keeps what's showing and tries again
+  // after 15 seconds, then a minute; only a problem that lasts says anything.
+  const [loadedAt, setLoadedAt] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const misses = useRef(0);
+  const tick = Math.floor(now / 300_000);
   useEffect(() => {
-    if (!gcal.email) return setEvents([]);
+    if (!gcal.email) {
+      setEvents([]);
+      setGError('');
+      return;
+    }
     let live = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     void window.tentey.gcal.events(from, to).then((r) => {
       if (!live) return;
       if (r.ok) {
+        misses.current = 0;
         setEvents(r.value);
+        setLoadedAt(Date.now());
         setGError('');
-      } else if (r.code === 'not_connected') void refreshConnections();
-      else setGError('Couldn’t load your Google Calendar. It’ll try again shortly.');
+        return;
+      }
+      if (r.code === 'not_connected') return void refreshConnections();
+      misses.current += 1;
+      if (misses.current >= 2)
+        setGError(
+          r.code === 'offline'
+            ? 'You’re offline. Your calendar updates when you’re back.'
+            : r.code === 'denied'
+              ? 'Google won’t let Tentey read this calendar. Disconnect and connect it again.'
+              : 'Google Calendar isn’t answering right now.',
+        );
+      if (misses.current <= 3) again = setTimeout(() => live && setRetry((n) => n + 1), misses.current === 1 ? 15_000 : 60_000);
     });
     return () => {
       live = false;
+      clearTimeout(again);
     };
-  }, [gcal.email, from, to, now]);
+  }, [gcal.email, from, to, tick, retry]);
   const connectGoogle = async () => {
     setGBusy(true);
     setGError('');
@@ -530,7 +555,23 @@ export function Schedule({ userId, me, active }: { userId: string; me: string; a
               </button>
             </span>
           ) : null}
-          {gError ? <span className="gcal-err">{gError}</span> : null}
+          {gError ? (
+            <span className="gcal-err">
+              {gError}
+              {loadedAt ? ` Showing what loaded at ${new Date(loadedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.` : ''}{' '}
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  misses.current = 0;
+                  setGError('');
+                  setRetry((n) => n + 1);
+                }}
+              >
+                Try again
+              </button>
+            </span>
+          ) : null}
           <span className="cal-tz">{Intl.DateTimeFormat().resolvedOptions().timeZone?.replace(/_/g, ' ')}</span>
         </footer>
       </section>

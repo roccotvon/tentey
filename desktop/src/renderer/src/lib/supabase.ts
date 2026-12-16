@@ -9,7 +9,19 @@ const key = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
 
 export const isConfigured = !!url && !!key;
 
+/**
+ * Every request gives up after 20 seconds. After the computer sleeps or the network changes, a
+ * request can otherwise wait forever and leave a page loading for good; this way it fails, and the
+ * page can say so and try again.
+ */
+const patientFetch: typeof fetch = (input, init = {}) => {
+  const limit = AbortSignal.timeout(20_000);
+  const signal = init.signal ? AbortSignal.any([init.signal, limit]) : limit;
+  return fetch(input, { ...init, signal });
+};
+
 export const supabase = createClient(url || 'https://invalid.supabase.co', key || 'missing', {
+  global: { fetch: patientFetch },
   auth: {
     storage: window.tentey.secure,
     storageKey: 'tentey.session',

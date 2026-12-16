@@ -576,3 +576,35 @@
 .pane.off .chat-swap {
   animation: none;
 }
+
+/* While the chats load: rows shaped like the real ones. */
+.chat-skel {
+  pointer-events: none;
+}
+.chat-skel .av,
+.chat-skel span i {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.chat-skel .av {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.chat-skel span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+}
+.chat-skel span i:first-child {
+  width: 45%;
+  height: 11px;
+}
+.chat-skel span i:last-child {
+  width: 80%;
+  height: 10px;
+}

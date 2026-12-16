@@ -82,10 +82,26 @@ export function Sidebar({ pane, onPick, onSearch, name, handle }: Props) {
         ))}
       </div>
       {nt.phase !== 'idle' && (
-        <button className="side-rec" onClick={() => onPick('notes')}>
-          <span className="rec-dot" />
-          <b>{nt.phase === 'finishing' ? 'Writing notes' : 'Taking notes'}</b>
-          {nt.phase === 'recording' && <span>{clock(now - nt.startedAt)}</span>}
+        <button className={`side-rec ${nt.phase}`} onClick={() => onPick('notes')} title="Open the live note">
+          <span className="side-rec-mark">
+            <TentTile size={30} />
+            <i aria-hidden="true" />
+          </span>
+          <span className="side-rec-text">
+            <b>{nt.phase === 'finishing' ? 'Writing your notes' : 'Taking notes'}</b>
+            <span>
+              {nt.phase === 'recording' ? clock(now - nt.startedAt) : 'A few seconds'}
+              {nt.phase === 'recording' && nt.app && nt.app !== 'Tentey' ? ` · ${nt.app === 'your browser' ? 'Browser call' : nt.app}` : ''}
+            </span>
+          </span>
+          {nt.phase === 'recording' && (
+            <span className="bars" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
         </button>
       )}
       <button className={`me ${pane === 'account' ? 'on' : ''}`} onClick={() => onPick('account')} aria-label="Account">

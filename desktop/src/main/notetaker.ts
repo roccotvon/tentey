@@ -14,9 +14,9 @@ import { type MeetingState, watchMeetings } from './meetings';
  * time, and the tray shows it's on, so recording is never silent.
  */
 
-export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
+export type NotetakerPrefs = { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean };
 // Open at login by default: the card can only ask about a call while Tentey is running.
-const DEFAULTS: NotetakerPrefs = { autoNotes: true, openAtLogin: true };
+const DEFAULTS: NotetakerPrefs = { autoNotes: true, autoStart: false, openAtLogin: true };
 const file = () => join(app.getPath('userData'), 'notetaker.json');
 
 export function loadPrefs(): NotetakerPrefs {
@@ -96,6 +96,12 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
           checked: prefs.autoNotes,
           click: (item) => update({ autoNotes: item.checked }),
         },
+        {
+          label: 'Start notes by itself when a call starts',
+          type: 'checkbox',
+          checked: prefs.autoStart,
+          click: (item) => update({ autoStart: item.checked }),
+        },
         { label: 'Open Tentey', click: show },
         { type: 'separator' },
         { label: 'Quit Tentey', click: () => app.quit() },
@@ -123,14 +129,18 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   const stopWatching = watchMeetings((s) => {
     meeting = s;
     refreshTray();
-    // A call started: ask, never record on our own. The card goes when the call ends.
-    if (s.active && prefs.autoNotes && !recording && !popup.isOpen()) {
-      // With Google Calendar connected here, the card says which meeting this is and who's in it.
-      void gcalNow()
-        .catch(() => null)
-        .then((e) => {
-          if (meeting.active && !recording) popup.show(s.app, e ? { title: e.title, start: e.start, end: e.end, people: e.people ?? [] } : null);
-        });
+    // A call started. If they chose to, notes start by themselves (the pill shows they're on);
+    // otherwise a card asks. Either way it stops when the call ends.
+    if (s.active && prefs.autoStart && !recording) {
+      popup.close();
+      send('notes:start', { app: s.app, auto: true });
+    } else if (s.active && prefs.autoNotes && !recording && !popup.isOpen()) {
+      // With Google Calendar connected here, the card says which meeting this is, but it never
+      // waits more than a moment for that: the card comes up at once either way.
+      const brief = Promise.race([gcalNow().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 900))]);
+      void brief.then((e) => {
+        if (meeting.active && !recording && !popup.isOpen()) popup.show(s.app, e ? { title: e.title, start: e.start, end: e.end, people: e.people ?? [] } : null);
+      });
     }
     else if (!s.active) {
       popup.close();

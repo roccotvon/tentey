@@ -163,7 +163,7 @@ async function exchange(g: GrantName, client: 'desktop' | 'ios', code: string, v
   const need = GRANTS[g].scopes.filter((s) => s.startsWith('https://'));
   const granted = new Set((t.scope ?? '').split(/\s+/));
   if (t.scope && need.some((s) => !granted.has(s))) {
-    await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(t.refresh_token)}`, { method: 'POST' }).catch(() => {});
+    if (!shared(g)) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(t.refresh_token)}`, { method: 'POST' }).catch(() => {});
     throw new Error(g === 'mail' ? 'Tentey needs permission to send email. Try again and leave that box ticked.' : 'Tentey needs permission to see your calendar. Try again and leave that box ticked.');
   }
   let email = '';
@@ -180,10 +180,20 @@ async function exchange(g: GrantName, client: 'desktop' | 'ios', code: string, v
 }
 
 /** A fresh access token for the grant, refreshing it when it's about to run out. */
-export async function googleAccess(g: GrantName): Promise<string> {
+const refreshing: Partial<Record<GrantName, Promise<string>>> = {};
+
+/**
+ * A working access token. `fresh` asks Google for a new one even if the saved one hasn't run out,
+ * for when Google turned the saved one down early. Calls at the same moment share one renewal.
+ */
+export async function googleAccess(g: GrantName, fresh = false): Promise<string> {
   const s = read(g);
   if (!s) throw Object.assign(new Error(`${GRANTS[g].name} isn’t connected.`), { code: 'not_connected' });
-  if (s.expiresAt - 60_000 > Date.now()) return s.access;
+  if (!fresh && s.expiresAt - 60_000 > Date.now()) return s.access;
+  return (refreshing[g] ??= renew(g, s).finally(() => delete refreshing[g]));
+}
+
+async function renew(g: GrantName, s: Saved): Promise<string> {
   try {
     const t = await token(s.client ?? 'desktop', { grant_type: 'refresh_token', refresh_token: s.refresh });
     const next = { ...s, access: t.access_token!, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000 };
@@ -199,9 +209,14 @@ export async function googleAccess(g: GrantName): Promise<string> {
   }
 }
 
+/** True when another of Tentey's Google connections uses this account (they share one grant with Google). */
+const shared = (g: GrantName, email?: string) =>
+  (Object.keys(GRANTS) as GrantName[]).some((o) => o !== g && !!read(o) && (!email || read(o)!.email === email));
+
 export async function googleDisconnect(g: GrantName): Promise<void> {
   const s = read(g);
   save(g, null);
   changed();
-  if (s) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(s.refresh)}`, { method: 'POST' }).catch(() => {});
+  // Revoking ends every connection Tentey has to that Google account, so it waits until the last one goes.
+  if (s && !shared(g, s.email)) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(s.refresh)}`, { method: 'POST' }).catch(() => {});
 }

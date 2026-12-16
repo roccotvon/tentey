@@ -124,7 +124,7 @@ function createWindow() {
   });
   // Windows: the taskbar button shows Tentey's own mark and relaunches the app (not a cached icon).
   if (process.platform === 'win32' && app.isPackaged) {
-    main.setAppDetails({ appId: 'xyz.tentey.desktop', appIconPath: ICON, appIconIndex: 0, relaunchCommand: `"${process.execPath}"`, relaunchDisplayName: 'Tentey' });
+    main.setAppDetails({ appId: 'com.tentey.desktop', appIconPath: ICON, appIconIndex: 0, relaunchCommand: `"${process.execPath}"`, relaunchDisplayName: 'Tentey' });
   }
   const sendMax = () => main?.webContents.send('win:maximized', main.isMaximized());
   main.on('maximize', sendMax);
@@ -320,7 +320,7 @@ ipcMain.on('system:open', (_e, url: string) => {
 
 // Development runs get their own id, so Windows never ties the installed app's taskbar button to
 // the development build's icon.
-const APP_ID = app.isPackaged ? 'xyz.tentey.desktop' : 'xyz.tentey.desktop.dev';
+const APP_ID = app.isPackaged ? 'com.tentey.desktop' : 'com.tentey.desktop.dev';
 app.setAppUserModelId(APP_ID);
 app.on('before-quit', () => {
   quitting = true;

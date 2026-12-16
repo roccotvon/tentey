@@ -78,6 +78,10 @@ let ctx: AudioContext | null = null;
 let mixed: MediaStream | null = null;
 let recorder: MediaRecorder | null = null;
 let cutTimer: ReturnType<typeof setInterval> | undefined;
+let hushTimer: ReturnType<typeof setInterval> | undefined;
+/** Below this level counts as silence; ten quiet minutes in a row end the notes. */
+const SILENT = 0.015;
+const SILENCE_MS = 10 * 60_000;
 let stretches: Stretch[] = [];
 let onNoteSaved: (() => void) | null = null;
 let meters: { mic: AnalyserNode | null; computer: AnalyserNode | null } = { mic: null, computer: null };
@@ -187,6 +191,14 @@ export async function startNotes(app: string, auto: boolean) {
     stretches = [];
     cut();
     cutTimer = setInterval(cut, STRETCH_MS);
+    // The meeting ending frees the microphone, and that stops the notes. When there's no call to
+    // watch (notes you started yourself), a long silence on both sources ends them instead.
+    let quietSince = Date.now();
+    hushTimer = setInterval(() => {
+      const l = levels();
+      if (l.mic > SILENT || l.computer > SILENT) quietSince = Date.now();
+      else if (Date.now() - quietSince > SILENCE_MS) void stopNotes();
+    }, 2000);
     set({ phase: 'recording', startedAt: Date.now(), sources: { mic: true, computer: !!streams[1] } });
     window.tentey.notes.recording(true, { app });
   } catch (e) {
@@ -200,6 +212,8 @@ export async function startNotes(app: string, auto: boolean) {
 function teardown() {
   clearInterval(cutTimer);
   cutTimer = undefined;
+  clearInterval(hushTimer);
+  hushTimer = undefined;
   streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
   streams = [];
   void ctx?.close().catch(() => undefined);
