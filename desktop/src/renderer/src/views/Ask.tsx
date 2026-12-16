@@ -356,14 +356,6 @@ export function Ask({ userId, active, onGo, onOpenNote }: Props) {
 
       <div className="ask-thread" ref={thread} onScroll={onScroll}>
         <div className="ask-col">
-          <div className="ask-msg theirs intro">
-            <span className="ask-avatar">
-              <TentIcon size={15} color="#fff" />
-            </span>
-            <div className="ask-reply">
-              <p className="ask-intro">Ask me anything about your meetings and notes. I answer from what Tentey wrote down.</p>
-            </div>
-          </div>
           {messages.map((m, i) => {
             const prev = messages[i - 1];
             const gap = prev && prev.role !== m.role ? 'turn' : '';
