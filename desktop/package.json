@@ -13,6 +13,7 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "dist:win": "electron-vite build && electron-builder --win",
+    "dist:win:signed": "node scripts/dist-signed.mjs",
     "dist:mac": "electron-vite build && electron-builder --mac"
   },
   "//": "Everything is built into the app by Vite, so the installer ships no node_modules.",

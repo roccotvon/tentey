@@ -144,6 +144,10 @@ The BMPs must stay 24-bit and exactly those sizes.
 
 and set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` (an app registration that has the signer role on the account) before `npm run dist:win`. electron-builder installs the `TrustedSigning` PowerShell module and signs the app and the installer.
 
+Or leave `package.json` as it is and run `npm run dist:win:signed` with the four `TENTEY_SIGN_*` values and the three `AZURE_*` values set (see `scripts/dist-signed.mjs`). It refuses to build without them and checks the result is validly signed.
+
+**Publishing the download.** Put the signed `Tentey-Setup-<version>.exe` (with its `.blockmap` and `latest.yml`) on a GitHub Release or other HTTPS file host, and point the download button on tentey.com at it. Never upload an unsigned build: it's the unsigned file that SmartScreen flags. A new certificate starts with little reputation, so the first few hundred downloads can still show a SmartScreen note; signing is what lets that reputation build.
+
 **The alternative is an OV or EV code-signing certificate** from a certificate authority, a few hundred dollars a year. Its key has to live on a hardware token or a cloud HSM, so you sign with `build.win.signtoolOptions` (`certificateSubjectName` or `certificateSha1`) on the machine that holds it. Use one or the other: `signtoolOptions` and `azureSignOptions` can't be combined.
 
 The Mac build needs its own signing: an Apple Developer ID and notarization (see [Mac](#mac)).

@@ -1,4 +1,68 @@
-# Google OAuth verification: the demo video
+# Google OAuth verification
+
+Tentey asks Google for three *sensitive* scopes (none are *restricted*, so there is no paid
+security assessment). Until the app is verified, people see "Google hasn't verified this app",
+and at most 100 people can connect.
+
+| Scope | Used by | What for |
+| --- | --- | --- |
+| `calendar.readonly` | Desktop and iPhone | Show your week in Schedule, name notes after the meeting, answer "what's on tomorrow" |
+| `calendar.events` | iPhone | Add an event you asked Ask for, and edit or delete events you open |
+| `gmail.send` | Desktop | Send a meeting follow-up or a doc from your own address. Never reads mail |
+
+All three go in **one** Google Cloud project (the one that has Tentey's iPhone client), and one
+verification covers every client in it.
+
+## 1. One-time setup (Google Cloud Console, as a project Owner)
+
+1. **Use the right client type for the desktop app.** Google checks that each client matches its
+   platform, and today the desktop app borrows the iPhone client. In *Google Auth Platform →
+   Clients*, create an **OAuth client ID** of type **Desktop app**, named "Tentey for desktop".
+   Put its ID and secret in `tentey/.env` as `VITE_GOOGLE_DESKTOP_CLIENT_ID` and
+   `VITE_GOOGLE_DESKTOP_CLIENT_SECRET` (a desktop client's secret isn't truly secret: Google
+   expects it inside the app). The app then signs in through a 127.0.0.1 loopback page, which is
+   Google's recommended flow for desktop apps. People who connected before connect once more.
+2. **Prove you own tentey.com.** Open Google Search Console with the same Google account, add the
+   *Domain* property `tentey.com`, and add the TXT record it shows at your DNS host. Wait until it
+   says Verified.
+3. **Branding** (*Google Auth Platform → Branding*):
+   - App name: `Tentey`. Logo: the 120 x 120 tile (`desktop/build/icon.png`, resized).
+   - User support email and developer contact: `roccos@provarion.ai`.
+   - Home page `https://tentey.com`, privacy `https://tentey.com/privacy`,
+     terms `https://tentey.com/terms`. Authorized domain: `tentey.com`.
+4. **Data Access**: add the three scopes above and nothing else.
+5. **Audience**: click **Publish app** so it's *In production*. (While it's in *Testing*, Google
+   ends every connection after 7 days and people have to connect again.)
+
+## 2. What tentey.com must show (Google reviews it)
+
+- The home page says what Tentey is, that it runs on iPhone, Windows and Mac, and links to the
+  privacy policy. It must also offer the Windows download (today it says Windows is "Later").
+- The privacy policy names each Google permission, says what it's used for, and has the Limited
+  Use sentence. It already does: check it still mentions `calendar.events` and the desktop app.
+
+## 3. Submit (*Google Auth Platform → Verification Center → Prepare for verification*)
+
+Paste these when it asks why each scope is needed:
+
+> **calendar.readonly**: Tentey is a meeting notes app. It reads the user's calendar to show their
+> week in the app's Schedule view, to name each set of meeting notes after the calendar event it
+> happened during, and to answer questions the user asks about their schedule. Events are read
+> on the user's device. Tentey never changes or deletes events with this scope.
+>
+> **calendar.events**: On iPhone, when the user asks Tentey to schedule something (for example
+> "put a follow-up with Sam on Friday at 2"), Tentey creates that event and shows it under its
+> reply, where the user can remove it. The user can also open an event in the app and change or
+> delete it. Tentey only writes to the calendar when the user asks it to.
+>
+> **gmail.send**: After a meeting, the user can email the follow-up or a document Tentey wrote to
+> the people in the meeting, from their own address. Tentey composes the message in the app and
+> sends it only when the user presses Send. It cannot read, list or delete any email.
+
+Then add the demo video below and submit. Google usually answers by email in 3 to 5 working days.
+Reply to its questions in the same thread.
+
+# The demo video
 
 Google asks for one unlisted YouTube video showing how Tentey uses each sensitive scope:
 
