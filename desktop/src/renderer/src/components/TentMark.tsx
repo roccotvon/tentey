@@ -22,3 +22,16 @@ export function TentTile({ size = 40 }: { size?: number }) {
     </span>
   );
 }
+
+/**
+ * The mark as an icon beside the outline icons (Ask in the sidebar, search and Home): the same
+ * box and props as a lucide icon, drawn a touch smaller so its solid shape weighs the same.
+ */
+export function TentIcon({ size = 24, color = 'currentColor' }: { size?: number | string; strokeWidth?: number | string; color?: string }) {
+  const n = Number(size) || 24;
+  return (
+    <svg width={n} height={n} viewBox="-12 -16 124 124" aria-hidden className="tent-icon">
+      <path d={PATH} fill={color} stroke={color} strokeWidth={4} strokeLinejoin="round" />
+    </svg>
+  );
+}

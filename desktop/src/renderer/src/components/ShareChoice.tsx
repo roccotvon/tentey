@@ -9,7 +9,7 @@ const SHORT: Record<Share, string> = { off: 'No one', chats: 'People I chat with
  * Who can find a time with you: one segmented choice, saved as you pick. Off until you turn it
  * on. Reports what it loaded so Find a time can say whether your side is being checked.
  */
-export function ShareChoice({ userId, onLoaded }: { userId: string; onLoaded?: (mine: Mine | null) => void }) {
+export function ShareChoice({ userId, onLoaded, stacked }: { userId: string; onLoaded?: (mine: Mine | null) => void; stacked?: boolean }) {
   const [share, setLocal] = useState<Share | null>(null);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState('');
@@ -61,7 +61,7 @@ export function ShareChoice({ userId, onLoaded }: { userId: string; onLoaded?: (
       <div className={`segmented ${share === null ? 'loading' : ''}`} role="radiogroup" aria-label="Who can find a time with you">
         {ORDER.map((s) => (
           <button key={s} type="button" role="radio" aria-checked={share === s} title={SHARE_LABEL[s]} className={share === s ? 'on' : ''} disabled={share === null} onClick={() => void pick(s)}>
-            {SHORT[s]}
+            {stacked ? SHARE_LABEL[s] : SHORT[s]}
           </button>
         ))}
       </div>

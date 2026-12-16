@@ -97,7 +97,7 @@ export function App() {
       <main className="main">
         <div className="main-top drag" />
         {PANES.map(({ id }) => (
-          <section key={id} className={`pane fade ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
+          <section key={id} className={`pane fade ${id === 'schedule' ? 'wide' : ''} ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
             {id === 'schedule' ? <Schedule userId={userId!} me={profile?.username ?? ''} /> : <Pane id={id} first={name.split(/\s+/)[0] ?? ''} onGo={go} />}
           </section>
         ))}

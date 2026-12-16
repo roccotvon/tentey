@@ -861,26 +861,359 @@ button {
   gap: 12px;
 }
 
-/* ---------- Find a time ---------- */
-.ft {
-  max-width: 640px;
-  margin: 20px 0 34px;
+/* ---------- Schedule: the week calendar ---------- */
+.pane.wide {
+  overflow: hidden;
+  padding: var(--titlebar) 0 0;
+}
+.sched {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  height: 100%;
+}
+.pane.wide .sched > * {
+  animation: settle 0.45s var(--ease) both;
+}
+.pane.wide.off .sched > * {
+  animation: none;
+}
+.pane.wide .sched > .ft-panel {
+  animation-delay: 0.06s;
+}
+.cal {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 0 0 28px;
+}
+.cal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 20px 18px 0;
+}
+.cal-top h1 {
+  margin: 0;
+  font: 400 36px/1.1 var(--serif);
+  letter-spacing: -0.01em;
+  animation: settle 0.3s var(--ease) both;
+}
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cal-nav .btn {
+  margin-right: 6px;
+}
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.15s var(--ease);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--text);
+}
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.btn.sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.cal-head,
+.cal-grid {
+  display: grid;
+  grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+}
+.cal-head {
+  padding-right: 20px;
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
+  border-bottom: 1px solid var(--border);
+}
+.cal-day-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 0 10px;
+}
+.cal-day-head span {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.cal-day-head b {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 17px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.cal-day-head.today span {
+  color: var(--text);
+}
+.cal-day-head.today b {
+  background: var(--text);
+  color: #fff;
+}
+.cal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 20px;
+  scrollbar-gutter: stable;
+}
+.cal-grid {
+  position: relative;
+  margin-bottom: 8px;
+}
+.cal-gutter {
+  position: relative;
+}
+.cal-gutter span {
+  position: absolute;
+  right: 10px;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cal-col {
+  position: relative;
+  border-left: 1px solid var(--border);
+  /* Hour lines, with a fainter half-hour line between. */
+  background-image:
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 17, 15, 0.035) 1px, transparent 1px);
+  background-size:
+    100% 48px,
+    100% 24px;
+  animation: settle 0.4s var(--ease) both;
+  animation-delay: calc(var(--i) * 0.025s);
+}
+.cal-col.weekend {
+  background-color: rgba(17, 17, 15, 0.018);
+}
+.cal-col.past .blk {
+  opacity: 0.55;
+}
+/* Before 9 and after 6 the column is tinted a little, so the working day reads at a glance. */
+.cal-col::before,
+.cal-col::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(17, 17, 15, 0.025);
+  pointer-events: none;
+}
+.cal-col::before {
+  top: 0;
+  height: calc(9 * 48px);
+}
+.cal-col::after {
+  top: calc(18 * 48px);
+  bottom: 0;
+}
+.cal-col.weekend::before,
+.cal-col.weekend::after {
+  display: none;
+}
+.blk {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
+  padding: 4px 7px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  line-height: 1.25;
+  text-align: left;
+  animation: blk-in 0.35s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 0.025s + 0.08s);
+}
+.blk b,
+.blk span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blk b {
+  font-weight: 600;
+}
+.blk span {
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes blk-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.blk.mine {
+  background: var(--text);
+  color: #fff;
+  z-index: 2;
+}
+.blk.mine.half {
+  right: calc(50% + 1px);
+}
+.blk.theirs.half {
+  left: calc(50% + 1px);
+}
+.blk.theirs {
+  z-index: 2;
+  border: 1px solid rgba(17, 17, 15, 0.28);
+  background: repeating-linear-gradient(135deg, #f1f1ee 0 5px, #e6e6e2 5px 10px);
+  color: var(--text);
+}
+.blk.free {
+  z-index: 1;
+  border: 1.5px dashed rgba(17, 17, 15, 0.45);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.blk.free:hover {
+  border-style: solid;
+  border-color: var(--text);
+  background: var(--surface);
+}
+.blk.free.copied {
+  border-style: solid;
+  border-color: var(--text);
+  background: var(--text);
+  color: #fff;
+}
+.cal-now {
+  position: absolute;
+  left: -1px;
+  right: 0;
+  z-index: 3;
+  height: 2px;
+  background: var(--text);
+  pointer-events: none;
+}
+.cal-now::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 20px 14px 52px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.cal-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cal-legend .key {
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+}
+.key.mine {
+  background: var(--text);
+}
+.key.theirs {
+  border: 1px solid rgba(17, 17, 15, 0.28);
+  background: repeating-linear-gradient(135deg, #f1f1ee 0 2px, #dcdcd7 2px 4px);
+}
+.key.free {
+  border: 1.5px dashed rgba(17, 17, 15, 0.45);
+}
+.cal-tz {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+/* ---------- Find a time, beside the calendar ---------- */
+.ft-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 22px 22px;
+  border-left: 1px solid var(--border);
+  background: var(--sidebar);
+}
+.ft-panel h2 {
+  margin: 0;
+  font: 400 26px/1.15 var(--serif);
+}
+.ft-lede {
+  margin: 6px 0 16px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.ft-label {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 .ft-search,
 .ft-them,
 .ft-times,
 .ft-locked,
-.ft-msg,
-.ft-day {
+.ft-msg {
   animation: settle 0.35s var(--ease) both;
 }
 .ft-field {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 48px;
-  padding: 0 14px;
-  border-radius: 12px;
+  gap: 8px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 11px;
   border: 1px solid var(--border-strong);
   background: var(--paper);
   color: var(--text-3);
@@ -899,14 +1232,14 @@ button {
   outline: 0;
   background: transparent;
   color: var(--text);
-  font-size: 15px;
+  font-size: 14px;
 }
 .ft-input::placeholder {
   color: var(--text-3);
 }
 .ft-hint {
-  margin: 12px 4px 0;
-  font-size: 13px;
+  margin: 10px 2px 0;
+  font-size: 12.5px;
   color: var(--text-3);
 }
 .ft-people {
@@ -918,11 +1251,11 @@ button {
 .ft-person {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 8px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -933,16 +1266,17 @@ button {
 .ft-people .ft-person:nth-child(3) { animation-delay: 0.04s; }
 .ft-people .ft-person:nth-child(n + 4) { animation-delay: 0.06s; }
 .ft-person.on {
-  background: var(--surface);
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--border);
 }
 .ft-person.static {
-  padding: 0 0 16px;
+  padding: 0 0 14px;
   cursor: default;
 }
 .ft-person .avatar {
-  width: 38px;
-  height: 38px;
-  font-size: 14px;
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
 }
 .ft-person .who {
   flex: 1;
@@ -957,38 +1291,30 @@ button {
   white-space: nowrap;
 }
 .ft-person .who b {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 .ft-person .who span {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-3);
-}
-.btn.sm {
-  height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
 }
 .ft-msg {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text-2);
 }
 .ft-skeleton {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .ft-skeleton i {
   display: block;
-  height: 40px;
+  height: 38px;
   border-radius: 10px;
-  background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%);
+  background: linear-gradient(90deg, var(--surface-2) 0%, #f7f7f5 50%, var(--surface-2) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
-}
-.ft-skeleton i[style] {
-  height: 14px;
 }
 @keyframes shimmer {
   to {
@@ -1000,93 +1326,95 @@ button {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  padding: 22px;
-  border-radius: 16px;
-  background: var(--surface);
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--border);
 }
 .ft-locked .tile {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 6px;
-  border-radius: 12px;
-  background: var(--paper);
+  width: 34px;
+  height: 34px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  background: var(--surface);
   color: var(--text-2);
 }
 .ft-locked b {
-  font-size: 15px;
+  font-size: 14px;
 }
 .ft-locked p {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 12.5px;
   color: var(--text-2);
 }
 .ft-times {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 18px;
+  gap: 16px;
 }
-.ft-days {
+.ft-times .segmented {
+  align-self: flex-start;
+  background: var(--surface-2);
+}
+.ft-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: 100%;
+  gap: 6px;
 }
-.ft-day .group-label {
-  margin: 0 0 8px;
-}
-.ft-days .ft-day:nth-child(2) { animation-delay: 0.03s; }
-.ft-days .ft-day:nth-child(3) { animation-delay: 0.06s; }
-.ft-days .ft-day:nth-child(4) { animation-delay: 0.09s; }
-.ft-days .ft-day:nth-child(n + 5) { animation-delay: 0.12s; }
-.ft-windows {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ft-window {
-  display: inline-flex;
+.ft-slot {
+  display: grid;
+  grid-template-columns: 1fr auto 16px;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 14px;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  border: 1px solid var(--border-strong);
   background: var(--paper);
-  font-size: 14px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
+  animation: settle 0.3s var(--ease) both;
   transition:
     background-color 0.15s,
     border-color 0.15s,
     color 0.15s,
     transform 0.15s var(--ease);
 }
-.ft-window svg {
+.ft-list .ft-slot:nth-of-type(2) { animation-delay: 0.02s; }
+.ft-list .ft-slot:nth-of-type(3) { animation-delay: 0.04s; }
+.ft-list .ft-slot:nth-of-type(n + 4) { animation-delay: 0.06s; }
+.ft-slot:hover {
+  border-color: var(--border-strong);
+}
+.ft-slot:active {
+  transform: scale(0.98);
+}
+.ft-slot-day {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.ft-slot-time {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.ft-slot svg {
   color: var(--text-3);
-  opacity: 0;
-  transition: opacity 0.15s;
 }
-.ft-window:hover {
-  background: var(--surface);
-}
-.ft-window:hover svg,
-.ft-window.copied svg {
-  opacity: 1;
-}
-.ft-window:active {
-  transform: scale(0.97);
-}
-.ft-window.copied {
-  background: var(--text);
+.ft-slot.copied {
   border-color: var(--text);
+  background: var(--text);
   color: #fff;
 }
-.ft-window.copied svg {
+.ft-slot.copied .ft-slot-time,
+.ft-slot.copied svg {
   color: #fff;
+}
+.ft-slot.copied svg {
   animation: tick-pop 0.3s var(--ease);
 }
 @keyframes tick-pop {
@@ -1096,6 +1424,35 @@ button {
 }
 .ft-notes p {
   margin: 0 0 4px;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-3);
+}
+.ft-share {
+  margin-top: auto;
+  padding-top: 22px;
+}
+.ft-share .share {
+  align-items: stretch;
+}
+/* In the narrow panel the three choices stack, each a full-width row. */
+.ft-share .segmented {
+  flex-direction: column;
+  background: var(--surface-2);
+}
+.ft-share .segmented button {
+  height: 34px;
+  padding: 0 12px;
+  text-align: left;
+}
+
+@media (max-width: 1120px) {
+  .sched {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+  .cal {
+    padding-left: 16px;
+  }
+  .blk span {
+    display: none;
+  }
 }

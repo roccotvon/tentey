@@ -177,6 +177,16 @@ export function freeWindows(opts: { mine: Span[]; theirs: Span[]; theirTz: strin
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 export const clock = (ms: number) => timeFmt.format(ms).replace(':00', '');
 
+/** "9 – 11 AM", or "11 AM – 1 PM" across noon: as short as a calendar block needs. */
+export function range(s: number, e: number): string {
+  const a = clock(s);
+  const b = clock(e);
+  const ma = a.match(/\s?([AaPp]\.?[Mm]\.?)$/);
+  const mb = b.match(/\s?([AaPp]\.?[Mm]\.?)$/);
+  if (ma && mb && ma[1] === mb[1]) return `${a.slice(0, -ma[0].length)} – ${b}`;
+  return `${a} – ${b}`;
+}
+
 export function dayLabel(ms: number, now = Date.now()): string {
   const d = new Date(ms);
   const today = new Date(now);
