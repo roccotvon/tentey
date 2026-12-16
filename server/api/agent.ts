@@ -44,7 +44,7 @@ async function answer(request: Request): Promise<Response> {
 
   const read = await readJson(request, 10_000, AgentRequest);
   if ('error' in read) return read.error;
-  const { teamId, messageId, about, timezone } = read.data;
+  const { teamId, messageId, about, timezone, client } = read.data;
 
   const session = await verifySession(request);
   if (!session || !(await isTeamMember(teamId, session.id))) return json(request, 403, { error: 'Not in this team' });
@@ -83,7 +83,7 @@ async function answer(request: Request): Promise<Response> {
       const others = roster(skills, skill.slug);
       const draft: z.infer<typeof AgentDraft> = await think({
         schema: AgentDraft,
-        system: [agentPrompt(skill, team, others), agentContext(about, timezone, channel, info.dm)],
+        system: [agentPrompt(skill, team, others), agentContext(about, timezone, channel, info.dm, client)],
         messages: [{ role: 'user', content: `${threadText(rows, names, answering)}\n\n${ask || `Reply to the last message as ${skill.name}.`}` }],
         effort: 'low',
         maxTokens: 6_000,

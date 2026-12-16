@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import type { ThreadRow } from './db.js';
 import { SKILL_ICONS, SKILL_SLUG, type Skill } from './skills.js';
-import { STYLE } from './style.js';
+import { PHONE_DOCS, STYLE } from './style.js';
 
 /** Which skill a message calls by typing @name (the first one the team has), if any. Fallback for older builds. */
 export function calledAgent(body: string, slugs: string[]): string | null {
@@ -29,6 +29,8 @@ export const AgentRequest = z.object({
   about: z.string().max(280).optional(),
   /** The caller's time zone, so "today" and "Friday" mean what they mean to them. */
   timezone: z.string().max(64).optional(),
+  /** Which app called. The iPhone app sends 'iphone' so the agent knows docs open only on desktop. */
+  client: z.enum(['iphone', 'desktop']).optional(),
 });
 
 /** Emoji an agent may react with: a short, friendly set, so a reaction always reads right. */
@@ -101,7 +103,7 @@ This is a group chat, so two things differ from notes:
 }
 
 /** Context the caller gave at onboarding and their clock, appended after the cached prompt. */
-export function agentContext(about: string | undefined, timezone: string | undefined, channel?: string | null, dm = false): string {
+export function agentContext(about: string | undefined, timezone: string | undefined, channel?: string | null, dm = false, client?: 'iphone' | 'desktop'): string {
   const tz = timezone && /^[A-Za-z_]+(?:\/[A-Za-z_+-]+)*$/.test(timezone) ? timezone : 'UTC';
   let now: string;
   try {
@@ -113,7 +115,8 @@ export function agentContext(about: string | undefined, timezone: string | undef
   const where = dm
     ? '\nYou were called in a direct message between two people. You see their messages.'
     : `\nYou were called in the #${(channel ?? 'general').replace(/[\r\n"]/g, ' ')} channel. You only see that channel's messages.`;
-  return `It's ${now} for the person who called you (${tz}).${where}${team}`;
+  const phone = client === 'iphone' ? `\n${PHONE_DOCS.replace("They're using", 'The person who called you is using').replace('(a note, or the draft written out in your reply)', '(put it in "doc" as usual)')}` : '';
+  return `It's ${now} for the person who called you (${tz}).${where}${team}${phone}`;
 }
 
 const when = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace('T', ' ');

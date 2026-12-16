@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Message } from './brain.js';
 import { NoteRef } from './day.js';
 import { SKILL_ICONS } from './skills.js';
-import { STYLE } from './style.js';
+import { PHONE_DOCS, STYLE } from './style.js';
 import { IsoDate, localTime, TimeZone, zonedTime } from './time.js';
 
 export const AskRequest = z.object({
@@ -16,6 +16,8 @@ export const AskRequest = z.object({
   canAddEvents: z.boolean().default(false),
   /** Set by app versions that can also move or cancel events, send email, make notes and draft skills. */
   canAct: z.boolean().default(false),
+  /** Which app is asking. The iPhone app sends 'iphone' so Tentey knows docs open only on desktop. */
+  client: z.enum(['iphone', 'desktop']).optional(),
   /** The chat so far, oldest first. Only the last 12 turns are used. */
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().transform((s) => s.slice(0, 8_000)) }))
@@ -125,6 +127,7 @@ export function contextBlock(req: AskRequest): string {
     `Their time zone: ${tz}`,
     req.canAddEvents ? 'You can add events to their calendar (add_events).' : 'You can’t add calendar events in this version of the app: if they ask, say to update Tentey, and leave add_events empty.',
     req.canAct ? ACT_RULES : 'You can’t send email, change events, make notes or make skills in this version of the app: if they ask, say to update Tentey, and leave those empty.',
+    ...(req.client === 'iphone' ? [PHONE_DOCS] : []),
     '',
   ];
   const { notes, events, memories } = req.context;

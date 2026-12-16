@@ -42,6 +42,7 @@ import { inputType, space } from '@/theme/tokens';
 import { calledSkill, useSeenSkill, useSkills } from '@/features/skills/skills';
 
 import { AgentMark } from './AgentMark';
+import { LongText } from './LongText';
 import { appear, dimIn, dimOut, rise } from './motion';
 import { TeamEvent } from './TeamEvent';
 
@@ -188,7 +189,7 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
           </PressableScale>
         ) : null}
         <View style={[styles.bubble, styles.agentBubble, { backgroundColor: colors.bg, borderColor: colors.border }]}>
-          <Rich text={m.body} variant="callout" />
+          <LongText body={m.body} rich />
         </View>
         {m.card?.type === 'event' ? <TeamEvent messageId={m.id} e={m.card} /> : null}
         {m.agent === 'draft' || /^subject:/i.test(m.body) ? (
@@ -245,9 +246,7 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
       ) : null}
       {m.body ? (
         <View style={[styles.bubble, mine ? { backgroundColor: colors.surface2 } : { backgroundColor: colors.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
-          <T variant="callout" style={{ color: colors.text }}>
-            {m.body}
-          </T>
+          <LongText body={m.body} />
         </View>
       ) : null}
     </View>

@@ -198,7 +198,8 @@ export type AskBody = {
 };
 
 export async function ask(body: AskBody): Promise<z.infer<typeof AskOut>> {
-  const raw = await postJson<unknown>('/api/ask', body, 125_000);
+  // 'iphone': Tentey then knows full docs open only in Tentey for desktop.
+  const raw = await postJson<unknown>('/api/ask', { ...body, client: 'iphone' }, 125_000);
   const parsed = AskOut.safeParse(unwrap(raw, 'ask'));
   if (!parsed.success) throw new CloudError(502, 'The answer came back in the wrong shape');
   return parsed.data;
@@ -241,7 +242,7 @@ export async function mergeIfSame(teamId: string, messageId: string): Promise<vo
  */
 export async function callAgent(teamId: string, messageId: string, opts: { agent: string; about?: string }): Promise<void> {
   const about = opts.about?.trim();
-  await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), ...(about ? { about: about.slice(0, 280) } : {}) }, 305_000);
+  await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), client: 'iphone', ...(about ? { about: about.slice(0, 280) } : {}) }, 305_000);
 }
 
 /** Tells Tentey's admins about a report you just filed, so it's dealt with within a day. Best effort. */

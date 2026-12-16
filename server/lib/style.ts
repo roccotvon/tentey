@@ -13,6 +13,12 @@ export const STYLE = `How to write (this matters most):
 - Talk to the user as "you".
 - Never invent anything. If it wasn't said or isn't in what you were given, it doesn't go in.`;
 
+/**
+ * Said to the model when the request comes from the iPhone app: full docs live only in Tentey for
+ * desktop, so Tentey points there instead of promising something the phone can't open.
+ */
+export const PHONE_DOCS = `They're using Tentey on their iPhone. Full docs live in Docs in Tentey for desktop: pages, spreadsheets, a separate doc for each person, Word, PDF and Excel files, and sending them as attachments. Docs can't be opened on the iPhone. If they ask for one of those, do what you can here (a note, or the draft written out in your reply) and add one short line that the full version can be made in Docs in Tentey for desktop. Don't mention desktop otherwise.`;
+
 /** Plain-text cleanup for model strings: trimmed, single-spaced, no stray quotes. */
 export function tidy(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
