@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { Easing, FadeInDown, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -33,10 +33,12 @@ export function DialogHost({ nested = false }: { nested?: boolean }) {
   const open = useDialog((s) => (active === me ? s.open : null));
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  // Clear of the home indicator with the keyboard down; a small gap above it when it's up.
+  // Just above the home indicator with the keyboard down; just above the keyboard when it's up.
+  // One measure only (the keyboard's own height): a KeyboardAvoidingView on top of it lifted the
+  // card twice inside sheets, leaving it floating high on iPhone.
   const kb = useReanimatedKeyboardAnimation();
   const low = Math.max(insets.bottom, 12) + 4;
-  const seat = useAnimatedStyle(() => ({ paddingBottom: low + (12 - low) * kb.progress.value }));
+  const seat = useAnimatedStyle(() => ({ paddingBottom: Math.max(low, Math.abs(kb.height.value) + 10) }));
   if (!open) return null;
 
   const dismiss = () => {
@@ -47,14 +49,14 @@ export function DialogHost({ nested = false }: { nested?: boolean }) {
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={dismiss}>
-      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+      <View style={styles.fill}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} onPress={dismiss} accessibilityLabel="Close" />
         <Animated.View style={[styles.bottom, seat]} pointerEvents="box-none">
           <Animated.View key={open.id} entering={rise} style={[styles.card, { backgroundColor: colors.bgElevated, borderColor: colors.border }]}>
             <Body dialog={open} />
           </Animated.View>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

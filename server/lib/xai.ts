@@ -102,8 +102,12 @@ export async function transcribeMeetingWithGrok(
   const form = new FormData();
   form.set('model', env('XAI_TRANSCRIBE_MODEL') ?? 'grok-voice-transcribe-2.0');
   const language = env('XAI_TRANSCRIBE_LANGUAGE');
-  if (language) form.set('language', language);
-  form.set('format', 'true');
+  // xAI only formats (numbers, dates) when told the language: with no language set, any language
+  // is heard as spoken and the note writer tidies numbers up. Sending format alone is a 400.
+  if (language) {
+    form.set('language', language);
+    form.set('format', 'true');
+  }
   form.set('diarize', 'true');
   for (const term of keyterms.slice(0, 100)) form.append('keyterm', term.slice(0, 50));
   form.set('file', file, name); // xAI wants the file last
