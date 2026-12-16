@@ -600,6 +600,21 @@ button {
   height: var(--titlebar);
   z-index: 2;
 }
+/* Switching screens: the old one fades out quickly, then the new one rises in a few pixels, so
+   the two never blur into each other. */
+.pane.fade {
+  transition:
+    opacity 0.26s var(--ease) 0.06s,
+    transform 0.34s var(--ease) 0.06s,
+    visibility 0s linear 0s;
+}
+.pane.fade.off {
+  transform: translateY(8px);
+  transition:
+    opacity 0.11s ease-out,
+    transform 0s linear 0.11s,
+    visibility 0s linear 0.11s;
+}
 .pane {
   position: absolute;
   inset: 0;
@@ -881,36 +896,45 @@ button {
   }
 }
 
-/* Each time a pane is shown its contents settle in, piece by piece: the title, the line under
-   it, then the cards one at a time. Opacity and a soft focus only, so nothing slides or jumps. */
+/* Each time a screen is shown its contents settle in, piece by piece: the title, the line under
+   it, then the cards one at a time, each rising a few pixels as it appears. */
 .pane .pane-inner > :not(.cards),
 .pane .cards > * {
-  animation: settle 0.45s var(--ease) both;
+  animation: settle 0.45s var(--ease) backwards;
 }
 .pane.off .pane-inner > :not(.cards),
 .pane.off .cards > * {
   animation: none;
 }
+.pane .pane-inner > :nth-child(1) {
+  animation-delay: 0.06s;
+}
 .pane .pane-inner > :nth-child(2) {
-  animation-delay: 0.04s;
+  animation-delay: 0.1s;
 }
-.pane .pane-inner > :nth-child(n + 3) {
-  animation-delay: 0.08s;
+.pane .pane-inner > :nth-child(3) {
+  animation-delay: 0.14s;
 }
-.pane .cards > :nth-child(1) { animation-delay: 0.08s; }
-.pane .cards > :nth-child(2) { animation-delay: 0.115s; }
-.pane .cards > :nth-child(3) { animation-delay: 0.15s; }
-.pane .cards > :nth-child(4) { animation-delay: 0.185s; }
-.pane .cards > :nth-child(5) { animation-delay: 0.22s; }
+.pane .pane-inner > :nth-child(4) {
+  animation-delay: 0.18s;
+}
+.pane .pane-inner > :nth-child(n + 5) {
+  animation-delay: 0.22s;
+}
+.pane .cards > :nth-child(1) { animation-delay: 0.12s; }
+.pane .cards > :nth-child(2) { animation-delay: 0.155s; }
+.pane .cards > :nth-child(3) { animation-delay: 0.19s; }
+.pane .cards > :nth-child(4) { animation-delay: 0.225s; }
+.pane .cards > :nth-child(5) { animation-delay: 0.26s; }
 @keyframes settle {
   from {
     opacity: 0;
-    filter: blur(3px);
+    transform: translateY(6px);
   }
 }
 /* The search results soften in as the palette opens. */
 .scrim:not(.off) .palette-list {
-  animation: settle 0.3s var(--ease) both;
+  animation: settle 0.3s var(--ease) backwards;
 }
 
 /* ---------- Segmented choice (who can find a time, meeting length) ---------- */
@@ -992,7 +1016,7 @@ button {
   height: 100%;
 }
 .pane.wide .sched > * {
-  animation: settle 0.45s var(--ease) both;
+  animation: settle 0.45s var(--ease) backwards;
 }
 .pane.wide.off .sched > * {
   animation: none;
@@ -1019,7 +1043,7 @@ button {
   margin: 0;
   font: 400 36px/1.1 var(--serif);
   letter-spacing: -0.01em;
-  animation: settle 0.3s var(--ease) both;
+  animation: settle 0.3s var(--ease) backwards;
 }
 .cal-nav {
   display: flex;
@@ -1135,7 +1159,7 @@ button {
   background-size:
     100% var(--hour, 48px),
     100% calc(var(--hour, 48px) / 2);
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
   animation-delay: calc(var(--i) * 0.025s);
 }
 .cal-grid.dense .cal-col {
@@ -1274,7 +1298,7 @@ button {
   font-weight: 600;
   color: var(--text);
   cursor: pointer;
-  animation: settle 0.25s var(--ease) both;
+  animation: settle 0.25s var(--ease) backwards;
 }
 .cal-fit:hover {
   background: var(--surface-2);
@@ -1600,7 +1624,7 @@ button {
 .ft-times,
 .ft-locked,
 .ft-msg {
-  animation: settle 0.35s var(--ease) both;
+  animation: settle 0.35s var(--ease) backwards;
 }
 .ft-field {
   display: flex;
@@ -1654,7 +1678,7 @@ button {
   background: transparent;
   text-align: left;
   cursor: pointer;
-  animation: settle 0.25s var(--ease) both;
+  animation: settle 0.25s var(--ease) backwards;
   transition: background-color 0.12s;
 }
 .ft-people .ft-person:nth-child(2) { animation-delay: 0.02s; }
@@ -1771,7 +1795,7 @@ button {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  animation: settle 0.3s var(--ease) both;
+  animation: settle 0.3s var(--ease) backwards;
   transition:
     background-color 0.15s,
     border-color 0.15s,
@@ -1859,7 +1883,7 @@ button {
   height: 100%;
 }
 .pane.wide .notes > * {
-  animation: settle 0.45s var(--ease) both;
+  animation: settle 0.45s var(--ease) backwards;
 }
 .pane.wide.off .notes > * {
   animation: none;
@@ -1908,7 +1932,7 @@ button {
   color: inherit;
   cursor: pointer;
   transition: background-color 0.15s;
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .note-item:hover {
   background: var(--surface);
@@ -1969,7 +1993,7 @@ button {
   background: var(--surface);
   font-size: 13px;
   color: var(--text);
-  animation: settle 0.35s var(--ease) both;
+  animation: settle 0.35s var(--ease) backwards;
 }
 .note-problem .link {
   border: 0;
@@ -2016,7 +2040,7 @@ button {
 .note-body {
   max-width: 680px;
   margin: 0 auto;
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .note-when {
   margin: 0;
@@ -2077,7 +2101,7 @@ button {
   max-width: 420px;
   margin: 18vh auto 0;
   text-align: center;
-  animation: settle 0.45s var(--ease) both;
+  animation: settle 0.45s var(--ease) backwards;
 }
 .note-none .tile {
   display: grid;
@@ -2114,7 +2138,7 @@ button {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .side-rec b {
   flex: 1;
@@ -2142,7 +2166,7 @@ button {
   margin-top: 18px;
 }
 .notes-rec .rec-switch {
-  animation: settle 0.45s var(--ease) 0.05s both;
+  animation: settle 0.45s var(--ease) 0.05s backwards;
 }
 .live-when {
   display: flex;

@@ -9,7 +9,7 @@
 .pane .pane-inner.home > :nth-child(n + 6) { animation-delay: 0.25s; }
 .pane .home-notes > *,
 .pane .home-todos > * {
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .pane .home-notes > :nth-child(2),
 .pane .home-todos > :nth-child(2) { animation-delay: 0.04s; }
@@ -268,7 +268,7 @@
   padding: 18px;
   border-radius: 16px;
   border: 1px dashed var(--border-strong);
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .home-empty .tile {
   background: var(--surface);
@@ -302,7 +302,7 @@
   border-radius: 18px;
   background: var(--paper);
   box-shadow: var(--shadow-card);
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .connect-head {
   display: flex;

@@ -9,7 +9,7 @@
   grid-template-columns: 0px minmax(0, 1fr);
 }
 .pane.wide .docs > * {
-  animation: settle 0.45s var(--ease) both;
+  animation: settle 0.45s var(--ease) backwards;
 }
 .pane.wide.off .docs > * {
   animation: none;
@@ -109,7 +109,7 @@
   align-items: center;
   border-radius: 10px;
   transition: background-color 0.15s;
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .doc-item:hover {
   background: var(--surface);
@@ -215,7 +215,7 @@
   margin-left: auto;
   font-size: 12.5px;
   color: var(--text-2);
-  animation: settle 0.3s var(--ease) both;
+  animation: settle 0.3s var(--ease) backwards;
 }
 .docs-export {
   position: relative;
@@ -272,7 +272,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .page-ed {
   max-width: 720px;
@@ -483,7 +483,7 @@
   flex: 1;
   min-height: 0;
   display: flex;
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .sheet {
   flex: 1;

@@ -7,7 +7,7 @@
   min-height: 0;
 }
 .pane.wide .ask > * {
-  animation: settle 0.45s var(--ease) both;
+  animation: settle 0.45s var(--ease) backwards;
 }
 .pane.wide .ask > .ask-thread {
   animation-delay: 0.05s;
@@ -71,7 +71,7 @@
 
 .ask-msg {
   display: flex;
-  animation: settle 0.35s var(--ease) both;
+  animation: settle 0.35s var(--ease) backwards;
 }
 .ask-msg.turn {
   margin-top: 14px;
@@ -204,7 +204,7 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 10px;
-  animation: settle 0.35s var(--ease) both;
+  animation: settle 0.35s var(--ease) backwards;
 }
 .ask-cite {
   display: inline-flex;
@@ -261,7 +261,7 @@
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
   transition:
     background-color 0.15s,
     transform 0.15s var(--ease);
@@ -287,7 +287,7 @@
   padding: 14px 14px 14px 16px;
   border-radius: 16px;
   background: var(--surface);
-  animation: settle 0.4s var(--ease) both;
+  animation: settle 0.4s var(--ease) backwards;
 }
 .ask-consent .tile {
   background: var(--paper);

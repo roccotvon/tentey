@@ -5,7 +5,7 @@
   height: 100%;
 }
 .pane.wide .chats > * {
-  animation: settle 0.45s var(--ease) both;
+  animation: settle 0.45s var(--ease) backwards;
 }
 .pane.wide.off .chats > * {
   animation: none;
