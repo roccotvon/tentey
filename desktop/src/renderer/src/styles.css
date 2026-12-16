@@ -371,7 +371,17 @@ button {
   animation: shell-in 0.4s var(--ease) both;
   display: grid;
   grid-template-columns: var(--side-w, 216px) 1fr;
+  position: relative;
   height: 100%;
+  background: var(--sidebar);
+}
+/* The content floats as a rounded sheet on the sidebar's grey, like a Mac window; the strip above it drags the window. */
+.shell::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 8px;
+  -webkit-app-region: drag;
 }
 .side {
   position: relative;
@@ -379,7 +389,6 @@ button {
   display: flex;
   flex-direction: column;
   background: var(--sidebar);
-  border-right: 1px solid var(--border);
   padding: 0 12px 12px;
   min-height: 0;
 }
@@ -577,6 +586,13 @@ button {
   position: relative;
   min-width: 0;
   min-height: 0;
+  margin: 8px 8px 8px 0;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 3px rgba(17, 17, 15, 0.04);
+  overflow: hidden;
 }
 .main-top {
   position: absolute;
@@ -1283,8 +1299,9 @@ button {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+  margin: 0 10px 10px 0;
   padding: 14px 22px 22px;
-  border-left: 1px solid var(--border);
+  border-radius: 14px;
   background: var(--sidebar);
 }
 .ft-panel h2 {
@@ -1951,19 +1968,21 @@ button {
 /* ---------- Window buttons (Windows, Linux): Windows 11's sizes, hover and red close ---------- */
 .winctl {
   position: fixed;
-  top: 0;
-  right: 0;
+  top: 6px;
+  right: 6px;
   z-index: 1000;
   display: flex;
-  height: var(--titlebar);
+  gap: 2px;
+  height: 30px;
   -webkit-app-region: no-drag;
 }
 .winctl button {
   display: grid;
   place-items: center;
-  width: 46px;
+  width: 40px;
   height: 100%;
   border: 0;
+  border-radius: 8px;
   padding: 0;
   background: transparent;
   color: var(--text);
