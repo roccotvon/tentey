@@ -69,7 +69,7 @@ export function clock(ms: number) {
 const STRETCH_MS = 3 * 60_000;
 const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? 'audio/webm';
 
-type Stretch = { at: number; text: string | null; turns: { speaker: number; text: string }[]; work: Promise<void> };
+type Stretch = { at: number; text: string | null; turns: { speaker: number; text: string }[]; work: Promise<void>; daily?: boolean };
 
 let userId = '';
 let name = '';
@@ -116,7 +116,11 @@ async function transcribeStretch(s: Stretch, blob: Blob) {
       s.turns = res.value.turns;
       return;
     }
-    // Their plan or a sign-in problem won't fix itself by trying again.
+    // Their plan, today's limit or a sign-in problem won't fix itself by trying again.
+    if (res.status === 429 && res.code === 'daily') {
+      s.daily = true;
+      break;
+    }
     if (res.status === 401 || res.status === 402 || res.status === 413) break;
     await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
   }
@@ -278,6 +282,7 @@ export async function stopNotes() {
   teardown();
   try {
     await Promise.all(stretches.map((s) => s.work));
+    if (stretches.some((s) => s.daily)) throw new Error('You’ve reached today’s limit for this. It resets tomorrow.');
     if (stretches.some((s) => s.text === null)) throw new Error('Part of the meeting couldn’t be transcribed. Check your connection.');
     const transcript = script(stretches);
     stretches = [];
@@ -297,7 +302,10 @@ export async function stopNotes() {
     );
     if (!res.ok) {
       throw new Error(
-        res.code === 'limit' ? 'You’ve used this month’s free notes.' : res.status === 402 ? 'Notes need a Tentey subscription.' : res.status === 0 ? 'Couldn’t reach Tentey. Check your connection.' : 'Couldn’t write your notes. Try again later.',
+        res.status === 429 && res.code === 'daily'
+          ? 'You’ve reached today’s limit for this. It resets tomorrow.'
+          : res.code === 'limit'
+            ? 'You’ve used this month’s free notes.' : res.status === 402 ? 'Notes need a Tentey subscription.' : res.status === 0 ? 'Couldn’t reach Tentey. Check your connection.' : 'Couldn’t write your notes. Try again later.',
       );
     }
     const raw = res.value as Record<string, unknown> | null;

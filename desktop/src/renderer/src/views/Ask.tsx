@@ -122,6 +122,7 @@ function askBody(question: string, history: Turn[], notes: NoteData[]) {
 }
 
 function explain(res: { status: number; code?: string }): string {
+  if (res.status === 429 && res.code === 'daily') return 'You’ve reached today’s limit for this. It resets tomorrow.';
   if (res.status === 402) return res.code === 'limit' ? 'You’ve used this month’s free questions.' : 'Ask needs a Tentey subscription.';
   if (res.status === 0) return 'Couldn’t reach Tentey. Check your connection.';
   return 'Tentey couldn’t answer that just now. Try again in a moment.';

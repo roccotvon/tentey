@@ -121,13 +121,16 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
       const [profile, teams] = await Promise.all([myProfile(), teamCount()]);
       if (!alive) return;
       const prefs = loadPrefs(userId);
+      // An account that already has an @username was set up on the iPhone (or here before): it goes
+      // straight in, as it is. Only the AI question remains, since that choice is kept per device.
+      const existing = !!profile?.username;
       const need: Step[] = [];
-      if (!profile?.username) need.push('name', 'username');
-      if (teams === 0) need.push('team');
+      if (!existing) need.push('name', 'username');
+      if (!existing && teams === 0) need.push('team');
       if (prefs.aiConsent === undefined) need.push('ai');
-      if (!prefs.onboarded) need.push('keys');
-      if (!need.length) return onDone();
-      need.push('done');
+      if (!existing && !prefs.onboarded) need.push('keys');
+      if (!need.length) return finish();
+      if (!existing) need.push('done');
       // Google, Microsoft and GitHub tell us a name (and GitHub a handle); suggest those.
       const meta = (session?.user.user_metadata ?? {}) as Record<string, unknown>;
       setName(profile?.name || String(meta.full_name || meta.name || ''));
@@ -152,6 +155,7 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
     const g = GROUP[from];
     const after = plan.slice(plan.findIndex((s) => (GROUP[s] ?? s) === (g ?? from)) + 1).find((s) => (GROUP[s] ?? s) !== (g ?? from));
     if (after) go(after);
+    else finish();
   };
 
   const run = async (work: () => Promise<void>, fallback?: string) => {
@@ -268,10 +272,10 @@ export function Onboarding({ session, onDone }: { session: Session | null; onDon
     };
   }, [invCode]);
 
-  const finish = () => {
+  function finish() {
     if (userId) savePrefs(userId, { onboarded: true });
     onDone();
-  };
+  }
 
   // ----- what Continue does on each screen -----
 

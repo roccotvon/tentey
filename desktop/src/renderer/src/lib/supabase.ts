@@ -80,6 +80,11 @@ export function plain(e: unknown, fallback = 'Something went wrong. Try again.')
   if ((m.includes('expired') || m.includes('invalid')) && (m.includes('token') || m.includes('otp') || m.includes('code')))
     return 'That code didn’t work or has expired. Check it, or send a new one.';
   if (m.includes('fetch') || m.includes('network')) return 'Can’t reach Tentey. Check your connection.';
+  // A sign-in method Supabase isn't fully set up for (missing or wrong secret, or switched off).
+  if (m.includes('exchange external code') || m.includes('provider is not enabled') || m.includes('unsupported provider') || m.includes('missing oauth secret'))
+    return 'That sign-in option isn’t working right now. Use your email instead, or another option.';
+  if (m.includes('sending') && m.includes('email')) return 'Couldn’t send the code email right now. Wait a minute and try again, or sign in another way.';
+  if (m.includes('email') && m.includes('invalid')) return 'That email address doesn’t look right. Check it and try again.';
   if (m.includes('cancel') || m.includes('denied')) return 'Sign-in was cancelled. Choose an account to try again.';
   return text;
 }
