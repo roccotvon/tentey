@@ -149,7 +149,10 @@ function cut() {
 /** Starts taking notes. `auto` when a meeting started it rather than you. */
 export async function startNotes(app: string, auto: boolean) {
   if (state.phase !== 'idle') return;
-  if (!userId) return;
+  if (!userId) {
+    if (auto) window.tentey.notes.failed('Sign in to Tentey to take notes of your calls.');
+    return;
+  }
   if (loadPrefs(userId).aiConsent !== true) {
     const why = 'Turn on Tentey’s AI in Account, under Privacy, to take notes of meetings.';
     set({ error: why });

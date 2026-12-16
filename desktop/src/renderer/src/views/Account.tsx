@@ -48,10 +48,10 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
       <div className="group">
         <div className="row">
           <div className="label">
-            <b>Take notes when a meeting starts</b>
-            <span>When Zoom, Teams, Meet or another call starts using your microphone, Tentey records in the background and writes the notes when it ends. A notification tells you each time.</span>
+            <b>Ask to take notes when a call starts</b>
+            <span>When Zoom, Teams, Meet, Discord or another call starts using your microphone, a small card asks whether to take notes. Nothing is recorded until you say yes.</span>
           </div>
-          <button className={`switch ${nt?.autoNotes ? 'on' : ''}`} role="switch" aria-checked={!!nt?.autoNotes} aria-label="Take notes when a meeting starts" disabled={!nt} onClick={() => flip('autoNotes')} />
+          <button className={`switch ${nt?.autoNotes ? 'on' : ''}`} role="switch" aria-checked={!!nt?.autoNotes} aria-label="Ask to take notes when a call starts" disabled={!nt} onClick={() => flip('autoNotes')} />
         </div>
         <div className="row">
           <div className="label">

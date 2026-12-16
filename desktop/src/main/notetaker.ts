@@ -2,17 +2,20 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, type BrowserWindow, desktopCapturer, Menu, nativeImage, Notification, session, systemPreferences, Tray } from 'electron';
 
+import { createMeetingPopup } from './meetingPopup';
 import { type MeetingState, watchMeetings } from './meetings';
 
 /**
  * The background note-taker. Tentey stays in the tray when its window is closed, watches for a
- * meeting to start (see meetings.ts), and tells the page to start taking notes; the page records,
+ * meeting to start (see meetings.ts), and asks in a small card whether to take notes of it (see
+ * meetingPopup.ts). On a yes it tells the page to start taking notes; the page records,
  * transcribes as it goes and writes the notes when the meeting ends. A notification says so each
  * time, and the tray shows it's on, so recording is never silent.
  */
 
 export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
-const DEFAULTS: NotetakerPrefs = { autoNotes: true, openAtLogin: false };
+// Open at login by default: the card can only ask about a call while Tentey is running.
+const DEFAULTS: NotetakerPrefs = { autoNotes: true, openAtLogin: true };
 const file = () => join(app.getPath('userData'), 'notetaker.json');
 
 export function loadPrefs(): NotetakerPrefs {
@@ -55,6 +58,9 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   let meeting: MeetingState = { active: false, app: '' };
   let recording = false;
   let tray: Tray | null = null;
+  const popup = createMeetingPopup(icon);
+  // Installed copies start quietly in the tray at login (unless turned off in Account).
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: prefs.openAtLogin, args: ['--background'] });
 
   const show = () => {
     const w = getWindow();
@@ -80,7 +86,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
         recording ? { label: 'Stop taking notes', click: () => send('notes:stop') } : { label: 'Take notes now', click: () => send('notes:start', { app: meeting.app || 'Tentey', auto: false }) },
         { type: 'separator' },
         {
-          label: 'Take notes when a meeting starts',
+          label: 'Ask to take notes when a call starts',
           type: 'checkbox',
           checked: prefs.autoNotes,
           click: (item) => update({ autoNotes: item.checked }),
@@ -112,8 +118,12 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   const stopWatching = watchMeetings((s) => {
     meeting = s;
     refreshTray();
-    if (s.active && prefs.autoNotes && !recording) send('notes:start', { app: s.app, auto: true });
-    else if (!s.active && recording) send('notes:meeting-ended');
+    // A call started: ask, never record on our own. The card goes when the call ends.
+    if (s.active && prefs.autoNotes && !recording) popup.show(s.app);
+    else if (!s.active) {
+      popup.close();
+      if (recording) send('notes:meeting-ended');
+    }
   });
 
   return {
@@ -125,6 +135,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     setRecording(on: boolean, info: { app?: string; title?: string; error?: string } = {}) {
       const was = recording;
       recording = on;
+      if (on) popup.close();
       refreshTray();
       if (on && !was) notify('Tentey is taking notes', `${info.app && info.app !== 'Tentey' ? `Meeting on ${info.app}. ` : ''}Let everyone know. Stop any time from the tray.`);
     },
@@ -132,7 +143,19 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       notify('Your notes are ready', title || 'Open Tentey to read them.');
     },
     notesFailed(message: string) {
-      notify('Couldn’t write your notes', message);
+      notify('Couldn’t take notes', message);
+      // They asked for notes and something's in the way (signing in, the AI switch): show where to fix it.
+      show();
+    },
+    /** The card's answer. */
+    popupChoice(choice: 'take' | 'dismiss') {
+      const appName = meeting.app || 'Tentey';
+      popup.close();
+      if (choice === 'take' && !recording) send('notes:start', { app: appName, auto: true });
+    },
+    /** For trying the card without a call (the tray's "Take notes now" stays as it was). */
+    showPopup(appName = 'Discord') {
+      popup.show(appName);
     },
     /** On a Mac the microphone needs the person's OK once. */
     async askMic(): Promise<boolean> {
@@ -141,6 +164,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     },
     dispose() {
       stopWatching();
+      popup.close();
       tray?.destroy();
     },
   };

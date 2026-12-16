@@ -12,6 +12,10 @@ const api = {
     removeItem: (key: string): Promise<void> => ipcRenderer.invoke('secure:remove', key),
   },
   open: (url: string) => ipcRenderer.send('system:open', url),
+  /** The card that asks whether to take notes when a call starts. */
+  popup: {
+    choose: (choice: 'take' | 'dismiss') => ipcRenderer.send('popup:choose', choice),
+  },
   win: {
     minimize: () => ipcRenderer.send('win:minimize'),
     toggleMax: () => ipcRenderer.send('win:toggle-max'),

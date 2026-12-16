@@ -1,0 +1,42 @@
+* { box-sizing: border-box; margin: 0; }
+html, body { background: transparent; height: 100%; overflow: hidden; }
+body {
+  font-family: 'Geist Variable', 'Segoe UI', system-ui, sans-serif;
+  color: #11110f;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  padding: 12px 14px 18px;
+}
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px 12px;
+  padding: 14px 14px 14px 14px;
+  background: #fff;
+  border: 1px solid rgba(17, 17, 15, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(17, 17, 15, 0.16), 0 2px 6px rgba(17, 17, 15, 0.06);
+  animation: in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes in { from { opacity: 0; transform: translateY(-6px); } }
+.tile {
+  width: 36px; height: 36px; border-radius: 10px; background: #11110f;
+  display: grid; place-items: center;
+}
+.text { display: flex; flex-direction: column; gap: 2px; padding-right: 18px; min-width: 0; }
+.text b { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.text span { font-size: 12.5px; color: #6b6a64; line-height: 1.35; }
+.actions { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; }
+button { font: inherit; cursor: pointer; border: 0; }
+.actions button { height: 32px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 550; }
+.go { background: #11110f; color: #fff; }
+.go:hover { background: #2a2a27; }
+.quiet { background: transparent; color: #11110f; box-shadow: inset 0 0 0 1px rgba(17, 17, 15, 0.14); }
+.quiet:hover { background: rgba(17, 17, 15, 0.05); }
+button:focus-visible { outline: 2px solid #11110f; outline-offset: 2px; }
+.x {
+  position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 7px;
+  background: transparent; color: #6b6a64; display: grid; place-items: center;
+}
+.x:hover { background: rgba(17, 17, 15, 0.07); color: #11110f; }

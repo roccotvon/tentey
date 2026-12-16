@@ -13,6 +13,7 @@ export default defineConfig({
     resolve: { alias: { '@': resolve('src/renderer/src') } },
     plugins: [react()],
     // electron-vite leaves code unminified by default; a smaller bundle parses faster at launch.
-    build: { minify: true },
+    // Two pages: the app, and the card that asks to take notes when a call starts.
+    build: { minify: true, rollupOptions: { input: { index: resolve('src/renderer/index.html'), popup: resolve('src/renderer/popup.html') } } },
   },
 });
