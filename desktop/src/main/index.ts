@@ -99,9 +99,10 @@ function createWindow() {
     title: 'Tentey',
     backgroundColor: '#FFFFFF',
     icon: ICON,
-    // The page draws its own title bar; Windows keeps its minimise, maximise and close buttons.
+    // The page draws its own title bar. On the Mac, the system's traffic lights; on Windows the page
+    // draws the minimise, maximise and close buttons itself, with Windows' hover highlights.
     titleBarStyle: 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : { titleBarOverlay: { color: '#ffffff', symbolColor: '#111110', height: 40 } }),
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -112,6 +113,9 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
+  const sendMax = () => main?.webContents.send('win:maximized', main.isMaximized());
+  main.on('maximize', sendMax);
+  main.on('unmaximize', sendMax);
   main.once('ready-to-show', () => {
     if (b.maximized) main?.maximize();
     if (!startHidden) main?.show();
@@ -154,6 +158,11 @@ function createWindow() {
   else void main.loadFile(join(__dirname, '../renderer/index.html'));
 }
 
+// The page's own window buttons (Windows and Linux).
+ipcMain.on('win:minimize', () => main?.minimize());
+ipcMain.on('win:toggle-max', () => (main?.isMaximized() ? main.unmaximize() : main?.maximize()));
+ipcMain.on('win:close', () => main?.close());
+ipcMain.handle('win:is-maximized', () => main?.isMaximized() ?? false);
 ipcMain.handle('secure:get', (_e, key: string) => secure.get(key));
 ipcMain.handle('secure:set', (_e, key: string, value: string) => secure.set(key, value));
 ipcMain.handle('secure:remove', (_e, key: string) => secure.remove(key));

@@ -12,6 +12,19 @@ const api = {
     removeItem: (key: string): Promise<void> => ipcRenderer.invoke('secure:remove', key),
   },
   open: (url: string) => ipcRenderer.send('system:open', url),
+  win: {
+    minimize: () => ipcRenderer.send('win:minimize'),
+    toggleMax: () => ipcRenderer.send('win:toggle-max'),
+    close: () => ipcRenderer.send('win:close'),
+    isMaximized: (): Promise<boolean> => ipcRenderer.invoke('win:is-maximized'),
+    onMaximized: (fn: (max: boolean) => void) => {
+      const h = (_e: IpcRendererEvent, max: boolean) => fn(max);
+      ipcRenderer.on('win:maximized', h);
+      return () => {
+        ipcRenderer.removeListener('win:maximized', h);
+      };
+    },
+  },
   notes: {
     prefs: (): Promise<NotetakerPrefs> => ipcRenderer.invoke('notes:prefs'),
     setPrefs: (p: Partial<NotetakerPrefs>): Promise<NotetakerPrefs> => ipcRenderer.invoke('notes:set-prefs', p),

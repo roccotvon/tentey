@@ -6,6 +6,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
+import { WindowControls } from './components/WindowControls';
 import { isMac } from './lib/platform';
 
 document.documentElement.classList.toggle('mac', isMac);
@@ -18,6 +19,7 @@ void Promise.all([document.fonts.load('400 16px "Geist Variable"'), document.fon
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
         <App />
+        <WindowControls />
       </StrictMode>,
     ),
   );

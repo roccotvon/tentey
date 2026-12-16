@@ -1908,3 +1908,50 @@ button {
 .live-typed::placeholder {
   color: var(--text-3);
 }
+
+/* ---------- Window buttons (Windows, Linux): Windows 11's sizes, hover and red close ---------- */
+.winctl {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 1000;
+  display: flex;
+  height: var(--titlebar);
+  -webkit-app-region: no-drag;
+}
+.winctl button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+  transition: background-color 0.1s;
+}
+.winctl button:hover {
+  background: rgba(17, 17, 15, 0.07);
+}
+.winctl button:active {
+  background: rgba(17, 17, 15, 0.12);
+}
+.winctl button.close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.winctl button.close:active {
+  background: #b52a1c;
+  color: #fff;
+}
+.winctl button:focus-visible {
+  outline: none;
+  box-shadow: inset var(--ring);
+}
+.winctl svg {
+  shape-rendering: crispEdges;
+}
+.winctl svg path[d^='M0.5 0.5'] {
+  shape-rendering: geometricPrecision;
+}
