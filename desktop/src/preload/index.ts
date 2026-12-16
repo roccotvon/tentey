@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
 export type NotetakerPrefs = { autoNotes: boolean; openAtLogin: boolean };
+export type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean };
+export type GcalResult<T> = { ok: true; value: T } | { ok: false; code?: string; message: string };
 export type AiResult<T> = { ok: true; value: T } | { ok: false; status: number; code?: string; message: string };
 
 /** The little the page may ask of the app: the encrypted session store, opening links, and browser sign-in. */
@@ -55,6 +57,13 @@ const api = {
       ipcRenderer.on('ai:ask-text', listener);
       return ipcRenderer.invoke('ai:ask', id, body, token).finally(() => ipcRenderer.removeListener('ai:ask-text', listener));
     },
+  },
+  /** Google Calendar on this computer, read-only. */
+  gcal: {
+    status: (): Promise<{ configured: boolean; email: string | null }> => ipcRenderer.invoke('gcal:status'),
+    connect: (): Promise<GcalResult<string>> => ipcRenderer.invoke('gcal:connect'),
+    disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gcal:disconnect'),
+    events: (from: number, to: number): Promise<GcalResult<GEvent[]>> => ipcRenderer.invoke('gcal:events', from, to),
   },
   chat: {
     /** Calls an agent into a chat: its reply arrives as a new message. */

@@ -1,11 +1,14 @@
-import { execFile } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
+
+import { MIC_PROBE } from './micProbe.ps1';
 
 /**
  * Notices when a meeting starts and ends, the way meeting note-takers do: by watching which apps
  * are using the microphone, never by listening.
  *
- * - Windows records every app that's using the microphone under CapabilityAccessManager in the
- *   registry; an entry whose LastUsedTimeStop is 0 is using it right now.
+ * - On Windows, a small PowerShell helper asks the audio system (WASAPI) which apps have a
+ *   microphone stream open, and reads window titles to name the call (Google Meet in Chrome).
+ *   The registry's microphone history is checked too, for older Windows builds.
  * - On a Mac, apps in a call hold a power assertion (Chrome's "WebRTC has active PeerConnections",
  *   Zoom, Teams, FaceTime…), and Zoom runs its CptHost process only while you're in a meeting.
  *
@@ -42,9 +45,75 @@ const run = (cmd: string, args: string[]) =>
 
 const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone';
 
+/** What the audio helper last saw: apps holding the microphone, and meeting window titles. */
+let probe: ChildProcess | null = null;
+let seen: { mic: string[]; titles: string[]; at: number } = { mic: [], titles: [], at: 0 };
+
+function startProbe() {
+  if (probe || process.platform !== 'win32') return;
+  const encoded = Buffer.from(MIC_PROBE, 'utf16le').toString('base64');
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, TENTEY_PID: String(process.pid) },
+  });
+  probe = child;
+  let buf = '';
+  child.stdout?.on('data', (d: Buffer) => {
+    buf += d.toString('utf8');
+    let i: number;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      try {
+        const j = JSON.parse(line) as { mic?: unknown; titles?: unknown };
+        const list = (v: unknown) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
+        seen = { mic: list(j.mic), titles: list(j.titles), at: Date.now() };
+      } catch {
+        /* a partial line; the next one is complete */
+      }
+    }
+  });
+  child.on('exit', () => {
+    probe = null;
+    // Start it again if it stops (sleep, a crash), a little later.
+    setTimeout(() => !stoppedAll && startProbe(), 10_000);
+  });
+}
+let stoppedAll = false;
+export function stopProbe() {
+  stoppedAll = true;
+  probe?.kill();
+  probe = null;
+}
+
+/** Names a call from window titles: a Meet tab in the browser is "Google Meet". */
+export function callName(titles: string[]): string | null {
+  for (const t of titles) {
+    if (/(^|\s)Meet\s*[-–]|Google Meet/i.test(t)) return 'Google Meet';
+    if (/zoom/i.test(t)) return 'Zoom';
+    if (/teams/i.test(t)) return 'Teams';
+    if (/webex/i.test(t)) return 'Webex';
+    if (/whereby|around\.co|gather/i.test(t)) return 'your browser';
+  }
+  return null;
+}
+
 /** Meeting apps using the microphone right now, on Windows. */
 async function windowsMicUsers(self: string): Promise<string[]> {
-  return parseWindows(await run('reg', ['query', KEY, '/s', '/v', 'LastUsedTimeStop']), self);
+  startProbe();
+  const users: string[] = [];
+  if (Date.now() - seen.at < 12_000) {
+    for (const raw of seen.mic) {
+      // Our own recording holds the microphone too; it mustn't keep the meeting "on".
+      if (/^(tentey|electron)$/i.test(raw)) continue;
+      const name = appName(raw);
+      if (!name) continue;
+      users.push(name === 'your browser' ? (callName(seen.titles) ?? name) : name);
+    }
+  }
+  const fromRegistry = parseWindows(await run('reg', ['query', KEY, '/s', '/v', 'LastUsedTimeStop']), self);
+  return [...new Set([...users, ...fromRegistry])];
 }
 
 /** Reads `reg query` output: the meeting apps whose microphone use hasn't stopped. */
@@ -124,5 +193,6 @@ export function watchMeetings(onChange: (s: MeetingState) => void, opts = { ever
   return () => {
     stopped = true;
     clearTimeout(timer);
+    stopProbe();
   };
 }

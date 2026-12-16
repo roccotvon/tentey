@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { app, type BrowserWindow, desktopCapturer, Menu, nativeImage, Notification, session, systemPreferences, Tray } from 'electron';
 
 import { createMeetingPopup } from './meetingPopup';
+import { gcalNow } from './gcal';
 import { type MeetingState, watchMeetings } from './meetings';
 
 /**
@@ -119,7 +120,14 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     meeting = s;
     refreshTray();
     // A call started: ask, never record on our own. The card goes when the call ends.
-    if (s.active && prefs.autoNotes && !recording) popup.show(s.app);
+    if (s.active && prefs.autoNotes && !recording) {
+      // With Google Calendar connected here, the card says which meeting this is and who's in it.
+      void gcalNow()
+        .catch(() => null)
+        .then((e) => {
+          if (meeting.active && !recording) popup.show(s.app, e ? { title: e.title, start: e.start, end: e.end, people: e.people ?? [] } : null);
+        });
+    }
     else if (!s.active) {
       popup.close();
       if (recording) send('notes:meeting-ended');

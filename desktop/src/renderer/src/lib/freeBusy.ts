@@ -71,6 +71,14 @@ export async function setShare(userId: string, share: Share): Promise<void> {
   if (error) throw problem(error, 'Couldn’t change who can find a time with you.');
 }
 
+/**
+ * Shares the busy times from the Google Calendar connected on this computer, like the phone does
+ * from its calendar: only start and end times, and only if you share with someone.
+ */
+export async function publishBusy(userId: string, busy: Span[]): Promise<void> {
+  await supabase.from('free_busy').update({ busy, tz: myTz() }).eq('user_id', userId).neq('share', 'off');
+}
+
 export type Person = { id: string; username: string; name: string };
 
 /** People whose @username starts with what you typed. */

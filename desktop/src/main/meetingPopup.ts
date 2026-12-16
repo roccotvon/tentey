@@ -8,6 +8,10 @@ import { app, BrowserWindow, screen } from 'electron';
  */
 const W = 372;
 const H = 152;
+/** Taller when it can say which meeting this is. */
+const H_BRIEF = 176;
+
+export type Brief = { title: string; start: number; end: number; people: string[] } | null;
 const LINGER_MS = 60_000;
 
 export function createMeetingPopup(icon: string) {
@@ -20,12 +24,12 @@ export function createMeetingPopup(icon: string) {
     win = null;
   };
 
-  const show = (meetingApp: string) => {
+  const show = (meetingApp: string, brief: Brief = null) => {
     close();
     const { workArea } = screen.getPrimaryDisplay();
     win = new BrowserWindow({
       width: W,
-      height: H,
+      height: brief ? H_BRIEF : H,
       x: workArea.x + workArea.width - W - 8,
       y: workArea.y + 8,
       frame: false,
@@ -46,8 +50,9 @@ export function createMeetingPopup(icon: string) {
     });
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    const query = { app: meetingApp };
-    if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/popup.html?app=${encodeURIComponent(meetingApp)}`);
+    const query: Record<string, string> = { app: meetingApp };
+    if (brief) Object.assign(query, { title: brief.title, start: String(brief.start), end: String(brief.end), people: brief.people.slice(0, 4).join('|') });
+    if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/popup.html?${new URLSearchParams(query)}`);
     else void win.loadFile(join(__dirname, '../renderer/popup.html'), { query });
     win.once('ready-to-show', () => win?.showInactive());
     timer = setTimeout(close, LINGER_MS);

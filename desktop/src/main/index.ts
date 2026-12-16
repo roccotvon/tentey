@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
 
 import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
+import { gcalConnect, gcalDisconnect, gcalEvents, gcalStatus } from './gcal';
 import { listenForAuth } from './auth-callback';
 import { allowSystemAudio, createNotetaker, type NotetakerPrefs } from './notetaker';
 import { secure } from './secure';
@@ -230,6 +231,17 @@ ipcMain.handle('ai:ask', (e, id: string, body: unknown, token: string) =>
   aiCall(() => ask(body, token, (soFar) => !e.sender.isDestroyed() && e.sender.send('ai:ask-text', { id, text: soFar }))),
 );
 ipcMain.handle('ai:notes', (_e, body: unknown, token: string) => aiCall(() => writeNotes(body, token)));
+const gcalCall = async <T>(work: () => Promise<T>) => {
+  try {
+    return { ok: true as const, value: await work() };
+  } catch (e) {
+    return { ok: false as const, code: (e as { code?: string }).code, message: e instanceof Error ? e.message : 'Failed' };
+  }
+};
+ipcMain.handle('gcal:status', () => gcalStatus());
+ipcMain.handle('gcal:connect', () => gcalCall(() => gcalConnect()));
+ipcMain.handle('gcal:disconnect', () => gcalCall(() => gcalDisconnect()));
+ipcMain.handle('gcal:events', (_e, from: number, to: number) => gcalCall(() => gcalEvents(Number(from), Number(to))));
 ipcMain.handle('chat:call', (_e, path: unknown, body: unknown, token: string) =>
   aiCall(() => chatCall(path === 'agent' ? 'agent' : 'notify', body, token)),
 );

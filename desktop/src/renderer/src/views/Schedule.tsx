@@ -1,8 +1,11 @@
 import { AtSign, Check, ChevronLeft, ChevronRight, Copy, Loader2, Lock, Search } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { GoogleLogo } from '@/components/ProviderLogos';
 import { ShareChoice } from '@/components/ShareChoice';
-import { ago, AHEAD_DAYS, busyOf, clock, dayLabel, range, findPeople, freeWindows, type Mine, type Person, type Span, type TheirTimes } from '@/lib/freeBusy';
+import { ago, AHEAD_DAYS, busyOf, clock, dayLabel, range, findPeople, freeWindows, type Mine, type Person, publishBusy, type Span, type TheirTimes } from '@/lib/freeBusy';
+
+type GEvent = { id: string; title: string; start: number; end: number; allDay: boolean; calendar: string; color: string | null; location: string | null; free?: boolean };
 
 const LENGTHS = [15, 30, 60];
 const lengthLabel = (m: number) => (m < 60 ? `${m} min` : '1 hr');
@@ -123,7 +126,58 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
     };
   }, [username]);
 
-  const myBusy = useMemo(() => (mine && mine.share !== 'off' ? mine.busy : []), [mine]);
+  // ----- Google Calendar on this computer -----
+  const [gcal, setGcal] = useState<{ configured: boolean; email: string | null }>({ configured: false, email: null });
+  const [events, setEvents] = useState<GEvent[]>([]);
+  const [gBusy, setGBusy] = useState(false);
+  const [gError, setGError] = useState('');
+  useEffect(() => {
+    void window.tentey.gcal?.status().then(setGcal);
+  }, []);
+  const from = Math.min(week, thisWeek);
+  const to = Math.max(week + 7 * DAY_MS, thisWeek + (AHEAD_DAYS + 7) * DAY_MS);
+  useEffect(() => {
+    if (!gcal.email) return setEvents([]);
+    let live = true;
+    void window.tentey.gcal.events(from, to).then((r) => {
+      if (!live) return;
+      if (r.ok) {
+        setEvents(r.value);
+        setGError('');
+      } else if (r.code === 'not_connected') setGcal((g) => ({ ...g, email: null }));
+      else setGError('Couldn’t load your Google Calendar. It’ll try again shortly.');
+    });
+    return () => {
+      live = false;
+    };
+  }, [gcal.email, from, to, now]);
+  const connectGoogle = async () => {
+    setGBusy(true);
+    setGError('');
+    const r = await window.tentey.gcal.connect();
+    setGBusy(false);
+    if (r.ok) setGcal((g) => ({ ...g, email: r.value }));
+    else setGError(r.message);
+  };
+  const disconnectGoogle = async () => {
+    await window.tentey.gcal.disconnect();
+    setGcal((g) => ({ ...g, email: null }));
+    setEvents([]);
+  };
+  const timed = useMemo(() => events.filter((e) => !e.allDay), [events]);
+  const gSpans = useMemo<Span[]>(() => timed.filter((e) => !e.free && e.end > now).map((e) => [e.start, e.end] as Span), [timed, now]);
+  // Find a time uses your Google Calendar when it's connected here, and shares it if you share.
+  const shared = useRef('');
+  useEffect(() => {
+    if (!gcal.email || !mine || mine.share === 'off') return;
+    const ahead = gSpans.filter(([s]) => s < now + AHEAD_DAYS * DAY_MS);
+    const key = JSON.stringify(ahead);
+    if (key === shared.current) return;
+    shared.current = key;
+    void publishBusy(userId, ahead);
+  }, [gcal.email, gSpans, mine, now, userId]);
+
+  const myBusy = useMemo(() => (gcal.email ? gSpans : mine && mine.share !== 'off' ? mine.busy : []), [gcal.email, gSpans, mine]);
   const theirBusy = them?.shared ? them.busy : [];
   const free = useMemo(() => {
     if (!them?.shared) return [];
@@ -172,8 +226,9 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
     void copy(s, e);
   };
 
-  const mySide =
-    !mine || mine.share === 'off'
+  const mySide = gcal.email
+    ? `Your Google Calendar (${gcal.email}), checked on this computer.`
+    : !mine || mine.share === 'off'
       ? 'Your calendar isn’t checked yet. Choose who can find a time with you below, and Tentey on your iPhone shares when you’re busy.'
       : mine.updatedAt
         ? `Your calendar from your iPhone, as of ${ago(mine.updatedAt)}.`
@@ -187,6 +242,12 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
         <header className="cal-top">
           <h1 key={week}>{weekTitle(week)}</h1>
           <div className="cal-nav">
+            {gcal.configured && !gcal.email ? (
+              <button type="button" className="btn secondary sm gcal-btn" onClick={() => void connectGoogle()} disabled={gBusy}>
+                {gBusy ? <Loader2 size={14} className="spin" /> : <GoogleLogo size={14} />}
+                {gBusy ? 'Finish in your browser' : 'Connect Google Calendar'}
+              </button>
+            ) : null}
             <button type="button" className="btn secondary sm" onClick={() => setWeek(thisWeek)} disabled={week === thisWeek}>
               Today
             </button>
@@ -208,6 +269,14 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
               <div key={d} className={`cal-day-head ${today ? 'today' : ''}`}>
                 <span>{date.toLocaleDateString(undefined, { weekday: 'short' })}</span>
                 <b>{date.getDate()}</b>
+                {events
+                  .filter((e) => e.allDay && e.start < d + DAY_MS && e.end > d)
+                  .slice(0, 2)
+                  .map((e) => (
+                    <i key={e.id} className="cal-allday" title={e.title}>
+                      {e.title}
+                    </i>
+                  ))}
               </div>
             );
           })}
@@ -248,7 +317,25 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
                       ) : null}
                     </button>
                   ))}
-                  {mineB.map((b) => (
+                  {gcal.email
+                    ? timed
+                        .filter((e) => e.end > d && e.start < d + DAY_MS)
+                        .map((e) => {
+                          const [b] = onDay([[e.start, e.end]], d);
+                          return (
+                            <div
+                              key={e.id}
+                              className={`blk mine event ${e.free ? 'free-ev' : ''} ${overlaps(b!, theirB) ? 'half' : ''}`}
+                              style={{ top: b!.top, height: b!.height }}
+                              title={`${e.title}, ${clock(b!.s)} – ${clock(b!.e)}${e.location ? ` · ${e.location}` : ''}`}
+                            >
+                              <b>{e.title}</b>
+                              {b!.height >= 34 ? <span>{range(b!.s, b!.e)}</span> : null}
+                            </div>
+                          );
+                        })
+                    : null}
+                  {!gcal.email && mineB.map((b) => (
                     <div key={`m${b.s}`} className={`blk mine ${overlaps(b, theirB) ? 'half' : ''}`} style={{ top: b.top, height: b.height }} title={`You’re busy, ${clock(b.s)} – ${clock(b.e)}`}>
                       <b>Busy</b>
                       {b.height >= 34 ? (
@@ -274,7 +361,7 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
         <footer className="cal-legend">
           <span>
             <i className="key mine" />
-            You’re busy
+            {gcal.email ? 'Your events' : 'You’re busy'}
           </span>
           {shown ? (
             <>
@@ -288,6 +375,16 @@ export function Schedule({ userId, me }: { userId: string; me: string }) {
               </span>
             </>
           ) : null}
+          {gcal.email ? (
+            <span className="gcal-on">
+              <GoogleLogo size={12} />
+              {gcal.email}
+              <button type="button" className="link" onClick={() => void disconnectGoogle()}>
+                Disconnect
+              </button>
+            </span>
+          ) : null}
+          {gError ? <span className="gcal-err">{gError}</span> : null}
           <span className="cal-tz">{Intl.DateTimeFormat().resolvedOptions().timeZone?.replace(/_/g, ' ')}</span>
         </footer>
       </section>
