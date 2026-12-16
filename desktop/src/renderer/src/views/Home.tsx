@@ -1,6 +1,7 @@
 import { ArrowUpRight, CircleCheck, CircleDashed, NotebookPen } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { ConnectCard } from '@/components/ConnectCard';
 import { RecordSwitch } from '@/components/RecordSwitch';
 import type { PaneId } from '@/lib/nav';
 import { askTentey, fetchNotes, Rich, plain, type NoteData } from '@/views/Ask';
@@ -121,6 +122,8 @@ export function Home({ userId, first, onGo, reloadKey, onOpenNote }: Props) {
         <span className="home-date">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
         <h1>{first ? `${greeting()}, ${first}` : greeting()}</h1>
       </header>
+
+      <ConnectCard />
 
       <RecordSwitch onStarted={() => onGo('notes')} />
 
