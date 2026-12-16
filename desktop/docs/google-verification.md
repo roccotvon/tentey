@@ -6,9 +6,9 @@ and at most 100 people can connect.
 
 | Scope | Used by | What for |
 | --- | --- | --- |
-| `calendar.readonly` | Desktop and iPhone | Show your week in Schedule, name notes after the meeting, answer "what's on tomorrow" |
+| `calendar.readonly` | iPhone, Windows and Mac | Show your week in Schedule, name notes after the meeting, answer "what's on tomorrow" |
 | `calendar.events` | iPhone | Add an event you asked Ask for, and edit or delete events you open |
-| `gmail.send` | Desktop | Send a meeting follow-up or a doc from your own address. Never reads mail |
+| `gmail.send` | iPhone, Windows and Mac | Send a meeting follow-up, an invite or a doc from your own address. Never reads mail |
 
 All three go in **one** Google Cloud project (the one that has Tentey's iPhone client), and one
 verification covers every client in it.
@@ -38,8 +38,8 @@ verification covers every client in it.
 
 - The home page says what Tentey is, that it runs on iPhone, Windows and Mac, and links to the
   privacy policy. It must also offer the Windows download (today it says Windows is "Later").
-- The privacy policy names each Google permission, says what it's used for, and has the Limited
-  Use sentence. It already does: check it still mentions `calendar.events` and the desktop app.
+- The privacy policy names each Google permission, where it's used and what for, and has the
+  Limited Use paragraph (its "Google permissions" section, added Dec 16).
 
 ## 3. Submit (*Google Auth Platform → Verification Center → Prepare for verification*)
 
@@ -55,8 +55,8 @@ Paste these when it asks why each scope is needed:
 > reply, where the user can remove it. The user can also open an event in the app and change or
 > delete it. Tentey only writes to the calendar when the user asks it to.
 >
-> **gmail.send**: After a meeting, the user can email the follow-up or a document Tentey wrote to
-> the people in the meeting, from their own address. Tentey composes the message in the app and
+> **gmail.send**: On iPhone, Windows and Mac, after a meeting the user can email the follow-up, an
+> invite or a document Tentey wrote to the people in the meeting, from their own address. Tentey composes the message in the app and
 > sends it only when the user presses Send. It cannot read, list or delete any email.
 
 Then add the demo video below and submit. Google usually answers by email in 3 to 5 working days.
