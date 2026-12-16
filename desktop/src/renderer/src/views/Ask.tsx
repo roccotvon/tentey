@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 
 import { Button } from '@/components/Button';
 import { TentIcon } from '@/components/TentMark';
+import { refreshConnections, type Connections } from '@/lib/connections';
 import { loadPrefs, usePrefs } from '@/lib/prefs';
 import { supabase } from '@/lib/supabase';
 
@@ -108,7 +109,45 @@ function memoriesFrom(notes: NoteData[]): string[] {
 
 type Turn = { role: 'user' | 'assistant'; text: string };
 
-function askBody(question: string, history: Turn[], notes: NoteData[]) {
+type AskEvent = { title: string; start: string; end: string; location?: string; allDay?: boolean };
+
+/**
+ * What Tentey should know about this computer's connections, as plain facts: whether your calendar
+ * and email are connected, and where to connect them. So when you ask about your calendar before
+ * connecting it, the answer says how, instead of guessing.
+ */
+function connectionFacts(c: Connections): string[] {
+  if (!c.loaded || !c.gcal.configured) return [];
+  const where = 'the Connect your calendar and email card on Home, or Account under Calendar and email';
+  return [
+    c.gcal.email
+      ? `Tentey's desktop app: Google Calendar is connected (${c.gcal.email}); the Calendar section below comes from it.`
+      : `Tentey's desktop app: Google Calendar is not connected on this computer yet, so no calendar is available here. If they ask about their schedule, say so and that they can connect it from ${where}.`,
+    c.gmail.email
+      ? `Tentey's desktop app: Gmail is connected (${c.gmail.email}), send-only. Follow-up emails can be sent from a note with Email follow-up.`
+      : `Tentey's desktop app: Gmail is not connected on this computer yet. To send follow-up emails they can connect it from ${where}. Tentey can never read their inbox.`,
+  ];
+}
+
+/** Your calendar from two weeks ago to two weeks ahead, for questions about it. Empty if not connected. */
+async function calendarForAsk(c: Connections): Promise<AskEvent[]> {
+  if (!c.gcal.email) return [];
+  const now = Date.now();
+  const r = await Promise.race([window.tentey.gcal.events(now - 14 * 864e5, now + 14 * 864e5), new Promise<null>((res) => setTimeout(() => res(null), 6000))]);
+  if (!r || !r.ok) return [];
+  return r.value
+    .filter((e) => !e.free)
+    .slice(0, 300)
+    .map((e) => ({
+      title: e.title.slice(0, 300),
+      start: new Date(e.start).toISOString(),
+      end: new Date(e.end).toISOString(),
+      ...(e.location ? { location: e.location.slice(0, 300) } : {}),
+      ...(e.allDay ? { allDay: true } : {}),
+    }));
+}
+
+function askBody(question: string, history: Turn[], notes: NoteData[], events: AskEvent[] = [], facts: string[] = []) {
   // Today's notes always go along: "what did I miss" questions are about now.
   const today = notes.filter((n) => isReady(n) && sameDay(n.startedAt, new Date()));
   const picked = [...new Map([...today, ...relevantNotes(question, notes)].map((n) => [n.id, n])).values()].slice(0, 20);
@@ -117,7 +156,7 @@ function askBody(question: string, history: Turn[], notes: NoteData[]) {
     now: new Date().toISOString(),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     history,
-    context: { notes: picked.map(brief).slice(0, 32), events: [], memories: memoriesFrom(notes) },
+    context: { notes: picked.map(brief).slice(0, 32), events, memories: [...facts, ...memoriesFrom(notes)].slice(0, 500) },
   };
 }
 
@@ -267,9 +306,10 @@ export function Ask({ userId, active, onGo, onOpenNote }: Props) {
       setMessages((list) => [...list, { id: uid(), role: 'user', text: typed, at }, { id: replyId, role: 'assistant', text: '', at, pending: true }]);
       const mine = gen.current;
       try {
-        const [notes, token] = await Promise.all([fetchNotes(), supabase.auth.getSession().then((r) => r.data.session?.access_token ?? '')]);
+        const conn = await refreshConnections();
+        const [notes, token, events] = await Promise.all([fetchNotes(), supabase.auth.getSession().then((r) => r.data.session?.access_token ?? ''), calendarForAsk(conn).catch(() => [])]);
         const all = notes ?? [];
-        const res = await window.tentey.ai.ask(askBody(question, history, all), token, (soFar) => {
+        const res = await window.tentey.ai.ask(askBody(question, history, all, events, connectionFacts(conn)), token, (soFar) => {
           if (gen.current === mine) update(replyId, { text: soFar });
         });
         if (gen.current !== mine) return;
