@@ -9,5 +9,5 @@ export const PANES: { id: PaneId; label: string; icon: LucideIcon; blurb: string
   { id: 'docs', label: 'Docs', icon: FileText, blurb: 'Notes and docs your team shares.' },
   { id: 'notes', label: 'Notes', icon: NotebookPen, blurb: 'Every meeting, written up with its action items.' },
   { id: 'ask', label: 'Ask', icon: Sparkles, blurb: 'Ask anything about your team’s meetings and work.' },
-  { id: 'schedule', label: 'Schedule', icon: CalendarDays, blurb: 'Your calendar and your team’s, side by side.' },
+  { id: 'schedule', label: 'Schedule', icon: CalendarDays, blurb: 'Find a time with anyone, by their @username.' },
 ];

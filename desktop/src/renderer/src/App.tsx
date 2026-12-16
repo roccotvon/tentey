@@ -10,6 +10,7 @@ import { signOut, supabase } from '@/lib/supabase';
 import { Onboarding } from '@/onboarding/Onboarding';
 import { Account } from '@/views/Account';
 import { Pane } from '@/views/Pane';
+import { Schedule } from '@/views/Schedule';
 
 type View = PaneId | 'account';
 
@@ -97,7 +98,7 @@ export function App() {
         <div className="main-top drag" />
         {PANES.map(({ id }) => (
           <section key={id} className={`pane fade ${view === id ? '' : 'off'}`} aria-hidden={view !== id}>
-            <Pane id={id} first={name.split(/\s+/)[0] ?? ''} onGo={go} />
+            {id === 'schedule' ? <Schedule userId={userId!} me={profile?.username ?? ''} /> : <Pane id={id} first={name.split(/\s+/)[0] ?? ''} onGo={go} />}
           </section>
         ))}
         <section className={`pane fade ${view === 'account' ? '' : 'off'}`} aria-hidden={view !== 'account'}>

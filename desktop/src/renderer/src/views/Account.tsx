@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/Button';
+import { ShareChoice } from '@/components/ShareChoice';
 import { loadPrefs, savePrefs } from '@/lib/prefs';
 
 /** Who you're signed in as, the AI answer from setup, and signing out. */
@@ -45,6 +46,13 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
             <span>Notes, answers and replies, written by our AI provider xAI. It doesn’t train on your data.</span>
           </div>
           <button className={`switch ${ai ? 'on' : ''}`} role="switch" aria-checked={ai} aria-label="Tentey’s AI" onClick={toggle} />
+        </div>
+        <div className="row column">
+          <div className="label">
+            <b>Who can find a time with you</b>
+            <span>They see when you’re busy, from Tentey on your iPhone. Never what it is.</span>
+          </div>
+          <ShareChoice userId={userId} />
         </div>
         <div className="row">
           <div className="label">

@@ -792,3 +792,310 @@ button {
 .scrim:not(.off) .palette-list {
   animation: settle 0.3s var(--ease) both;
 }
+
+/* ---------- Segmented choice (who can find a time, meeting length) ---------- */
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface);
+  transition: opacity 0.2s;
+}
+.segmented.loading {
+  opacity: 0.5;
+}
+.segmented button {
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 0.18s var(--ease),
+    color 0.18s,
+    box-shadow 0.18s,
+    transform 0.15s var(--ease);
+}
+.segmented button:hover:not(.on):not(:disabled) {
+  color: var(--text);
+}
+.segmented button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.segmented button.on {
+  background: var(--paper);
+  color: var(--text);
+  box-shadow:
+    0 1px 2px rgba(17, 17, 15, 0.08),
+    0 0 0 0.5px rgba(17, 17, 15, 0.08);
+}
+.segmented button:disabled {
+  cursor: default;
+}
+.share {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.share-note {
+  margin: 0;
+  min-height: 18px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.share-note.show {
+  animation: settle 0.3s var(--ease);
+}
+.share-note.bad {
+  color: var(--danger);
+}
+.row.column {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* ---------- Find a time ---------- */
+.ft {
+  max-width: 640px;
+  margin: 20px 0 34px;
+}
+.ft-search,
+.ft-them,
+.ft-times,
+.ft-locked,
+.ft-msg,
+.ft-day {
+  animation: settle 0.35s var(--ease) both;
+}
+.ft-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--paper);
+  color: var(--text-3);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.2s;
+}
+.ft-field:focus-within {
+  border-color: var(--text);
+  box-shadow: 0 0 0 4px rgba(17, 17, 15, 0.06);
+}
+.ft-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+}
+.ft-input::placeholder {
+  color: var(--text-3);
+}
+.ft-hint {
+  margin: 12px 4px 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.ft-people {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+.ft-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  animation: settle 0.25s var(--ease) both;
+  transition: background-color 0.12s;
+}
+.ft-people .ft-person:nth-child(2) { animation-delay: 0.02s; }
+.ft-people .ft-person:nth-child(3) { animation-delay: 0.04s; }
+.ft-people .ft-person:nth-child(n + 4) { animation-delay: 0.06s; }
+.ft-person.on {
+  background: var(--surface);
+}
+.ft-person.static {
+  padding: 0 0 16px;
+  cursor: default;
+}
+.ft-person .avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 14px;
+}
+.ft-person .who {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.ft-person .who b,
+.ft-person .who span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ft-person .who b {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.ft-person .who span {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.btn.sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.ft-msg {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.ft-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ft-skeleton i {
+  display: block;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+.ft-skeleton i[style] {
+  height: 14px;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.ft-locked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+.ft-locked .tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--text-2);
+}
+.ft-locked b {
+  font-size: 15px;
+}
+.ft-locked p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.ft-times {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+}
+.ft-days {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+.ft-day .group-label {
+  margin: 0 0 8px;
+}
+.ft-days .ft-day:nth-child(2) { animation-delay: 0.03s; }
+.ft-days .ft-day:nth-child(3) { animation-delay: 0.06s; }
+.ft-days .ft-day:nth-child(4) { animation-delay: 0.09s; }
+.ft-days .ft-day:nth-child(n + 5) { animation-delay: 0.12s; }
+.ft-windows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ft-window {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--paper);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.15s var(--ease);
+}
+.ft-window svg {
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.ft-window:hover {
+  background: var(--surface);
+}
+.ft-window:hover svg,
+.ft-window.copied svg {
+  opacity: 1;
+}
+.ft-window:active {
+  transform: scale(0.97);
+}
+.ft-window.copied {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+}
+.ft-window.copied svg {
+  color: #fff;
+  animation: tick-pop 0.3s var(--ease);
+}
+@keyframes tick-pop {
+  from {
+    transform: scale(0.6);
+  }
+}
+.ft-notes p {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
