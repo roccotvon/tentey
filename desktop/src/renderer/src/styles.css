@@ -712,6 +712,9 @@ button {
   text-align: left;
   cursor: pointer;
 }
+.palette-item {
+  transition: background-color 0.12s;
+}
 .palette-item.on {
   background: var(--surface);
 }
@@ -756,4 +759,36 @@ button {
     animation-delay: 0s !important;
     transition-duration: 1ms !important;
   }
+}
+
+/* Each time a pane is shown its contents settle in, piece by piece: the title, the line under
+   it, then the cards one at a time. Opacity and a soft focus only, so nothing slides or jumps. */
+.pane .pane-inner > :not(.cards),
+.pane .cards > * {
+  animation: settle 0.45s var(--ease) both;
+}
+.pane.off .pane-inner > :not(.cards),
+.pane.off .cards > * {
+  animation: none;
+}
+.pane .pane-inner > :nth-child(2) {
+  animation-delay: 0.04s;
+}
+.pane .pane-inner > :nth-child(n + 3) {
+  animation-delay: 0.08s;
+}
+.pane .cards > :nth-child(1) { animation-delay: 0.08s; }
+.pane .cards > :nth-child(2) { animation-delay: 0.115s; }
+.pane .cards > :nth-child(3) { animation-delay: 0.15s; }
+.pane .cards > :nth-child(4) { animation-delay: 0.185s; }
+.pane .cards > :nth-child(5) { animation-delay: 0.22s; }
+@keyframes settle {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+/* The search results soften in as the palette opens. */
+.scrim:not(.off) .palette-list {
+  animation: settle 0.3s var(--ease) both;
 }
