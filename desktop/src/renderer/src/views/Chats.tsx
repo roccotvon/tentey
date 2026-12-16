@@ -138,6 +138,7 @@ export function Chats({ userId, me, active, onGo }: Props) {
         </div>
       </div>
       <div className="chat-main">
+        <div className="chat-swap" key={composing ? 'new' : (current?.id ?? 'blank')}>
         {composing ? (
           <NewMessage
             userId={userId}
@@ -164,6 +165,7 @@ export function Chats({ userId, me, active, onGo }: Props) {
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

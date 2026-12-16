@@ -561,3 +561,22 @@
     grid-template-columns: 260px minmax(0, 1fr);
   }
 }
+
+/* Switching chats, or opening New message: the new view fades in and rises a few pixels
+   instead of appearing all at once. */
+.chat-swap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: chat-swap-in 0.28s var(--ease) backwards;
+}
+@keyframes chat-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.pane.off .chat-swap {
+  animation: none;
+}
