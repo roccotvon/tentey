@@ -68,6 +68,26 @@ tray. In Account, under Meetings, you can switch off automatic notes and choose 
 starts hidden). Notes need Tentey's AI switched on, under Privacy. `VITE_API_URL` in `.env` is the AI server (the
 phone's `EXPO_PUBLIC_API_URL`). The main process calls it, so the page's content security policy stays unchanged.
 
+## Docs: pages and sheets
+
+Docs are saved on this computer (`src/main/docs.ts`), one JSON file each.
+
+- **Sheets** work like Excel. The formula engine (`src/renderer/src/lib/formula.ts`) has 132 functions, among them
+  lookups, SUMIFS-style conditions, dates in Excel's serial numbers, text and finance (PMT, NPV, IRR). Its tests run
+  with `node --experimental-strip-types scripts/formula-test.ts`. The editor has number formats, bold, italic,
+  colours, alignment, wrapping, sort, a frozen top row, find and replace, a fill handle that continues series, a
+  right-click menu, function suggestions as you type, and Excel's shortcuts. **Open Excel or CSV file** reads
+  `.xlsx` with its formats (`src/main/xlsxRead.ts`). Export writes `.xlsx` with formulas, formats, colours, widths
+  and the frozen row (`src/main/xlsx.ts`), or CSV.
+- **Pages** store each block's text as a small set of inline HTML (bold, italic, underline, strike, code, links).
+  They have a selection toolbar, typed Markdown, callouts, images, tables, nested lists, block drag and undo. They
+  export to PDF, Word (`src/main/docx.ts`) and Markdown.
+- **Ask Tentey** (Ctrl/⌘ + J in Docs) writes pages and sheets from a request, using your meeting notes and the doc
+  you have open. It goes through the same `/api/ask` endpoint as Ask: the request asks for documents marked
+  `=== DOC:` or `=== SHEET:`, and `src/renderer/src/lib/docAi.ts` reads them back into blocks and cells. When work
+  is split between people it writes one briefing each, and each can be opened, added to the open doc, or sent from
+  your Gmail (send-only) or as a Tentey message. Nothing is sent until you press Send.
+
 ## Mac
 
 Meeting notes on a Mac: the first recording asks for the microphone, and system sound asks for Screen & System Audio Recording (`NSMicrophoneUsageDescription` and `NSAudioCaptureUsageDescription` are set in `package.json`). Without the second, notes come from the microphone alone.

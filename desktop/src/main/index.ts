@@ -1,11 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, Menu, screen, shell } from 'electron';
+import { basename, join } from 'node:path';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
 
 import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
 import { deleteDoc, exportFile, getDoc, listDocs, saveDoc } from './docs';
 import { gcalConnect, gcalDisconnect, gcalEvents, gcalStatus } from './gcal';
+import { buildDocx, type DocxPage } from './docx';
 import { buildXlsx, type XSheet } from './xlsx';
+import { readXlsx } from './xlsxRead';
 import { gmailConnect, gmailDisconnect, gmailSend, gmailStatus } from './gmail';
 import { googleScheme, handleGoogleLink } from './google';
 import { listenForAuth } from './auth-callback';
@@ -275,6 +277,11 @@ ipcMain.handle('docs:export', async (e, format: string, name: string, payload: u
   const title = String(name ?? 'Untitled');
   if (format === 'xlsx') return exportFile(win, title, 'xlsx', buildXlsx({ ...(payload as XSheet), name: title }));
   if (format === 'csv' || format === 'md') return exportFile(win, title, format, String(payload ?? ''));
+  if (format === 'docx') {
+    // The page itself; buildDocx reads only what it knows and escapes all of it.
+    if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { blocks?: unknown }).blocks)) return false;
+    return exportFile(win, title, 'docx', buildDocx({ ...(payload as DocxPage), title }));
+  }
   if (format === 'pdf') {
     // The page's HTML, printed to a PDF by an invisible window.
     const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
@@ -287,6 +294,23 @@ ipcMain.handle('docs:export', async (e, format: string, name: string, payload: u
     }
   }
   return false;
+});
+/** Opens an Excel workbook or a CSV file you pick, for Docs to turn into sheets. */
+ipcMain.handle('docs:import', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const opts = { properties: ['openFile' as const], filters: [{ name: 'Spreadsheets', extensions: ['xlsx', 'xlsm', 'csv', 'tsv', 'txt'] }] };
+  const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  const file = r.filePaths[0];
+  if (r.canceled || !file) return null;
+  const name = basename(file).replace(/\.[^.]+$/, '');
+  try {
+    const buf = readFileSync(file);
+    if (buf.length > 40 * 1024 * 1024) return { error: 'That file is over 40 MB, too big to open here.' };
+    if (/\.xls[xm]$/i.test(file)) return { name, kind: 'xlsx', sheets: readXlsx(buf) };
+    return { name, kind: /\.tsv$/i.test(file) ? 'tsv' : 'csv', text: buf.toString('utf8').replace(/^\uFEFF/, '') };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Couldn’t read that file.' };
+  }
 });
 ipcMain.handle('system:info', () => ({ platform: process.platform, version: app.getVersion() }));
 ipcMain.on('system:open', (_e, url: string) => {

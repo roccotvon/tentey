@@ -148,7 +148,7 @@ async function calendarForAsk(c: Connections): Promise<AskEvent[]> {
     }));
 }
 
-function askBody(question: string, history: Turn[], notes: NoteData[], events: AskEvent[] = [], facts: string[] = []) {
+export function askBody(question: string, history: Turn[], notes: NoteData[], events: AskEvent[] = [], facts: string[] = []) {
   // Today's notes always go along: "what did I miss" questions are about now.
   const today = notes.filter((n) => isReady(n) && sameDay(n.startedAt, new Date()));
   const picked = [...new Map([...today, ...relevantNotes(question, notes)].map((n) => [n.id, n])).values()].slice(0, 20);
@@ -161,7 +161,7 @@ function askBody(question: string, history: Turn[], notes: NoteData[], events: A
   };
 }
 
-function explain(res: { status: number; code?: string }): string {
+export function explain(res: { status: number; code?: string }): string {
   if (res.status === 429 && res.code === 'daily') return 'You’ve reached today’s limit for this. It resets tomorrow.';
   if (res.status === 402) return res.code === 'limit' ? 'You’ve used this month’s free questions.' : 'Ask needs a Tentey subscription.';
   if (res.status === 0) return 'Couldn’t reach Tentey. Check your connection.';

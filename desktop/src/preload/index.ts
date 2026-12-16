@@ -101,7 +101,14 @@ const api = {
     get: (id: string): Promise<unknown> => ipcRenderer.invoke('docs:get', id),
     save: (doc: { id: string }): Promise<void> => ipcRenderer.invoke('docs:save', doc),
     remove: (id: string): Promise<void> => ipcRenderer.invoke('docs:delete', id),
-    exportAs: (format: 'xlsx' | 'csv' | 'md' | 'pdf', name: string, payload: unknown): Promise<boolean> => ipcRenderer.invoke('docs:export', format, name, payload),
+    /** Opens an .xlsx or .csv you pick: its sheets (cells, formulas, widths, looks), or the CSV's text. */
+    importFile: (): Promise<
+      | null
+      | { error: string }
+      | { name: string; kind: 'xlsx'; sheets: { name: string; cells: { r: number; c: number; v: string | number | boolean | null; f?: string; from?: { r: number; c: number }; st?: { b?: boolean; i?: boolean; u?: boolean; s?: boolean; fmt?: string; a?: 'l' | 'c' | 'r'; w?: boolean; bg?: string; fg?: string } }[]; widths: Record<number, number>; freeze?: number }[] }
+      | { name: string; kind: 'csv' | 'tsv'; text: string }
+    > => ipcRenderer.invoke('docs:import'),
+    exportAs: (format: 'xlsx' | 'csv' | 'md' | 'pdf' | 'docx', name: string, payload: unknown): Promise<boolean> => ipcRenderer.invoke('docs:export', format, name, payload),
   },
   /** Sending email from your own Gmail (send-only). */
   /** Calls fn whenever Google Calendar or Gmail is connected, disconnected or needs connecting again. */

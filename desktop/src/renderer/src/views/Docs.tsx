@@ -1,12 +1,15 @@
 import './docs.css';
 
-import { Download, FileText, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet as SheetIcon, Trash2 } from 'lucide-react';
+import { Download, FileText, FileUp, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet as SheetIcon, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { DocAi } from '@/components/DocAi';
 import { PageEditor } from '@/components/PageEditor';
 import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { SheetEditor, sheetExport } from '@/components/SheetEditor';
-import { docTitle, flushSaves, getDoc, listDocs, newPage, newSheet, pageHtml, pageMarkdown, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
+import { TentIcon } from '@/components/TentMark';
+import { docTitle, flushSaves, getDoc, inlineText, listDocs, migratePage, newPage, newSheet, pageHtml, pageMarkdown, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
+import { sheetsFromImport } from '@/lib/sheetFormat';
 
 const when = (ms: number) => {
   const d = new Date(ms);
@@ -24,6 +27,8 @@ export function Docs({ active }: { active: boolean }) {
   const [hidden, setHidden] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [note, setNote] = useState('');
+  const [ai, setAi] = useState(false);
+  const [rev, setRev] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(async () => setList(await listDocs()), []);
@@ -34,7 +39,7 @@ export function Docs({ active }: { active: boolean }) {
   /** A page or sheet you opened and never wrote in isn't worth keeping. */
   const dropIfEmpty = (d: Doc | null) => {
     if (!d || d.title.trim()) return;
-    const empty = d.kind === 'page' ? d.blocks.every((b) => !b.text.trim() && b.type !== 'divider') : Object.values(d.cells).every((c) => !c.v);
+    const empty = d.kind === 'page' ? d.blocks.every((b) => (b.type === 'p' || b.type === 'h1' || b.type === 'h2' || b.type === 'h3' || b.type === 'li' || b.type === 'ol' || b.type === 'todo' || b.type === 'quote' || b.type === 'callout' || b.type === 'code') && !inlineText(b.text).trim()) : Object.values(d.cells).every((c) => !c.v);
     if (!empty) return;
     void removeDoc(d.id);
     setList((l) => (l ?? []).filter((x) => x.id !== d.id));
@@ -59,6 +64,40 @@ export function Docs({ active }: { active: boolean }) {
     setList((l) => (l ?? []).map((m) => (m.id === d.id ? { ...m, title: d.title, updatedAt: d.updatedAt } : m)));
     saveSoon(d);
   };
+  /** Opens an Excel workbook or CSV: each of its sheets becomes a sheet here. */
+  const openFile = async () => {
+    const res = await window.tentey.docs.importFile();
+    if (!res) return;
+    if ('error' in res) {
+      window.alert(res.error);
+      return;
+    }
+    const made = sheetsFromImport(res);
+    if (!made.length) {
+      window.alert('That file has no sheets with anything in them.');
+      return;
+    }
+    flushSaves();
+    dropIfEmpty(doc);
+    for (const s of made) await window.tentey.docs.save(s);
+    setList((l) => [...made.map((s) => ({ id: s.id, kind: s.kind, title: s.title, updatedAt: s.updatedAt })), ...(l ?? [])]);
+    setDoc(made[0]!);
+  };
+  /** A doc Tentey wrote: saved, listed, and opened if asked. */
+  const adopt = (d: Doc, show: boolean) => {
+    void window.tentey.docs.save(d);
+    setList((l) => [{ id: d.id, kind: d.kind, title: d.title, updatedAt: d.updatedAt }, ...(l ?? []).filter((x) => x.id !== d.id)]);
+    if (show) {
+      flushSaves();
+      if (doc?.id !== d.id) dropIfEmpty(doc);
+      setDoc(d);
+    }
+  };
+  /** Tentey added to the open doc: show it (the editor starts over from the new content). */
+  const aiChange = (d: Doc) => {
+    change(d);
+    setRev((r) => r + 1);
+  };
   const remove = async (m: DocMeta) => {
     if (!window.confirm(`Delete “${docTitle(m)}”? This can’t be undone.`)) return;
     await removeDoc(m.id);
@@ -74,6 +113,10 @@ export function Docs({ active }: { active: boolean }) {
         e.preventDefault();
         setHidden((h) => !h);
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setAi((a) => !a);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -87,7 +130,7 @@ export function Docs({ active }: { active: boolean }) {
     return () => window.removeEventListener('mousedown', close);
   }, [exporting]);
 
-  const exportAs = async (format: 'xlsx' | 'csv' | 'md' | 'pdf') => {
+  const exportAs = async (format: 'xlsx' | 'csv' | 'md' | 'pdf' | 'docx') => {
     if (!doc) return;
     setExporting(false);
     flushSaves();
@@ -96,10 +139,10 @@ export function Docs({ active }: { active: boolean }) {
     if (doc.kind === 'sheet') {
       const x = sheetExport(doc);
       payload = format === 'xlsx' ? x.xlsx : x.csv;
-    } else payload = format === 'md' ? pageMarkdown(doc) : pageHtml(doc);
+    } else payload = format === 'md' ? pageMarkdown(doc) : format === 'docx' ? migratePage(doc) : pageHtml(doc);
     const ok = await window.tentey.docs.exportAs(format, name, payload);
     if (ok) {
-      setNote(`Saved as ${{ xlsx: 'an Excel workbook', csv: 'CSV', md: 'Markdown', pdf: 'a PDF' }[format]}.`);
+      setNote(`Saved as ${{ xlsx: 'an Excel workbook', csv: 'CSV', md: 'Markdown', pdf: 'a PDF', docx: 'a Word document' }[format]}.`);
       setTimeout(() => setNote(''), 2600);
     }
   };
@@ -122,6 +165,9 @@ export function Docs({ active }: { active: boolean }) {
             <SheetIcon size={15} strokeWidth={1.9} /> New sheet
           </button>
         </div>
+        <button type="button" className="docs-open" onClick={() => void openFile()} title="Open an Excel workbook (.xlsx) or a CSV file as a sheet">
+          <FileUp size={14} strokeWidth={1.9} /> Open Excel or CSV file
+        </button>
         {(list?.length ?? 0) > 4 && (
           <label className="docs-search">
             <Search size={14} strokeWidth={2} />
@@ -165,6 +211,9 @@ export function Docs({ active }: { active: boolean }) {
             <input className="sheet-title" placeholder="Untitled sheet" value={doc.title} onChange={(e) => change({ ...doc, title: e.target.value, updatedAt: Date.now() })} />
           )}
           <span className="docs-saved">{note}</span>
+          <button type="button" className={`followup-btn slim docs-ai-btn ${ai ? 'on' : ''}`} onClick={() => setAi((a) => !a)} aria-expanded={ai} title="Ask Tentey to write (Ctrl+J)">
+            <TentIcon size={14} /> Ask Tentey
+          </button>
           {doc && (
             <div className="docs-export" ref={menuRef}>
               <button type="button" className="followup-btn slim" onClick={() => setExporting((x) => !x)} aria-expanded={exporting}>
@@ -176,7 +225,7 @@ export function Docs({ active }: { active: boolean }) {
                     <>
                       <button type="button" role="menuitem" onClick={() => void exportAs('xlsx')}>
                         <b>Excel workbook</b>
-                        <span>.xlsx, keeps formulas and bold</span>
+                        <span>.xlsx, keeps formulas, formats and colours</span>
                       </button>
                       <button type="button" role="menuitem" onClick={() => void exportAs('csv')}>
                         <b>CSV</b>
@@ -189,6 +238,10 @@ export function Docs({ active }: { active: boolean }) {
                         <b>PDF</b>
                         <span>Ready to print or send</span>
                       </button>
+                      <button type="button" role="menuitem" onClick={() => void exportAs('docx')}>
+                        <b>Word (.docx)</b>
+                        <span>Opens in Word and Google Docs</span>
+                      </button>
                       <button type="button" role="menuitem" onClick={() => void exportAs('md')}>
                         <b>Markdown</b>
                         <span>.md, opens in Notion and most editors</span>
@@ -200,15 +253,16 @@ export function Docs({ active }: { active: boolean }) {
             </div>
           )}
         </div>
+        {ai && <DocAi doc={doc} onChange={aiChange} onCreate={adopt} onClose={() => setAi(false)} />}
         {doc?.kind === 'page' ? (
-          <div className="page-scroll" key={doc.id}>
+          <div className="page-scroll" key={`${doc.id}:${rev}`}>
             <div className="page-col">
               <ReadGrips pad={112} />
               <PageEditor page={doc} onChange={change} />
             </div>
           </div>
         ) : doc?.kind === 'sheet' ? (
-          <div className="sheet-wrap" key={doc.id}>
+          <div className="sheet-wrap" key={`${doc.id}:${rev}`}>
             <SheetEditor sheet={doc} onChange={change} active={active} />
           </div>
         ) : (
@@ -226,6 +280,11 @@ export function Docs({ active }: { active: boolean }) {
                 <Plus size={15} strokeWidth={2} /> New sheet
               </button>
             </div>
+            {!ai && (
+              <button type="button" className="docs-open" onClick={() => setAi(true)}>
+                <TentIcon size={14} /> Or ask Tentey to write it, from your meeting notes
+              </button>
+            )}
           </div>
         )}
       </section>
