@@ -44,18 +44,25 @@
     hy0 = Math.round((sr.top - hr.top) * dpr) / dpr;
     drawnWhole = false;
 
-    // The cards circle his face, not the middle of the picture.
+    // On a phone the fragments never cross the headline: the canvas fades in just below it.
+    const copy = hero.querySelector('.hero-copy');
+    // offsetTop, not the box on screen: the headline is still rising into place when this runs.
+    if (copy) canvas.style.setProperty('--copy-end', `${copy.offsetTop + copy.offsetHeight}px`);
+
+    // The cards circle his face, not the middle of the picture (on a phone, his shoulders,
+    // where they don't cover his face).
     if (orbit) {
       const st = orbit.parentElement.getBoundingClientRect();
       orbit.style.left = `${sr.left - st.left + hw / 2}px`;
-      orbit.style.top = `${sr.top - st.top + hh * (innerWidth < 640 ? 0.34 : 0.3)}px`;
+      orbit.style.top = `${sr.top - st.top + hh * (innerWidth < 640 ? 0.6 : 0.3)}px`;
     }
   }
 
   function radii() {
     // A band that wraps his head at eye level, just wider than his hair.
     const w = innerWidth;
-    const rx = Math.min(hw * 0.56 + 64, w * (w < 640 ? 0.42 : 0.38), 400);
+    // On a phone the cards stay inside the screen: the hero clips anything past its edges.
+    const rx = Math.min(hw * 0.56 + 64, w * (w < 640 ? 0.34 : 0.38), 400);
     return { rx, ry: rx * (w < 640 ? 0.22 : 0.19) };
   }
 

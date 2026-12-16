@@ -894,6 +894,21 @@ input, textarea { caret-color: var(--ink); }
 .orbit .tile small { margin-top: 2px; line-height: 1.35; }
 .orbit .tile:has(> .tent-w:only-child) { justify-content: center; align-items: center; }
 @media (max-width: 640px) { .orbit .tile { left: -84px; top: -60px; width: 168px; height: 120px; padding: 12px 14px; } .orbit .tile small { font-size: 11px; } }
+@media (max-width: 640px) {
+  .head-canvas {
+    -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--copy-end, 260px) + 12px), #000 calc(var(--copy-end, 260px) + 40px));
+    mask-image: linear-gradient(to bottom, transparent calc(var(--copy-end, 260px) + 12px), #000 calc(var(--copy-end, 260px) + 40px));
+  }
+}
+/* Grid columns shrink to the screen instead of to their widest line (the teams chat pushed the page sideways). */
+.split > * { min-width: 0; }
+/* Small phones: the email field gets its own row above the button, and the header drops the GitHub pill. */
+@media (max-width: 400px) {
+  .join-form, .join-form:focus-within { flex-wrap: wrap; width: 100%; border-radius: 26px; padding: 6px; }
+  .join-form input { flex-basis: 100%; height: 44px; padding: 0 14px; }
+  .join-form .pill { width: 100%; justify-content: center; }
+}
+@media (max-width: 360px) { .nav-cta .gh { display: none; } }
 
 /* ---------- loading screen ---------- */
 .loader {
