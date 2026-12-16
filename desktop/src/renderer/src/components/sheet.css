@@ -8,11 +8,11 @@
   min-height: 42px;
   padding: 5px 8px;
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.sh-tools::-webkit-scrollbar {
-  display: none;
+  /* Wraps instead of scrolling, so the menus that drop from it are never cut off. */
+  flex-wrap: wrap;
+  row-gap: 4px;
+  position: relative;
+  z-index: 25;
 }
 .sh-sep {
   flex: none;

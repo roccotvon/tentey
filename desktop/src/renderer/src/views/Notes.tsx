@@ -1,6 +1,7 @@
-import { CircleCheck, CircleDashed, Mic, MonitorSpeaker } from 'lucide-react';
+import { CircleCheck, CircleDashed, Mic, MonitorSpeaker, PenLine, Pencil } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { Button } from '@/components/Button';
 import { FollowUp } from '@/components/FollowUp';
 import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { RecordSwitch } from '@/components/RecordSwitch';
@@ -8,7 +9,29 @@ import { clearNotice, clock, levels, setLive, useNotetaker, useTicker } from '@/
 import { supabase } from '@/lib/supabase';
 
 type Block = { id: string; type: 'h' | 'p' | 'li' | 'todo'; text: string; done?: boolean };
-type Note = { id: string; title: string; summary?: string; startedAt: number; endedAt?: number; blocks?: Block[]; source?: string; status?: string };
+type Note = { id: string; title: string; summary?: string; startedAt: number; endedAt?: number; blocks?: Block[]; source?: string; status?: string; [k: string]: unknown };
+
+const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** What you type, as the phone's blocks: "# " a heading, "- " a bullet, "[] " a to-do, anything else a line. */
+function toBlocks(text: string): Block[] {
+  const out: Block[] = [];
+  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const l = raw.trim();
+    if (!l) continue;
+    let m: RegExpExecArray | null;
+    if ((m = /^#{1,3}\s+(.*)$/.exec(l))) out.push({ id: uid('b'), type: 'h', text: m[1]! });
+    else if ((m = /^(?:[-*+]\s+)?\[([ xX]?)\]\s+(.*)$/.exec(l))) out.push({ id: uid('b'), type: 'todo', text: m[2]!, ...(m[1]?.trim() ? { done: true } : {}) });
+    else if ((m = /^(?:[-*+•]|\d+[.)])\s+(.*)$/.exec(l))) out.push({ id: uid('b'), type: 'li', text: m[1]! });
+    else out.push({ id: uid('b'), type: 'p', text: l });
+  }
+  return out;
+}
+/** And back, for editing a note you wrote. */
+const toText = (blocks: Block[] = []) =>
+  blocks.map((b) => (b.type === 'h' ? `# ${b.text}` : b.type === 'li' ? `- ${b.text}` : b.type === 'todo' ? `[${b.done ? 'x' : ' '}] ${b.text}` : b.text)).join('\n');
+
+type Draft = { id: string | null; title: string; body: string };
 
 const when = (ms: number) => {
   const d = new Date(ms);
@@ -31,6 +54,53 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState('');
+
+  /** Saves the note you wrote, in the phone's shape, so it's on your iPhone too. */
+  const saveDraft = async () => {
+    if (!draft || saving) return;
+    const blocks = toBlocks(draft.body);
+    const title = draft.title.trim() || blocks.find((b) => b.type === 'h')?.text.replace(/\*\*/g, '') || 'Untitled';
+    if (!blocks.length && !draft.title.trim()) return setDraft(null);
+    setSaving(true);
+    setSaveErr('');
+    const now = Date.now();
+    const old = draft.id ? notes?.find((n) => n.id === draft.id) : undefined;
+    const first = blocks.find((b) => b.type !== 'h')?.text.replace(/\*\*/g, '') ?? '';
+    const note: Note = {
+      people: [],
+      remember: [],
+      ...(old ?? {}),
+      id: old?.id ?? uid('note'),
+      status: 'ready',
+      source: old?.source ?? 'written',
+      kind: (old?.kind as string | undefined) ?? 'thought',
+      startedAt: old?.startedAt ?? now,
+      endedAt: old?.endedAt ?? now,
+      updatedAt: now,
+      seconds: (old?.seconds as number | undefined) ?? 0,
+      title: title.slice(0, 200),
+      summary: old && old.source !== 'written' ? (old.summary ?? '') : first.length > 140 ? `${first.slice(0, 139)}…` : first,
+      blocks,
+      ...(old ? { edited: true } : {}),
+    };
+    const { error } = await supabase.from('notes').upsert({
+      id: note.id,
+      data: note,
+      title: note.title,
+      folder: (note.folder as string | undefined) ?? null,
+      started_at: new Date(note.startedAt).toISOString(),
+      updated_at: new Date(now).toISOString(),
+      deleted: false,
+    });
+    setSaving(false);
+    if (error) return setSaveErr('Couldn’t save it. Check your connection and try again.');
+    setNotes((list) => [note, ...(list ?? []).filter((n) => n.id !== note.id)].sort((a, b) => b.startedAt - a.startedAt));
+    setPicked(note.id);
+    setDraft(null);
+  };
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('notes').select('id, data').eq('deleted', false).order('started_at', { ascending: false }).limit(200);
@@ -58,6 +128,9 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
       <div className="notes-list">
         <div className="notes-head">
           <h1>Notes</h1>
+          <button type="button" className="followup-btn slim notes-new" onClick={() => setDraft({ id: null, title: '', body: '' })} title="Write a note yourself">
+            <PenLine size={14} strokeWidth={2} /> New note
+          </button>
         </div>
         <p className="sub">Every meeting, written up with its action items. The same notes as on your iPhone.</p>
 
@@ -99,6 +172,49 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
       <article className="note-read">
         {nt.phase !== 'idle' ? (
           <LiveNote />
+        ) : draft ? (
+          <div className="note-body note-write" key={draft.id ?? 'new'}>
+            <ReadGrips pad={96} />
+            <p className="note-when">{draft.id ? 'Editing' : 'New note'} · saved to your account, so it’s on your iPhone too</p>
+            <input
+              className="live-title"
+              placeholder="Title"
+              value={draft.title}
+              maxLength={200}
+              autoFocus={!draft.id}
+              onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  (e.currentTarget.parentElement?.querySelector('textarea') as HTMLTextAreaElement | null)?.focus();
+                }
+              }}
+            />
+            <textarea
+              className="live-typed note-write-body"
+              placeholder={'Write anything. Start a line with # for a heading, - for a bullet, or [] for a to-do.'}
+              value={draft.body}
+              autoFocus={!!draft.id}
+              onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) {
+                  e.preventDefault();
+                  void saveDraft();
+                }
+                if (e.key === 'Escape') setDraft(null);
+              }}
+            />
+            {saveErr && <p className="conn-err">{saveErr}</p>}
+            <div className="followup-actions note-write-actions">
+              <span>Ctrl+S saves</span>
+              <Button kind="quiet" onClick={() => setDraft(null)}>
+                Cancel
+              </Button>
+              <Button kind="primary" busy={saving} disabled={!draft.title.trim() && !draft.body.trim()} onClick={() => void saveDraft()}>
+                Save note
+              </Button>
+            </div>
+          </div>
         ) : note ? (
           <div className="note-body" key={note.id}>
             <ReadGrips pad={96} />
@@ -106,7 +222,12 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
               {when(note.startedAt)}
               {length(note) && ` · ${length(note)}`}
             </p>
-            <h2>{note.title || 'Untitled'}</h2>
+            <div className="note-title-row">
+              <h2>{note.title || 'Untitled'}</h2>
+              <button type="button" className="icon-btn" aria-label="Edit this note" title="Edit this note" onClick={() => setDraft({ id: note.id, title: note.title, body: toText(note.blocks) })}>
+                <Pencil size={15} strokeWidth={1.8} />
+              </button>
+            </div>
             {note.summary && (
               <p className="note-summary">
                 <Rich text={note.summary} />
@@ -143,6 +264,9 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
             </span>
             <b>Flip the switch when a meeting starts</b>
             <p>Tentey hears your microphone and your computer’s sound, and writes the notes when you switch it off. When Zoom, Teams or Meet starts a call, it switches on by itself.</p>
+            <button type="button" className="followup-btn slim" onClick={() => setDraft({ id: null, title: '', body: '' })}>
+              <PenLine size={14} strokeWidth={2} /> Or write a note yourself
+            </button>
           </div>
         )}
       </article>

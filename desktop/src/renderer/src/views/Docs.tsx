@@ -1,14 +1,16 @@
 import './docs.css';
 
-import { Download, FileText, FileUp, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet as SheetIcon, Trash2 } from 'lucide-react';
+import { Download, FileText, FileUp, Keyboard, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet as SheetIcon, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { DocAi } from '@/components/DocAi';
 import { PageEditor } from '@/components/PageEditor';
 import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
-import { SheetEditor, sheetExport } from '@/components/SheetEditor';
+import { SheetEditor } from '@/components/SheetEditor';
+import { Shortcuts } from '@/components/Shortcuts';
 import { TentIcon } from '@/components/TentMark';
-import { docTitle, flushSaves, getDoc, inlineText, listDocs, migratePage, newPage, newSheet, pageHtml, pageMarkdown, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
+import { docTitle, flushSaves, getDoc, inlineText, listDocs, newPage, newSheet, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
+import { FILE_SAVED, fileOf, type FileFormat } from '@/lib/docFiles';
 import { sheetsFromImport } from '@/lib/sheetFormat';
 
 const when = (ms: number) => {
@@ -28,6 +30,9 @@ export function Docs({ active }: { active: boolean }) {
   const [exporting, setExporting] = useState(false);
   const [note, setNote] = useState('');
   const [ai, setAi] = useState(false);
+  const [keys, setKeys] = useState(false);
+  /** The block "/" Ask Tentey was typed in, so what it writes goes there. */
+  const [askAt, setAskAt] = useState<string | null>(null);
   const [rev, setRev] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -113,6 +118,10 @@ export function Docs({ active }: { active: boolean }) {
         e.preventDefault();
         setHidden((h) => !h);
       }
+      if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+        e.preventDefault();
+        setKeys((k) => !k);
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setAi((a) => !a);
@@ -130,19 +139,14 @@ export function Docs({ active }: { active: boolean }) {
     return () => window.removeEventListener('mousedown', close);
   }, [exporting]);
 
-  const exportAs = async (format: 'xlsx' | 'csv' | 'md' | 'pdf' | 'docx') => {
+  const exportAs = async (format: FileFormat) => {
     if (!doc) return;
     setExporting(false);
     flushSaves();
-    const name = docTitle(doc);
-    let payload: unknown;
-    if (doc.kind === 'sheet') {
-      const x = sheetExport(doc);
-      payload = format === 'xlsx' ? x.xlsx : x.csv;
-    } else payload = format === 'md' ? pageMarkdown(doc) : format === 'docx' ? migratePage(doc) : pageHtml(doc);
+    const { name, payload } = fileOf(doc, format);
     const ok = await window.tentey.docs.exportAs(format, name, payload);
     if (ok) {
-      setNote(`Saved as ${{ xlsx: 'an Excel workbook', csv: 'CSV', md: 'Markdown', pdf: 'a PDF', docx: 'a Word document' }[format]}.`);
+      setNote(`Saved as ${FILE_SAVED[format]}.`);
       setTimeout(() => setNote(''), 2600);
     }
   };
@@ -211,6 +215,12 @@ export function Docs({ active }: { active: boolean }) {
             <input className="sheet-title" placeholder="Untitled sheet" value={doc.title} onChange={(e) => change({ ...doc, title: e.target.value, updatedAt: Date.now() })} />
           )}
           <span className="docs-saved">{note}</span>
+          <div className="docs-keys">
+            <button type="button" className={`icon-btn docs-keys-btn ${keys ? 'on' : ''}`} onClick={() => setKeys((k) => !k)} aria-expanded={keys} aria-label="Keyboard shortcuts (Ctrl+/)" title="Keyboard shortcuts (Ctrl+/)">
+              <Keyboard size={16} strokeWidth={1.8} />
+            </button>
+            {keys && <Shortcuts kind={doc?.kind ?? null} onClose={() => setKeys(false)} />}
+          </div>
           <button type="button" className={`followup-btn slim docs-ai-btn ${ai ? 'on' : ''}`} onClick={() => setAi((a) => !a)} aria-expanded={ai} title="Ask Tentey to write (Ctrl+J)">
             <TentIcon size={14} /> Ask Tentey
           </button>
@@ -253,12 +263,31 @@ export function Docs({ active }: { active: boolean }) {
             </div>
           )}
         </div>
-        {ai && <DocAi doc={doc} onChange={aiChange} onCreate={adopt} onClose={() => setAi(false)} />}
+        {ai && (
+          <DocAi
+            key={askAt ?? 'top'}
+            doc={doc}
+            at={doc?.kind === 'page' ? askAt : null}
+            onChange={aiChange}
+            onCreate={adopt}
+            onClose={() => {
+              setAi(false);
+              setAskAt(null);
+            }}
+          />
+        )}
         {doc?.kind === 'page' ? (
           <div className="page-scroll" key={`${doc.id}:${rev}`}>
             <div className="page-col">
               <ReadGrips pad={112} />
-              <PageEditor page={doc} onChange={change} />
+              <PageEditor
+                page={doc}
+                onChange={change}
+                onAsk={(id) => {
+                  setAskAt(id);
+                  setAi(true);
+                }}
+              />
             </div>
           </div>
         ) : doc?.kind === 'sheet' ? (

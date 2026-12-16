@@ -71,6 +71,8 @@ import {
   type Run,
 } from '@/lib/docs';
 
+import { TentIcon } from './TentMark';
+
 /**
  * A page you write like Notion: one block per line. Markdown shortcuts as you type ("# " for a
  * heading, "- " for a list, "[] " for a to-do, "> " for a quote, "```" for code, "---" for a line,
@@ -96,6 +98,8 @@ const KINDS: { type: BlockType; label: string; hint: string; icon: Icon; keys: s
   { type: 'divider', label: 'Divider', hint: 'A line between sections', icon: Minus, keys: '' },
 ];
 /** Kinds a line of text can turn into. */
+/** "/" then Ask Tentey: write here from a prompt. Not a block of its own; it opens Ask Tentey in Docs. */
+const ASK_KIND = { type: 'ask' as BlockType, label: 'Ask Tentey', hint: 'Write here from a prompt or your meeting notes', icon: TentIcon as Icon, keys: 'Ctrl+J' };
 const TEXT_KINDS = KINDS.filter((k) => !['image', 'table', 'divider'].includes(k.type));
 const PLACEHOLDER: Partial<Record<BlockType, string>> = {
   h1: 'Heading 1',
@@ -336,7 +340,7 @@ function convertText(from: BlockType, to: BlockType, text: string): string {
 }
 const copyBlock = (b: Block): Block => ({ ...b, id: newBlock().id, ...(b.rows ? { rows: b.rows.map((r) => [...r]) } : {}) });
 
-export function PageEditor({ page: given, onChange }: { page: Page; onChange: (p: Page) => void }) {
+export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onChange: (p: Page) => void; onAsk?: (blockId: string) => void }) {
   // Pages from before inline styles are plain text; read them as HTML from here on.
   const page = useMemo(() => migratePage(given), [given]);
   useEffect(() => {
@@ -744,11 +748,17 @@ export function PageEditor({ page: given, onChange }: { page: Page; onChange: (p
     commit(blocks, 'type', b.id);
   };
 
-  const options = menu ? KINDS.filter((k) => !menu.q || k.label.toLowerCase().includes(menu.q) || k.type.startsWith(menu.q)) : [];
+  const options = menu
+    ? [...(onAsk ? [ASK_KIND] : []), ...KINDS].filter((k) => !menu.q || k.label.toLowerCase().includes(menu.q) || k.type.startsWith(menu.q) || (k === ASK_KIND && /^(ai|wr|dr|te|pr)/.test(menu.q)))
+    : [];
   const pick = (i: number, type: BlockType) => {
     setMenu(null);
     const b = pageRef.current.blocks[i];
     if (!b) return;
+    if (type === ASK_KIND.type) {
+      retype(i, b.type === 'p' ? 'p' : b.type, '');
+      return onAsk?.(b.id);
+    }
     if (type === 'image') {
       retype(i, 'p', '');
       return pickImage(b.id);

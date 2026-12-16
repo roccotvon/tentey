@@ -109,6 +109,7 @@ const api = {
       | { name: string; kind: 'csv' | 'tsv'; text: string }
     > => ipcRenderer.invoke('docs:import'),
     exportAs: (format: 'xlsx' | 'csv' | 'md' | 'pdf' | 'docx', name: string, payload: unknown): Promise<boolean> => ipcRenderer.invoke('docs:export', format, name, payload),
+    exportAll: (items: { format: 'xlsx' | 'csv' | 'md' | 'pdf' | 'docx'; name: string; payload: unknown }[]): Promise<number> => ipcRenderer.invoke('docs:exportAll', items),
   },
   /** Sending email from your own Gmail (send-only). */
   /** Calls fn whenever Google Calendar or Gmail is connected, disconnected or needs connecting again. */
@@ -123,7 +124,7 @@ const api = {
     status: (): Promise<{ configured: boolean; email: string | null }> => ipcRenderer.invoke('gmail:status'),
     connect: (hint?: string): Promise<GcalResult<string>> => ipcRenderer.invoke('gmail:connect', hint),
     disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:disconnect'),
-    send: (mail: { to: string[]; cc?: string[]; subject: string; body: string }): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:send', mail),
+    send: (mail: { to: string[]; cc?: string[]; subject: string; body: string; attach?: { format: 'xlsx' | 'csv' | 'md' | 'pdf' | 'docx'; name: string; payload: unknown }[] }): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:send', mail),
   },
   chat: {
     /** Calls an agent into a chat: its reply arrives as a new message. */

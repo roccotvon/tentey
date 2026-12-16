@@ -1,6 +1,6 @@
 import './docai.css';
 
-import { ArrowUp, FileText, Mail, MessageSquare, Sheet as SheetIcon, ShieldCheck, X } from 'lucide-react';
+import { ArrowUp, Download, FileText, Mail, MessageSquare, Sheet as SheetIcon, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/Button';
@@ -8,6 +8,7 @@ import { TentIcon } from '@/components/TentMark';
 import { findPeople, send as sendChat, startDm, type Person } from '@/lib/chats';
 import { connectGoogle, refreshConnections, useConnections } from '@/lib/connections';
 import { draftPage, draftSheet, draftText, mdToBlocks, parseDrafts, placeTable, tableSpot, docFacts, docQuestion, type Drafted } from '@/lib/docAi';
+import { askedFormat, FILE_LABEL, FILE_SAVED, fileOf, formatsFor, payloadFor, type FileFormat } from '@/lib/docFiles';
 import type { Doc } from '@/lib/docs';
 import { loadPrefs, savePrefs } from '@/lib/prefs';
 import { supabase } from '@/lib/supabase';
@@ -22,7 +23,7 @@ import { askBody, explain, fetchNotes } from '@/views/Ask';
 const PAGE_IDEAS = ['Write a briefing for each person from my last meeting', 'Turn this page into a one-page summary', 'Draft the agenda for our next meeting', 'Make a task tracker sheet from my last meeting'];
 const SHEET_IDEAS = ['Add a totals row with formulas', 'Make a comparison table of the options we discussed', 'Build a budget sheet from my last meeting', 'Explain what this sheet shows, as a page'];
 
-export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; onChange: (d: Doc) => void; onCreate: (d: Doc, open: boolean) => void; onClose: () => void }) {
+export function DocAi({ doc, at, onChange, onCreate, onClose }: { doc: Doc | null; at?: string | null; onChange: (d: Doc) => void; onCreate: (d: Doc, open: boolean) => void; onClose: () => void }) {
   const [task, setTask] = useState('');
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState('');
@@ -30,6 +31,9 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
   const [made, setMade] = useState<Record<number, Doc>>({});
   const [added, setAdded] = useState<Record<number, boolean>>({});
   const [sending, setSending] = useState<number | null>(null);
+  const [saveMenu, setSaveMenu] = useState<number | null>(null);
+  const [asked, setAsked] = useState('');
+  const [saved, setSaved] = useState('');
   const [err, setErr] = useState('');
   const [me, setMe] = useState<string | null>(null);
   const [consent, setConsent] = useState<boolean | null>(null);
@@ -66,6 +70,9 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
     setMade({});
     setAdded({});
     setSending(null);
+    setSaveMenu(null);
+    setSaved('');
+    setAsked(q);
     const mine = ++gen.current;
     try {
       const [notes, token] = await Promise.all([fetchNotes(), supabase.auth.getSession().then((r) => r.data.session?.access_token ?? '')]);
@@ -90,6 +97,27 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
   };
 
   const build = (d: Drafted): Doc => (d.kind === 'page' ? draftPage(d) : draftSheet(d));
+  /** The doc for draft i, made once so opening, saving and sending all use the same one. */
+  const docFor = (i: number): Doc => {
+    const existing = made[i];
+    if (existing) return existing;
+    const d = build(drafts[i]!);
+    setMade((m) => ({ ...m, [i]: d }));
+    onCreate(d, false);
+    return d;
+  };
+  /** The file each kind of draft saves as: what they asked for ("as PDFs"), else the usual one. */
+  const formatOf = (d: Drafted): FileFormat => askedFormat(asked, d.kind) ?? formatsFor(d.kind)[0]!;
+  const saveOne = async (i: number, format: FileFormat) => {
+    setSaveMenu(null);
+    const ok = await window.tentey.docs.exportAs(format, drafts[i]!.title, payloadFor(docFor(i), format));
+    if (ok) setSaved(`Saved “${drafts[i]!.title}” as ${FILE_SAVED[format]}.`);
+  };
+  const saveAll = async () => {
+    const files = drafts.map((d, i) => fileOf(docFor(i), formatOf(d)));
+    const n = await window.tentey.docs.exportAll(files);
+    if (n) setSaved(n === 1 ? 'Saved 1 file.' : `Saved ${n} files to that folder.`);
+  };
   const open = (i: number) => {
     const existing = made[i];
     if (existing) return onCreate(existing, true);
@@ -112,7 +140,10 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
     if (doc.kind === 'page' && d.kind === 'page') {
       const blocks = mdToBlocks(d.body);
       const empty = doc.blocks.every((b) => !b.text.replace(/<[^>]+>/g, '').trim() && b.type !== 'divider' && b.type !== 'image' && b.type !== 'table');
-      onChange({ ...doc, rich: true, title: doc.title || d.title, blocks: empty ? blocks : [...doc.blocks, ...blocks], updatedAt: Date.now() });
+      // Where "/" Ask Tentey was typed, or at the end.
+      const k = at ? doc.blocks.findIndex((b) => b.id === at) : -1;
+      const placed = empty ? blocks : k >= 0 ? [...doc.blocks.slice(0, k + 1), ...blocks, ...doc.blocks.slice(k + 1)].filter((b, j) => !(j === k && !['table', 'image', 'divider'].includes(b.type) && !(b.text ?? '').replace(/<[^>]+>/g, '').trim())) : [...doc.blocks, ...blocks];
+      onChange({ ...doc, rich: true, title: doc.title || d.title, blocks: placed, updatedAt: Date.now() });
     } else if (doc.kind === 'sheet' && d.kind === 'sheet') {
       onChange({ ...placeTable(doc, d.rows, tableSpot(doc)), title: doc.title || d.title });
     } else return;
@@ -168,7 +199,13 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
           ref={box}
           rows={1}
           value={task}
-          placeholder={doc?.kind === 'sheet' ? 'Ask Tentey to build or change this sheet…' : 'Ask Tentey to write… e.g. a briefing for each analyst on their part of the pitch'}
+          placeholder={
+            doc?.kind === 'sheet'
+              ? 'Ask Tentey to build or change this sheet…'
+              : at
+                ? 'What should Tentey write here?'
+                : 'Ask Tentey to write… e.g. a briefing PDF for each analyst on their part of the pitch'
+          }
           onChange={(e) => setTask(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -216,15 +253,24 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
         </div>
       )}
       {err && <p className="dai-err">{err}</p>}
+      {saved && <p className="dai-saved">{saved}</p>}
 
       {drafts.length > 0 && (
         <div className="dai-results">
           <div className="dai-results-head">
             <b>{drafts.length === 1 ? 'Tentey wrote 1 doc' : `Tentey wrote ${drafts.length} docs`}</b>
             {drafts.length > 1 && (
-              <button type="button" className="dai-link" onClick={createAll} disabled={drafts.every((_, i) => made[i])}>
-                {drafts.every((_, i) => made[i]) ? 'All added to Docs' : 'Add all to Docs'}
-              </button>
+              <span className="dai-head-actions">
+                <button type="button" className="dai-link" onClick={() => void saveAll()} title="Pick a folder; each doc is saved into it">
+                  {(() => {
+                    const fs = [...new Set(drafts.map(formatOf))];
+                    return `Save all as ${fs.map((f) => FILE_LABEL[f]).join(' and ')}`;
+                  })()}
+                </button>
+                <button type="button" className="dai-link" onClick={createAll} disabled={drafts.every((_, i) => made[i])}>
+                  {drafts.every((_, i) => made[i]) ? 'All added to Docs' : 'Add all to Docs'}
+                </button>
+              </span>
             )}
           </div>
           {drafts.map((d, i) => {
@@ -246,14 +292,28 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
                   </button>
                   {fits && (
                     <button type="button" className="followup-btn slim" onClick={() => addHere(i)} disabled={added[i]}>
-                      {added[i] ? 'Added' : `Add to this ${d.kind}`}
+                      {added[i] ? 'Added' : at && d.kind === 'page' ? 'Add here' : `Add to this ${d.kind}`}
                     </button>
                   )}
+                  <span className="dai-save">
+                    <button type="button" className={`followup-btn slim ${saveMenu === i ? 'on' : ''}`} onClick={() => setSaveMenu(saveMenu === i ? null : i)} aria-haspopup="menu" aria-expanded={saveMenu === i}>
+                      <Download size={13} strokeWidth={2} /> {FILE_LABEL[formatOf(d)]}
+                    </button>
+                    {saveMenu === i && (
+                      <span className="dai-save-menu" role="menu">
+                        {formatsFor(d.kind).map((f) => (
+                          <button key={f} type="button" role="menuitem" onClick={() => void saveOne(i, f)}>
+                            Save as {FILE_LABEL[f]}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                  </span>
                   <button type="button" className={`followup-btn slim ${sending === i ? 'on' : ''}`} onClick={() => setSending(sending === i ? null : i)}>
                     Send
                   </button>
                 </div>
-                {sending === i && <SendDraft draft={d} me={me} onDone={() => setSending(null)} />}
+                {sending === i && <SendDraft draft={d} me={me} format={formatOf(d)} file={() => fileOf(docFor(i), formatOf(d))} onDone={() => setSending(null)} />}
               </div>
             );
           })}
@@ -264,7 +324,7 @@ export function DocAi({ doc, onChange, onCreate, onClose }: { doc: Doc | null; o
 }
 
 /** Sends one drafted doc: from your own Gmail, or as a Tentey message to someone. */
-function SendDraft({ draft, me, onDone }: { draft: Drafted; me: string | null; onDone: () => void }) {
+function SendDraft({ draft, me, format, file, onDone }: { draft: Drafted; me: string | null; format: FileFormat; file: () => ReturnType<typeof fileOf>; onDone: () => void }) {
   const email = /\S+@\S+\.\S+/.exec(draft.forWho)?.[0] ?? '';
   const [how, setHow] = useState<'email' | 'tentey'>('email');
   const [to, setTo] = useState(email);
@@ -275,6 +335,7 @@ function SendDraft({ draft, me, onDone }: { draft: Drafted; me: string | null; o
   const [who, setWho] = useState<Person | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [attach, setAttach] = useState(true);
   const from = useConnections().gmail.email;
 
   useEffect(() => {
@@ -296,7 +357,7 @@ function SendDraft({ draft, me, onDone }: { draft: Drafted; me: string | null; o
     setMsg('');
     try {
       if (how === 'email') {
-        const r = await window.tentey.gmail.send({ to: to.split(/[,;\s]+/).filter(Boolean), subject, body });
+        const r = await window.tentey.gmail.send({ to: to.split(/[,;\s]+/).filter(Boolean), subject, body, attach: attach ? [file()] : [] });
         if (!r.ok) {
           setMsg(r.message);
           if (r.code === 'not_connected') void refreshConnections();
@@ -332,6 +393,10 @@ function SendDraft({ draft, me, onDone }: { draft: Drafted; me: string | null; o
         <>
           <input className="followup-field" placeholder="To (email addresses)" value={to} onChange={(e) => setTo(e.target.value)} autoFocus />
           <input className="followup-field" placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+          <label className="dai-attach">
+            <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} />
+            Attach it as a {FILE_LABEL[format]} file
+          </label>
         </>
       ) : who ? (
         <div className="dai-who">

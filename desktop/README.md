@@ -87,6 +87,13 @@ Docs are saved on this computer (`src/main/docs.ts`), one JSON file each.
   `=== DOC:` or `=== SHEET:`, and `src/renderer/src/lib/docAi.ts` reads them back into blocks and cells. When work
   is split between people it writes one briefing each, and each can be opened, added to the open doc, or sent from
   your Gmail (send-only) or as a Tentey message. Nothing is sent until you press Send.
+  In a page, `/` then **Ask Tentey** writes at that spot. Each doc it writes can be saved as PDF, Word or Markdown
+  (pages) or Excel or CSV (sheets); **Save all** puts every one in a folder you pick, as PDFs if you asked for PDFs.
+  An email attaches the doc as a file (`src/main/docFiles.ts` builds every format, for Export too).
+- **Shortcuts**: Ctrl/⌘ + / (or the keyboard button) lists every shortcut for the open page or sheet.
+
+Notes can also be written by hand (**New note** in Notes, or the pencil to edit one). They're saved to the same
+`notes` table as `source: 'written'`, so they show on the iPhone too.
 
 ## Mac
 

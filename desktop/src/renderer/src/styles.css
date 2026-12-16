@@ -297,36 +297,17 @@ button {
   cursor: default;
 }
 
-/* ---------- Scrollbars: slim, quiet, darker on hover; space kept so nothing shifts ---------- */
+/* ---------- Scrollbars: none. Everything still scrolls with the wheel, trackpad and keys. ---------- */
+* {
+  scrollbar-width: none;
+}
 ::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
-}
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  min-height: 40px;
-  border: 4px solid transparent;
-  border-radius: 99px;
-  background: rgba(17, 17, 15, 0.14) padding-box;
-  transition: background-color 0.2s;
-}
-::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(17, 17, 15, 0.3);
-}
-::-webkit-scrollbar-thumb:active {
-  background-color: rgba(17, 17, 15, 0.42);
-}
-::-webkit-scrollbar-button {
   display: none;
 }
-.note-items,
-.note-read,
-.ft-panel,
-.cal-body {
-  scrollbar-gutter: stable;
+/* A big spreadsheet is the one place a bar helps you find your way, so it keeps a slim one. */
+.sheet-grid {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 17, 15, 0.18) transparent;
 }
 
 /* ---------- The mark ---------- */
@@ -1366,7 +1347,9 @@ button {
   z-index: 30;
   width: 320px;
   max-height: calc(100% - 16px);
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px 18px 14px;
   border-radius: 14px;
   background: var(--paper);
@@ -1383,6 +1366,10 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+}
+.ev-card * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ev-card h3 {
   flex: 1;
@@ -2375,3 +2362,42 @@ button {
 .followup-field:focus { box-shadow: inset 0 0 0 1.5px var(--text); }
 .followup-field.body { resize: vertical; line-height: 1.5; min-height: 160px; }
 .followup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* ---------- Notes you write yourself ---------- */
+.notes-new {
+  gap: 6px;
+}
+.note-none .followup-btn {
+  gap: 6px;
+  margin-top: 16px;
+}
+.note-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.note-title-row .icon-btn {
+  margin-top: 12px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.note-body:hover .note-title-row .icon-btn,
+.note-title-row .icon-btn:focus-visible {
+  opacity: 1;
+}
+.note-write .note-write-body {
+  min-height: 52vh;
+}
+.note-write-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.note-write-actions > span {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--text-3);
+}

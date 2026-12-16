@@ -1465,7 +1465,7 @@ export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChang
             Count <b>{stats.count}</b>
           </span>
         ) : (
-          <span className="sheet-hint">Type = for a formula · Drag the corner square to fill · Right-click for more · Ctrl+F finds</span>
+          <span className="sheet-hint">Type = for a formula · Drag the corner square to fill · Right-click for more · Ctrl+/ for all shortcuts</span>
         )}
       </div>
 

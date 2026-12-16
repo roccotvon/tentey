@@ -27,7 +27,7 @@ For numbers, trackers or comparisons, a spreadsheet instead:
 FOR: <who, or blank>
 <one Markdown table. Its header row is row 1 and its first column is A; formulas start with = and use those addresses, like =SUM(B2:B6)>
 
-When the task splits work between people, write one DOC per person that stands on its own: what they own and why it matters, the questions to answer, where to start looking, what to hand back, and by when.`.slice(0, 3_900);
+Tentey Docs turns your documents into PDF, Word or Excel files and can email them, so never say you can't make a file or send it: just write the documents.\n\nWhen the task splits work between people, write one DOC per person that stands on its own: what they own and why it matters, the questions to answer, where to start looking, what to hand back, and by when.`.slice(0, 3_900);
 }
 
 /** The open doc as facts for Ask (each fact is at most 1,000 characters). */

@@ -377,3 +377,134 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* ---------- Keyboard shortcuts ---------- */
+.docs-keys {
+  position: relative;
+}
+.docs-keys-btn.on {
+  background: var(--surface);
+  color: var(--text);
+}
+.keys-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: min(620px, calc(100vw - 120px));
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 16px 40px rgba(17, 17, 15, 0.16);
+  animation: dai-in 0.2s var(--ease) both;
+}
+.keys-pop header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.keys-pop header b {
+  font: 400 20px/1.2 var(--serif);
+}
+.keys-cols {
+  columns: 2 260px;
+  column-gap: 28px;
+}
+.keys-cols section {
+  break-inside: avoid;
+  padding-top: 10px;
+}
+.keys-cols h4 {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.keys-cols p {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 5px 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.keys-cols kbd {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--border);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.dai-head-actions {
+  display: inline-flex;
+  gap: 14px;
+}
+.dai-save {
+  position: relative;
+  display: inline-flex;
+}
+.dai-save .followup-btn {
+  gap: 5px;
+}
+.dai-save-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 10px 26px rgba(17, 17, 15, 0.14);
+  animation: dai-in 0.14s var(--ease) both;
+}
+.dai-save-menu button {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.dai-save-menu button:hover {
+  background: var(--surface);
+}
+.dai-saved {
+  margin: 10px 4px 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.dai-attach {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.dai-attach input {
+  accent-color: var(--text);
+}

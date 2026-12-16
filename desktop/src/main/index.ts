@@ -5,8 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electr
 import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
 import { deleteDoc, exportFile, getDoc, listDocs, saveDoc } from './docs';
 import { gcalConnect, gcalDisconnect, gcalEvents, gcalStatus } from './gcal';
-import { buildDocx, type DocxPage } from './docx';
-import { buildXlsx, type XSheet } from './xlsx';
+import { fileName, makeFile, writeAll } from './docFiles';
 import { readXlsx } from './xlsxRead';
 import { gmailConnect, gmailDisconnect, gmailSend, gmailStatus } from './gmail';
 import { googleScheme, handleGoogleLink } from './google';
@@ -258,8 +257,17 @@ ipcMain.handle('gcal:events', (_e, from: number, to: number) => gcalCall(() => g
 ipcMain.handle('gmail:status', () => gmailStatus());
 ipcMain.handle('gmail:connect', (_e, hint?: string) => gcalCall(() => gmailConnect(typeof hint === 'string' ? hint : undefined)));
 ipcMain.handle('gmail:disconnect', () => gcalCall(() => gmailDisconnect()));
-ipcMain.handle('gmail:send', (_e, mail: { to: string[]; cc?: string[]; subject: string; body: string }) =>
-  gcalCall(() => gmailSend({ to: (mail?.to ?? []).map(String), cc: (mail?.cc ?? []).map(String), subject: String(mail?.subject ?? ''), body: String(mail?.body ?? '') })),
+type Attach = { format: string; name: string; payload: unknown };
+ipcMain.handle('gmail:send', (_e, mail: { to: string[]; cc?: string[]; subject: string; body: string; attach?: Attach[] }) =>
+  gcalCall(async () => {
+    // A doc going out by email: built into its file here, then attached.
+    const attachments = [];
+    for (const a of (Array.isArray(mail?.attach) ? mail.attach : []).slice(0, 10)) {
+      const made = await makeFile(String(a?.format), String(a?.name ?? 'Untitled'), a?.payload);
+      if (made) attachments.push({ filename: `${fileName(String(a?.name ?? ''))}.${made.ext}`, mime: made.mime, data: made.data });
+    }
+    return gmailSend({ to: (mail?.to ?? []).map(String), cc: (mail?.cc ?? []).map(String), subject: String(mail?.subject ?? ''), body: String(mail?.body ?? ''), attachments });
+  }),
 );
 ipcMain.handle('chat:call', (_e, path: unknown, body: unknown, token: string) =>
   aiCall(() => chatCall(path === 'agent' ? 'agent' : 'notify', body, token)),
@@ -273,27 +281,20 @@ ipcMain.handle('docs:get', (_e, id: string) => getDoc(String(id)));
 ipcMain.handle('docs:save', (_e, doc: { id: string }) => saveDoc(doc));
 ipcMain.handle('docs:delete', (_e, id: string) => deleteDoc(String(id)));
 ipcMain.handle('docs:export', async (e, format: string, name: string, payload: unknown) => {
-  const win = BrowserWindow.fromWebContents(e.sender);
   const title = String(name ?? 'Untitled');
-  if (format === 'xlsx') return exportFile(win, title, 'xlsx', buildXlsx({ ...(payload as XSheet), name: title }));
-  if (format === 'csv' || format === 'md') return exportFile(win, title, format, String(payload ?? ''));
-  if (format === 'docx') {
-    // The page itself; buildDocx reads only what it knows and escapes all of it.
-    if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { blocks?: unknown }).blocks)) return false;
-    return exportFile(win, title, 'docx', buildDocx({ ...(payload as DocxPage), title }));
-  }
-  if (format === 'pdf') {
-    // The page's HTML, printed to a PDF by an invisible window.
-    const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
-    try {
-      await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(String(payload ?? ''))}`);
-      const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, margins: { top: 0.7, bottom: 0.7, left: 0.75, right: 0.75 }, pageSize: 'Letter' });
-      return exportFile(win, title, 'pdf', pdf);
-    } finally {
-      pdfWin.destroy();
-    }
-  }
-  return false;
+  const made = await makeFile(String(format), title, payload);
+  return made ? exportFile(BrowserWindow.fromWebContents(e.sender), title, made.ext, made.data) : false;
+});
+/** Several docs at once (what Tentey wrote, say): pick a folder, and each is saved into it. */
+ipcMain.handle('docs:exportAll', async (e, items: unknown) => {
+  if (!Array.isArray(items) || !items.length) return 0;
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const opts = { title: 'Choose a folder for the files', defaultPath: app.getPath('documents'), properties: ['openDirectory' as const, 'createDirectory' as const] };
+  const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  if (r.canceled || !r.filePaths[0]) return 0;
+  const n = await writeAll(r.filePaths[0], items as { format: string; name: string; payload: unknown }[]);
+  if (n) void shell.openPath(r.filePaths[0]);
+  return n;
 });
 /** Opens an Excel workbook or a CSV file you pick, for Docs to turn into sheets. */
 ipcMain.handle('docs:import', async (e) => {
