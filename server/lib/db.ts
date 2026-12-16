@@ -76,6 +76,12 @@ export async function noteById(userId: string, id: string): Promise<CloudNote | 
 export type FreeKind = 'notes' | 'ask' | 'transcribe' | 'day';
 
 /** Takes one of this month's free `kind` for a user without Pro. False when they've used them all. */
+/** Uses one of today's `kind` calls if any are left under `cap` (the daily spend cap). */
+export async function useDaily(userId: string, kind: FreeKind, cap: number): Promise<boolean> {
+  const ok = await rest<boolean>('rpc/use_daily', { method: 'POST', body: JSON.stringify({ p_user: userId, p_kind: kind, p_cap: cap }) });
+  return ok === true;
+}
+
 export async function useFree(userId: string, kind: FreeKind, cap: number): Promise<boolean> {
   const ok = await rest<boolean>('rpc/use_free', { method: 'POST', body: JSON.stringify({ p_user: userId, p_kind: kind, p_cap: cap }) });
   return ok === true;
@@ -238,6 +244,27 @@ export async function memberPushTokens(teamId: string, exceptUser: string | null
   if (!ids.length) return [];
   const rows = await rest<{ token: string }[]>(`push_tokens?user_id=in.(${ids.map(encodeURIComponent).join(',')})&select=token`);
   return [...new Set((rows ?? []).map((r) => r.token))];
+}
+
+/** Every device of these people. */
+export async function userPushTokens(userIds: string[]): Promise<string[]> {
+  if (!userIds.length) return [];
+  const rows = await rest<{ token: string }[]>(`push_tokens?user_id=in.(${userIds.map(encodeURIComponent).join(',')})&select=token`);
+  return [...new Set((rows ?? []).map((r) => r.token))];
+}
+
+/** The people who hear about reports (app_admins). */
+export async function adminIds(): Promise<string[]> {
+  const rows = await rest<{ user_id: string }[]>('app_admins?select=user_id');
+  return (rows ?? []).map((r) => r.user_id);
+}
+
+export type ReportRow = { id: string; reporter: string; reason: string; body_snapshot: string | null; reported_agent: string | null; created_at: string };
+
+/** One report on a message, to tell the admins about it. */
+export async function contentReport(id: string): Promise<ReportRow | null> {
+  const rows = await rest<ReportRow[]>(`content_reports?id=eq.${encodeURIComponent(id)}&select=id,reporter,reason,body_snapshot,reported_agent,created_at&limit=1`);
+  return rows?.[0] ?? null;
 }
 
 export async function dropPushTokens(tokens: string[]): Promise<void> {

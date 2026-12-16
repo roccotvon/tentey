@@ -244,6 +244,23 @@ export async function callAgent(teamId: string, messageId: string, opts: { agent
   await postJson('/api/agent', { teamId, messageId, agent: opts.agent, timezone: timezone(), ...(about ? { about: about.slice(0, 280) } : {}) }, 305_000);
 }
 
+/** Tells Tentey's admins about a report you just filed, so it's dealt with within a day. Best effort. */
+export function notifyReport(reportId: string): void {
+  void postJson('/api/notify', { reportId }, 15_000).catch(() => {});
+}
+
+let features: Promise<Record<string, boolean>> | null = null;
+/** Whether the server has `name` set up (e.g. 'texting'). Asked once per app run; false if unreachable. */
+export function serverHas(name: string): Promise<boolean> {
+  features ??= cloudAvailable()
+    ? fetch(`${base()}/api/health`, { signal: AbortSignal.timeout(8_000) })
+        .then((r) => r.json() as Promise<{ configured?: Record<string, boolean> }>)
+        .then((b) => b.configured ?? {})
+        .catch(() => ((features = null), {}))
+    : Promise.resolve({});
+  return features.then((f) => f[name] === true);
+}
+
 /** Tells the rest of the team about a message you just posted (a push to their phones). Best effort. */
 export function notifyTeam(teamId: string, messageId: string): void {
   void postJson('/api/notify', { teamId, messageId }, 15_000).catch(() => {});
@@ -254,6 +271,7 @@ export function explain(e: unknown): string {
   const status = e instanceof CloudError ? e.status : 0;
   if (status === 401) return 'Sign in (Settings) so Tentey can write this up.';
   if (status === 402) return 'Tentey couldn’t write this up just now. Your audio is kept, so it will try again.';
+  if (status === 429 && e instanceof CloudError && e.code === 'daily') return 'You’ve reached today’s limit for this. It resets tomorrow.';
   if (status === 429) return 'Tentey is getting a lot of requests. Try again in a minute.';
   if (status === 413) return 'That part of the recording was too big to send.';
   if (status === 0) return 'Couldn’t reach Tentey’s server. Check your connection and try again.';

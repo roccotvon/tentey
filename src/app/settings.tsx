@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Linking, View } from 'react-native';
 
 import { Button, Group, PageHeader, Row, Segmented, SheetScreen, T, Toggle } from '@/components/ui';
@@ -14,7 +14,7 @@ import { pickShare } from '@/components/calendar/FindTimeSharing';
 import { SHARE_LABEL } from '@/services/freeBusy';
 import { useCalendar, useCalendarsOn } from '@/services/calendar';
 import { notifyPermission } from '@/services/notify';
-import { AI_DISCLOSURE } from '@/services/cloud';
+import { AI_DISCLOSURE, serverHas } from '@/services/cloud';
 import { phoneLinkCode, phoneLinkStatus, phoneUnlink } from '@/services/social';
 import { useChat, useNotes, useSegments } from '@/state/notes';
 import { useSettings, type ThemePref } from '@/state/settings';
@@ -23,6 +23,15 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { alert, menu } from '@/lib/dialog';
 
 const TEXT_NUMBER = process.env.EXPO_PUBLIC_SENDBLUE_NUMBER ?? '';
+
+/** "Text Tentey" only shows once texting is set up on the server. */
+function TextAgainIfReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void serverHas('texting').then(setReady);
+  }, []);
+  return ready ? <TextAgain /> : null;
+}
 
 function TextAgain() {
   const { colors } = useTheme();
@@ -185,7 +194,7 @@ export default function Settings() {
         </Group>
       ) : null}
 
-      {user ? <TextAgain /> : null}
+      {user ? <TextAgainIfReady /> : null}
 
 
       <Group title="Appearance" index={5}>

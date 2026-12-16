@@ -4,7 +4,7 @@
  * rate limit. There are no guest sessions: every Tentey endpoint takes a signed-in account with an active `pro` entitlement.
  */
 
-import { dbReady, useFree, type FreeKind } from './db.js';
+import { dbReady, useDaily, useFree, type FreeKind } from './db.js';
 import { entitlement } from './entitlement.js';
 
 export function env(name: string): string | undefined {
@@ -163,6 +163,19 @@ export async function freeAllowed(userId: string, kind: FreeKind): Promise<boole
   }
 }
 
+/**
+ * The daily spend cap: how many AI calls of each kind one account can make in a UTC day. Far above
+ * normal use (transcribe is one call per 3 minutes of audio, so 400 is 20 hours); it stops a runaway
+ * script or a stolen session from running up the AI bill. Override with DAILY_<KIND> (e.g. DAILY_ASK).
+ */
+const DAILY_CAPS: Record<FreeKind, number> = { notes: 150, ask: 400, transcribe: 400, day: 40 };
+
+export function dailyCap(kind: FreeKind): number {
+  const raw = env(`DAILY_${kind.toUpperCase()}`);
+  const n = Number(raw);
+  return raw && Number.isFinite(n) && n >= 0 ? n : DAILY_CAPS[kind];
+}
+
 export async function guard(request: Request, perMinute = 20, opts: { paid?: boolean; free?: FreeKind } = {}): Promise<Response | null> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(request) });
   if (request.method !== 'POST') return json(request, 405, { error: 'Method not allowed' }, { Allow: 'POST, OPTIONS' });
@@ -189,6 +202,16 @@ export async function guard(request: Request, perMinute = 20, opts: { paid?: boo
   const limit = Number(env('RATE_LIMIT_PER_MINUTE')) || perMinute;
   if (overLimit(`${new URL(request.url).pathname}:${session.id}`, limit)) {
     return json(request, 429, { error: 'Slow down' }, { 'Retry-After': '60' });
+  }
+
+  // The daily cap. If the count can't be reached the call goes ahead: a database hiccup shouldn't
+  // stop someone's meeting from being written up.
+  if (opts.free && session.id !== 'local' && dbReady()) {
+    const ok = await useDaily(session.id, opts.free, dailyCap(opts.free)).catch((error: unknown) => {
+      console.warn('daily cap check failed', error instanceof Error ? error.message : error);
+      return true;
+    });
+    if (!ok) return json(request, 429, { error: 'Daily limit reached', code: 'daily', kind: opts.free }, { 'Retry-After': '3600' });
   }
   return null;
 }

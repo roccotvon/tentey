@@ -9,6 +9,7 @@
 import { z } from 'zod';
 
 import { brainFailure, brainModel, brainReady, think } from '../lib/brain.js';
+import { sendblueReady } from '../lib/sendblue.js';
 import { corsHeaders, env, json, overLimit } from '../lib/http.js';
 
 export const config = { maxDuration: 30 };
@@ -40,6 +41,8 @@ async function handle(request: Request): Promise<Response> {
       anthropic: Boolean(env('ANTHROPIC_API_KEY')),
       provider: env('ANTHROPIC_API_KEY') && env('BRAIN_PROVIDER') !== 'xai' ? 'anthropic' : 'xai',
       revenuecat: Boolean(env('REVENUECAT_SECRET_KEY')),
+      // The app shows "Text Tentey" only when this is on.
+      texting: sendblueReady() && Boolean(env('SENDBLUE_FROM_NUMBER')),
     },
   });
 }

@@ -12,7 +12,7 @@ import { useSettings } from '@/state/settings';
 import { supabase } from './auth';
 import { skillName } from '@/features/skills/skills';
 
-import { callAgent, mergeIfSame, notifyTeam } from './cloud';
+import { callAgent, mergeIfSame, notifyReport, notifyTeam } from './cloud';
 
 /**
  * People and Teams. Everyone has an @username; a Team is a group of people who share notes and
@@ -765,9 +765,10 @@ export type ReportReason = 'spam' | 'harassment' | 'inappropriate' | 'other';
 
 /** Files a report on a message. The server copies what was said and who said it. */
 export async function reportMessage(messageId: string, reason: ReportReason): Promise<void> {
-  const { error } = await supabase.from('content_reports').insert({ message_id: messageId, reason });
+  const { data, error } = await supabase.from('content_reports').insert({ message_id: messageId, reason }).select('id').single();
   if (error) throw new Error('Couldn’t send the report. Try again.');
   hidden.setState((s) => ({ ids: new Set(s.ids).add(messageId) }));
+  if (data?.id) notifyReport(data.id as string);
 }
 
 /** Messages you reported: hidden from you straight away. */
@@ -777,8 +778,14 @@ export const hidden = create<{ ids: Set<string> }>()(() => ({ ids: new Set() }))
 export const blocks = create<{ ids: Set<string>; loaded: boolean }>()(() => ({ ids: new Set(), loaded: false }));
 
 export async function loadBlocks(): Promise<void> {
-  const { data } = await supabase.from('user_blocks').select('blocked');
+  const [{ data }, { data: reported }] = await Promise.all([
+    supabase.from('user_blocks').select('blocked'),
+    // Messages you reported stay hidden from you on every device, not just until the app restarts.
+    supabase.from('content_reports').select('message_id').not('message_id', 'is', null),
+  ]);
   blocks.setState({ ids: new Set((data ?? []).map((r: { blocked: string }) => r.blocked)), loaded: true });
+  const ids = (reported ?? []).map((r: { message_id: string }) => r.message_id);
+  if (ids.length) hidden.setState((s) => ({ ids: new Set([...s.ids, ...ids]) }));
 }
 
 export async function blockUser(id: string): Promise<void> {
