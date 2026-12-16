@@ -49,7 +49,7 @@ export default function NewMessage() {
           autoFocus
           autoCapitalize="none"
           autoCorrect={false}
-          style={[inputType.body, { flex: 1, color: colors.text, paddingVertical: 12 }]}
+          style={[inputType.body, styles.input, { color: colors.text }]}
         />
       </View>
       {found.length ? (
@@ -71,7 +71,7 @@ export default function NewMessage() {
           ))}
         </View>
       ) : (
-        <T variant="footnote" tone="tertiary" style={{ paddingHorizontal: 4 }}>
+        <T variant="footnote" tone="tertiary" style={styles.hint}>
           {query.trim().length >= 2 ? 'No one by that username yet.' : 'Type their @username. Tentey joins every chat, so you can ask it things together.'}
         </T>
       )}
@@ -80,6 +80,9 @@ export default function NewMessage() {
 }
 
 const styles = StyleSheet.create({
-  field: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 14 },
+  // One height for every @username box (as on Add people), text centred beside the @.
+  field: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 52, borderRadius: 14, paddingHorizontal: 16 },
+  input: { flex: 1, height: '100%', paddingVertical: 0 },
+  hint: { paddingHorizontal: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
 });
