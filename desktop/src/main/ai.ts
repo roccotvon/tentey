@@ -67,3 +67,58 @@ export async function writeNotes(body: unknown, token: string): Promise<unknown>
   if (!res.ok) await failed(res, 'Notes');
   return res.json().catch(() => null);
 }
+
+/**
+ * A question for Ask, streamed: `onText` hears the answer so far as it's written (the server's
+ * Server-Sent Events), and the result is the final answer with the ids of the notes it used.
+ */
+export async function ask(body: unknown, token: string, onText: (soFar: string) => void): Promise<{ answer: string; cites: string[] }> {
+  if (!aiConfigured()) throw new AiError(0, 'This build has no AI server');
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/ask`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(125_000),
+    });
+  } catch {
+    throw new AiError(0, 'Could not reach the server');
+  }
+  if (!res.ok) await failed(res, 'Ask');
+  const type = res.headers.get('content-type') ?? '';
+  if (!type.includes('text/event-stream') || !res.body) {
+    const raw = (await res.json().catch(() => null)) as { answer?: string; cites?: string[]; ask?: { answer?: string; cites?: string[] } } | null;
+    const out = raw?.ask ?? raw;
+    if (!out || typeof out.answer !== 'string') throw new AiError(502, 'The answer came back in the wrong shape');
+    return { answer: out.answer, cites: Array.isArray(out.cites) ? out.cites : [] };
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let soFar = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut: number;
+    while ((cut = buffer.indexOf('\n\n')) >= 0) {
+      const chunk = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      const line = chunk.split('\n').find((l) => l.startsWith('data:'));
+      if (!line) continue;
+      let ev: { type?: string; text?: string; answer?: string; cites?: string[]; code?: string; error?: string };
+      try {
+        ev = JSON.parse(line.slice(5).trim());
+      } catch {
+        continue;
+      }
+      if (ev.type === 'delta' && ev.text) onText((soFar += ev.text));
+      else if (ev.type === 'reset') onText((soFar = ''));
+      else if (ev.type === 'done') return { answer: ev.answer ?? soFar, cites: Array.isArray(ev.cites) ? ev.cites : [] };
+      else if (ev.type === 'error') throw new AiError(502, ev.error ?? 'Ask failed', ev.code);
+    }
+  }
+  if (soFar) return { answer: soFar, cites: [] };
+  throw new AiError(502, 'The answer stopped part way');
+}

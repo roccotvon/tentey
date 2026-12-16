@@ -30,6 +30,15 @@ const api = {
       return () => void ipcRenderer.removeListener(channel, listener);
     },
   },
+  ai: {
+    /** Ask about your notes; `onText` hears the answer as it's written. Same server as the phone. */
+    ask: (body: unknown, token: string, onText: (soFar: string) => void): Promise<AiResult<{ answer: string; cites: string[] }>> => {
+      const id = Math.random().toString(36).slice(2);
+      const listener = (_e: IpcRendererEvent, m: { id: string; text: string }) => m.id === id && onText(m.text);
+      ipcRenderer.on('ai:ask-text', listener);
+      return ipcRenderer.invoke('ai:ask', id, body, token).finally(() => ipcRenderer.removeListener('ai:ask-text', listener));
+    },
+  },
   auth: {
     /** Starts the local page sign-in returns to; null if it can't (the port is taken). */
     redirect: (): Promise<string | null> => ipcRenderer.invoke('auth:redirect'),

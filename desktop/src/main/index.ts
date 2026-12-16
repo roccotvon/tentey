@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
 
-import { AiError, transcribe, writeNotes } from './ai';
+import { AiError, ask, transcribe, writeNotes } from './ai';
 import { listenForAuth } from './auth-callback';
 import { allowSystemAudio, createNotetaker, type NotetakerPrefs } from './notetaker';
 import { secure } from './secure';
@@ -156,6 +156,9 @@ const aiCall = async <T>(work: () => Promise<T>) => {
   }
 };
 ipcMain.handle('ai:transcribe', (_e, audio: ArrayBuffer, mime: string, token: string) => aiCall(() => transcribe(audio, mime, token)));
+ipcMain.handle('ai:ask', (e, id: string, body: unknown, token: string) =>
+  aiCall(() => ask(body, token, (soFar) => !e.sender.isDestroyed() && e.sender.send('ai:ask-text', { id, text: soFar }))),
+);
 ipcMain.handle('ai:notes', (_e, body: unknown, token: string) => aiCall(() => writeNotes(body, token)));
 ipcMain.handle('system:info', () => ({ platform: process.platform, version: app.getVersion() }));
 ipcMain.on('system:open', (_e, url: string) => {
