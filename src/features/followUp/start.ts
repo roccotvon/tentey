@@ -10,6 +10,19 @@ const offer = (): MailProvider | null => (mailReady('google') ? 'google' : mailR
 export const hasMail = () => Object.keys(useMail.getState().accounts).length > 0;
 
 /**
+ * The "send it once it's written" go-ahead. It lives here in memory, never in the route, so a link
+ * from outside the app (tentey://compose?...) can open a draft but can never send one by itself.
+ */
+let armed: { noteId: string; at: number } | null = null;
+
+/** True once, for the compose screen this flow just opened for `noteId`. */
+export function takeAutosend(noteId: string | undefined): boolean {
+  const a = armed;
+  armed = null;
+  return Boolean(a && noteId && a.noteId === noteId && Date.now() - a.at < 15_000);
+}
+
+/**
  * "Send the follow-up". With an email account connected, opens the email Tentey wrote. Without
  * one, asks to connect Gmail first, then carries on and sends it once it's written and has who
  * it's to (with a few seconds to cancel). Follow-ups only go from your own connected account.
@@ -31,7 +44,8 @@ export async function startFollowUp(noteId: string, extra: Record<string, string
   try {
     const email = await connectMail(p);
     if (!email) return;
-    router.push({ pathname: '/compose', params: { noteId, autosend: '1', ...extra } });
+    armed = { noteId, at: Date.now() };
+    router.push({ pathname: '/compose', params: { ...extra, noteId } });
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Couldn’t connect', { tone: 'warn' });
   }

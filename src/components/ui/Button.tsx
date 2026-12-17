@@ -39,6 +39,8 @@ export function Button({ label, variant = 'primary', size = 'lg', icon, trailing
   return (
     <PressableScale
       accessibilityLabel={label}
+      // The small button is 38 points: reach 44 to touch without changing how it looks.
+      hitSlop={size === 'sm' ? { top: 4, bottom: 4 } : undefined}
       {...rest}
       style={[
         styles.base,

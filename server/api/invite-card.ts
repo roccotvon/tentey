@@ -32,7 +32,8 @@ async function handle(request: Request): Promise<Response> {
   const people = team && team.members > 0 ? `${team.members} ${team.members === 1 ? 'person' : 'people'} on Tentey` : 'On Tentey';
   const site = 'https://tentey.com';
 
-  const avatar = team?.photo
+  // Only an inline JPEG (what the app uploads): never a URL the server would go and fetch.
+  const avatar = team?.photo?.startsWith('data:image/jpeg;base64,')
     ? h('img', { src: team.photo, width: 200, height: 200, style: { borderRadius: 52, objectFit: 'cover' } })
     : h('div', { style: { width: 200, height: 200, borderRadius: 52, background: '#EDEDE8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 84, fontWeight: 600, color: '#111110' } }, team ? initials(team.name) : 'T');
 

@@ -18,7 +18,7 @@ import type { z } from 'zod';
 
 import { agentContext, AgentDraft, agentPrompt, AgentRequest, calledAgent, threadText } from '../lib/agents.js';
 import { brainFailure, brainReady, think } from '../lib/brain.js';
-import { addTeamSkill, channelName, dbReady, displayNames, isTeamMember, postAgentMessage, postAgentReaction, removeAgentReaction, teamInfo, teamMessage, teamThread } from '../lib/db.js';
+import { addTeamSkill, channelName, dbReady, displayNames, dmBlocked, isTeamMember, postAgentMessage, postAgentReaction, removeAgentReaction, teamInfo, teamMessage, teamThread } from '../lib/db.js';
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { pushToTeam } from '../lib/push.js';
 import { roster, teamSkills, type Skill } from '../lib/skills.js';
@@ -52,6 +52,9 @@ async function answer(request: Request): Promise<Response> {
   const caller = await teamMessage(teamId, messageId);
   // Only a person's own message can call a skill; skills only reach each other through a handoff.
   if (!caller || caller.author !== session.id) return json(request, 404, { error: 'Message not found' });
+  // A skill answers a message just sent, not one replayed later, and never into a DM with a block.
+  if (Date.now() - Date.parse(caller.created_at) > 10 * 60_000) return json(request, 409, { error: 'That message is too old to answer. Ask again.' });
+  if (await dmBlocked(teamId)) return json(request, 403, { error: 'You can’t message them' });
   const skills = (await teamSkills(teamId)).filter((s) => s.places.includes('chat'));
   const first = read.data.agent ?? calledAgent(caller.body, skills.map((s) => s.slug));
   let skill = skills.find((s) => s.slug === first);

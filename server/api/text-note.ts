@@ -16,7 +16,7 @@ import { recapText } from '../lib/texting.js';
 const Body = z.object({ id: z.string().min(1).max(120) });
 
 async function handle(request: Request): Promise<Response> {
-  const blocked = await guard(request, 10);
+  const blocked = await guard(request, 10, { daily: 'text' });
   if (blocked) return blocked;
   if (!sendblueReady() || !dbReady()) return json(request, 500, { error: 'Texting isn’t set up on the server' });
   const read = await readJson(request, 2_000, Body);

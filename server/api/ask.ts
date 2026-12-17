@@ -21,7 +21,8 @@ import { corsHeaders, guard, json, readJson } from '../lib/http.js';
 
 export const config = { maxDuration: 120 };
 
-const MAX_BODY = 1_500_000;
+// The app sends at most 32 note briefs and 12 turns (about 600k characters at the very most).
+const MAX_BODY = 700_000;
 
 async function handle(request: Request): Promise<Response> {
   const blocked = await guard(request, 20, { free: 'ask' });

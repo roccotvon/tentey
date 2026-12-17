@@ -7,6 +7,7 @@ import { Button, Chip, PageHeader, PressableScale, SheetScreen, T, TextField, To
 import { CalendarDays, Mail, Sparkles } from '@/components/ui/icons';
 import { addDays, fromDateKey, toDateKey } from '@/lib/time';
 import { addEvent, lastPlacement } from '@/services/calendar';
+import { takeAutosend } from '@/features/followUp/start';
 import { draftEmail, explain } from '@/services/cloud';
 import { connectMail, loadMailAccounts, mailReady, parseAddresses, providerName, sendEmail, useMail, type MailProvider } from '@/services/mail';
 import { suggestContacts, useContacts } from '@/state/contacts';
@@ -32,7 +33,9 @@ function nextSlot(): Date {
 }
 
 export default function Compose() {
-  const params = useLocalSearchParams<{ noteId?: string; to?: string; subject?: string; body?: string; invite?: string; autosend?: string }>();
+  const params = useLocalSearchParams<{ noteId?: string; to?: string; subject?: string; body?: string; invite?: string }>();
+  // Only the in-app follow-up flow can ask for the countdown send; a link can't (see takeAutosend).
+  const [autosend] = useState(() => takeAutosend(params.noteId));
   const { colors } = useTheme();
   const note = useNotes((s) => (params.noteId ? s.notes.find((n) => n.id === params.noteId) : undefined));
   const updateNote = useNotes((s) => s.update);
@@ -162,11 +165,11 @@ export default function Compose() {
   const autoTried = useRef(false);
   const ready = Boolean(from && accounts[from] && parseAddresses(to).length && subject.trim() && body.trim());
   useEffect(() => {
-    if (params.autosend !== '1' || autoTried.current || drafting || !aiTried || !body.trim()) return;
+    if (!autosend || autoTried.current || drafting || !aiTried || !body.trim()) return;
     autoTried.current = true;
     if (ready) setCountdown(5);
     else toast('Written. Add who it’s to, then send.');
-  }, [params.autosend, drafting, aiTried, body, ready]);
+  }, [autosend, drafting, aiTried, body, ready]);
   useEffect(() => {
     if (countdown === null) return;
     if (countdown === 0) {

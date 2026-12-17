@@ -4,7 +4,7 @@
  * rate limit. There are no guest sessions: every Tentey endpoint takes a signed-in account with an active `pro` entitlement.
  */
 
-import { dbReady, useDaily, useFree, type FreeKind } from './db.js';
+import { dbReady, useDaily, useFree, useGlobal, type DailyKind, type FreeKind } from './db.js';
 import { entitlement } from './entitlement.js';
 
 export function env(name: string): string | undefined {
@@ -168,15 +168,26 @@ export async function freeAllowed(userId: string, kind: FreeKind): Promise<boole
  * normal use (transcribe is one call per 3 minutes of audio, so 400 is 20 hours); it stops a runaway
  * script or a stolen session from running up the AI bill. Override with DAILY_<KIND> (e.g. DAILY_ASK).
  */
-const DAILY_CAPS: Record<FreeKind, number> = { notes: 150, ask: 400, transcribe: 400, day: 40 };
+const DAILY_CAPS: Record<DailyKind, number> = { notes: 150, ask: 200, transcribe: 400, day: 40, text: 60, notify: 500 };
 
-export function dailyCap(kind: FreeKind): number {
+export function dailyCap(kind: DailyKind): number {
   const raw = env(`DAILY_${kind.toUpperCase()}`);
   const n = Number(raw);
   return raw && Number.isFinite(n) && n >= 0 ? n : DAILY_CAPS[kind];
 }
 
-export async function guard(request: Request, perMinute = 20, opts: { paid?: boolean; free?: FreeKind } = {}): Promise<Response | null> {
+/**
+ * The budget for the whole service: text-model calls (Ask, notes, day, skills, email drafts) across
+ * every account in a UTC day. Per-account caps stop one account; this stops a crowd of new ones.
+ * Override with GLOBAL_DAILY_AI. Transcription is cheap and isn't counted here.
+ */
+export function globalCap(): number {
+  const raw = env('GLOBAL_DAILY_AI');
+  const n = Number(raw);
+  return raw && Number.isFinite(n) && n >= 0 ? n : 20_000;
+}
+
+export async function guard(request: Request, perMinute = 20, opts: { paid?: boolean; free?: FreeKind; daily?: 'text' | 'notify' } = {}): Promise<Response | null> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(request) });
   if (request.method !== 'POST') return json(request, 405, { error: 'Method not allowed' }, { Allow: 'POST, OPTIONS' });
 
@@ -206,12 +217,19 @@ export async function guard(request: Request, perMinute = 20, opts: { paid?: boo
 
   // The daily cap. If the count can't be reached the call goes ahead: a database hiccup shouldn't
   // stop someone's meeting from being written up.
-  if (opts.free && session.id !== 'local' && dbReady()) {
-    const ok = await useDaily(session.id, opts.free, dailyCap(opts.free)).catch((error: unknown) => {
+  const kind: DailyKind | undefined = opts.free ?? opts.daily;
+  if (kind && session.id !== 'local' && dbReady()) {
+    const ok = await useDaily(session.id, kind, dailyCap(kind)).catch((error: unknown) => {
       console.warn('daily cap check failed', error instanceof Error ? error.message : error);
       return true;
     });
-    if (!ok) return json(request, 429, { error: 'Daily limit reached', code: 'daily', kind: opts.free }, { 'Retry-After': '3600' });
+    if (!ok) return json(request, 429, { error: 'Daily limit reached', code: 'daily', kind }, { 'Retry-After': '3600' });
+  }
+  // The service-wide budget, for text-model calls. Before the spend-caps upgrade the function
+  // doesn't exist and the call goes ahead, like the per-account check.
+  if (opts.free && opts.free !== 'transcribe' && session.id !== 'local' && dbReady()) {
+    const ok = await useGlobal(globalCap()).catch(() => true);
+    if (!ok) return json(request, 503, { error: 'Tentey is very busy today. Try again later.', code: 'busy' }, { 'Retry-After': '3600' });
   }
   return null;
 }

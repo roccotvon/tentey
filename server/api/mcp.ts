@@ -172,14 +172,19 @@ async function handle(request: Request): Promise<Response> {
   if (!user) return json(request, 401, { error: 'That connector key was replaced or revoked. Make a new one in Tentey › Settings.' });
   if (overLimit(`mcp:${user}`, 60)) return json(request, 429, { error: 'Slow down' }, { 'Retry-After': '60' });
 
+  // A connector sends one call or a small batch: cap both so one request can't fan out into thousands of reads.
+  if (Number(request.headers.get('content-length') ?? 0) > 64_000) return json(request, 413, { error: 'Request too large' });
   let body: unknown;
   try {
-    body = await request.json();
+    const text = await request.text();
+    if (text.length > 64_000) return json(request, 413, { error: 'Request too large' });
+    body = JSON.parse(text);
   } catch {
     return json(request, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
   }
   const batch = Array.isArray(body);
   const messages: unknown[] = batch ? (body as unknown[]) : [body];
+  if (messages.length > 10) return json(request, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Send at most 10 calls at once' } });
   const replies = (await Promise.all(messages.map((m) => answer(user, (m ?? {}) as Rpc)))).filter((r): r is object => r !== null);
   if (!replies.length) return new Response(null, { status: 202, headers });
   return json(request, 200, batch ? replies : replies[0]);

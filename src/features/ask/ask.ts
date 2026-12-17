@@ -99,6 +99,10 @@ async function teamContext(teamId: string): Promise<BriefNote[]> {
   return chat.length ? [...shared, { id: `team-chat-${teamId}`, title: 'Recent team chat', summary: '', bullets: chat, startedAt: new Date().toISOString() }] : shared;
 }
 
+/** Their own message asks for something on the calendar, or says yes to Tentey offering it. */
+const ASKED_TO_SCHEDULE =
+  /\b(add|schedule|book|put|set ?up|calendar|plan|block|invite|remind|meet|meeting|lunch|dinner|call|appointment)\b|^\s*(yes|yeah|yep|sure|ok(ay)?|please|do it|go ahead|sounds good)\b/i;
+
 /** Texts Tentey. A shared note (`noteId`) always goes along as context, and is enough on its own. */
 export async function sendQuestion(question: string, opts: { noteId?: string } = {}): Promise<void> {
   const scope = useAskScope.getState();
@@ -142,7 +146,9 @@ export async function sendQuestion(question: string, opts: { noteId?: string } =
     });
     useChat.getState().update(replyId, { text: res.answer.trim(), cites: res.cites, pending: false });
     // "Add lunch with Jack Friday at 1": Tentey puts it on their calendar and shows it under the reply.
-    if (res.events.length) {
+    // Only when their own words asked for it: text inside a note or a teammate's share can't put
+    // something on their calendar.
+    if (res.events.length && ASKED_TO_SCHEDULE.test(typed)) {
       const added: AddedEvent[] = [];
       for (const e of res.events) {
         const start = Date.parse(e.start);

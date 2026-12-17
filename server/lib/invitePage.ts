@@ -8,7 +8,13 @@ import type { InviteTeam } from './db.js';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
-export function invitePage(code: string, team: InviteTeam | null, api: string): string {
+/** Invite codes are letters and digits; anything else never goes into a link on this page. */
+const validCode = (code: string) => /^[A-Za-z0-9]{6,32}$/.test(code);
+
+export function invitePage(rawCode: string, team: InviteTeam | null, api: string): string {
+  const ok = validCode(rawCode);
+  const code = ok ? rawCode : '';
+  if (!ok) team = null;
   const title = team ? `Join ${team.name} on Tentey` : 'Join a team on Tentey';
   const people = team && team.members > 0 ? `${team.members} ${team.members === 1 ? 'person' : 'people'}` : '';
   const description = team
@@ -51,7 +57,7 @@ export function invitePage(code: string, team: InviteTeam | null, api: string): 
       <h1>${heading}</h1>
       <p class="sub">${esc(team ? `${people ? `${people} on Tentey. ` : ''}Share meeting notes, talk them through, and call agents into the chat.` : 'This invite link was reset or is no longer valid. Ask for a new one.')}</p>
       <div class="cta">
-        <a class="pill pill-ink pill-lg" href="tentey://join/${esc(code)}">Open in Tentey</a>
+        ${ok ? `<a class="pill pill-ink pill-lg" href="tentey://join/${esc(code)}">Open in Tentey</a>` : ''}
         <a class="fine" href="mailto:roccos@provarion.ai?subject=Tentey%20beta" style="text-decoration:underline;text-underline-offset:3px">Don't have it yet? Join the iPhone beta</a>
       </div>
     </div>

@@ -77,8 +77,17 @@ export type FreeKind = 'notes' | 'ask' | 'transcribe' | 'day';
 
 /** Takes one of this month's free `kind` for a user without Pro. False when they've used them all. */
 /** Uses one of today's `kind` calls if any are left under `cap` (the daily spend cap). */
-export async function useDaily(userId: string, kind: FreeKind, cap: number): Promise<boolean> {
+export async function useDaily(userId: string, kind: DailyKind, cap: number): Promise<boolean> {
   const ok = await rest<boolean>('rpc/use_daily', { method: 'POST', body: JSON.stringify({ p_user: userId, p_kind: kind, p_cap: cap }) });
+  return ok === true;
+}
+
+/** What one account's daily cap counts: the AI kinds, plus texts to yourself and team pushes. */
+export type DailyKind = FreeKind | 'text' | 'notify';
+
+/** Uses one of today's AI calls for the whole service, if any are left under `cap`. */
+export async function useGlobal(cap: number): Promise<boolean> {
+  const ok = await rest<boolean>('rpc/use_global', { method: 'POST', body: JSON.stringify({ p_kind: 'ai', p_cap: cap }) });
   return ok === true;
 }
 
@@ -270,6 +279,11 @@ export async function contentReport(id: string): Promise<ReportRow | null> {
 export async function dropPushTokens(tokens: string[]): Promise<void> {
   if (!tokens.length) return;
   await rest(`push_tokens?token=in.(${tokens.map((t) => `"${encodeURIComponent(t)}"`).join(',')})`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+}
+
+/** Whether either person in this DM has blocked the other (false for a team chat). */
+export async function dmBlocked(teamId: string): Promise<boolean> {
+  return Boolean(await rest<boolean>('rpc/dm_blocked', { method: 'POST', body: JSON.stringify({ t: teamId }) }));
 }
 
 /** One message, to check who wrote it before telling the team about it. */

@@ -9,7 +9,7 @@
  */
 
 import { brainFailure, brainReady, think } from '../lib/brain.js';
-import { dbReady, displayNames, isTeamMember, postAgentMessage, teamThread } from '../lib/db.js';
+import { dbReady, displayNames, dmBlocked, isTeamMember, postAgentMessage, teamThread } from '../lib/db.js';
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { MERGE_TEAM_PROMPT, MergeDraft, mergedNote, mergeInput, MergeRequest, overlapping } from '../lib/merge.js';
 
@@ -27,6 +27,7 @@ async function handle(request: Request): Promise<Response> {
 
   const session = await verifySession(request);
   if (!session || !(await isTeamMember(teamId, session.id))) return json(request, 403, { error: 'Not in this team' });
+  if (await dmBlocked(teamId)) return json(request, 403, { error: 'You can’t message them' });
 
   const rows = await teamThread(teamId, 120);
   const shared = rows.find((r) => r.id === messageId);

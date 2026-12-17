@@ -22,7 +22,7 @@ const NotifyRequest = z.union([z.object({ teamId: z.string().uuid(), messageId: 
 const REASON: Record<string, string> = { spam: 'Spam', harassment: 'Harassment', inappropriate: 'Inappropriate', other: 'Other' };
 
 async function handle(request: Request): Promise<Response> {
-  const blocked = await guard(request, 30);
+  const blocked = await guard(request, 30, { daily: 'notify' });
   if (blocked) return blocked;
   if (!dbReady()) return json(request, 503, { error: 'Team storage is not configured' });
 

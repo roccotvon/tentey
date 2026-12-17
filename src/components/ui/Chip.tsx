@@ -37,6 +37,8 @@ export function Chip({
     <PressableScale
       haptic="tick"
       onPress={onPress}
+      // A 38-point chip, with room above and below to reach the 44-point touch size.
+      hitSlop={{ top: 4, bottom: 4 }}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: !!selected }}
       accessibilityLabel={label}
