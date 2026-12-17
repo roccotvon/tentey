@@ -13,6 +13,9 @@
  * A meeting stretch is a few minutes of several people talking, so it is transcribed with the
  * voices told apart, numbers and dates written out, and names the app expects spelled right.
  *
+ * A busy (429) or failing (5xx) answer from xAI is tried once more after a short wait, when there's
+ * still time for it inside maxDuration.
+ *
  * The audio is forwarded and dropped: nothing is stored here.
  *
  * Server env:
@@ -24,14 +27,25 @@ import { env, guard, json } from '../lib/http.js';
 import { keyterms } from '../lib/terms.js';
 import { transcribeMeetingWithGrok, transcribeWithGrok, XaiError } from '../lib/xai.js';
 
-// A turn of talking takes a second or two; a few minutes of meeting with voices told apart takes longer.
-export const config = { maxDuration: 60 };
+// A turn of talking takes a second or two; a few minutes of meeting with voices told apart takes
+// longer, and a busy xAI gets one more try. The app waits 90 s.
+export const config = { maxDuration: 85 };
+
+/** Wait before the second try. */
+const RETRY_WAIT_MS = 1_500;
+/** Only try again if this much of the function's time is left (the meeting call can take up to 50 s). */
+const RETRY_NEEDS_MS = 52_000;
+const LIMIT_MS = config.maxDuration * 1000;
+
+/** Worth one more try: xAI was busy or broke, not a problem with the recording itself. */
+const transient = (error: unknown) => error instanceof XaiError && (error.status === 429 || error.status >= 500);
 
 /** Vercel caps request bodies at 4.5 MB; 45 s of 16 kHz mono WAV is about 1.4 MB. */
 const MAX_BYTES = 4 * 1024 * 1024;
 const ALLOWED_TYPES = /^audio\/(wav|x-wav|wave|mpeg|mp3|mp4|m4a|x-m4a|aac|webm|ogg|flac)$/;
 
 async function handle(request: Request): Promise<Response> {
+  const started = Date.now();
   const meetingAsked = (request.headers.get('x-mode') ?? '').toLowerCase() === 'meeting';
   const blocked = await guard(request, 20, { free: 'transcribe' });
   if (blocked) return blocked;
@@ -81,9 +95,16 @@ async function handle(request: Request): Promise<Response> {
 
   // Whole terms only, within what xAI takes (see lib/terms.ts).
   const expect = keyterms(hint, meeting ? 2000 : 600);
+  const once = async () => (meeting ? await transcribeMeetingWithGrok(file, name, expect, xaiKey) : { text: await transcribeWithGrok(file, name, expect, xaiKey) });
   try {
-    if (meeting) return json(request, 200, await transcribeMeetingWithGrok(file, name, expect, xaiKey));
-    return json(request, 200, { text: await transcribeWithGrok(file, name, expect, xaiKey) });
+    try {
+      return json(request, 200, await once());
+    } catch (error) {
+      if (!transient(error) || LIMIT_MS - (Date.now() - started) - RETRY_WAIT_MS < RETRY_NEEDS_MS) throw error;
+      console.warn(`xAI transcription ${(error as XaiError).status}, trying once more`);
+      await new Promise((r) => setTimeout(r, RETRY_WAIT_MS));
+      return json(request, 200, await once());
+    }
   } catch (error) {
     const status = error instanceof XaiError ? error.status : 0;
     console.error(`xAI transcription ${status}: ${error instanceof Error ? error.message : ''}`);

@@ -4,9 +4,9 @@ import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { Button, T, TextField } from '@/components/ui';
-import { AppleLogo, GitHubLogo, GoogleLogo } from '@/components/brand/ProviderLogos';
+import { AppleLogo, GoogleLogo } from '@/components/brand/ProviderLogos';
 import { config } from '@/lib/config';
-import { appleSignInAvailable, sendEmailCode, signInWithApple, signInWithGitHub, signInWithGoogle, verifyEmailCode } from '@/services/auth';
+import { appleSignInAvailable, sendEmailCode, signInWithApple, signInWithGoogle, verifyEmailCode } from '@/services/auth';
 import { myProfile } from '@/services/social';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -127,16 +127,11 @@ export function SignInForm({
           {apple ? (
             <>
               <Button label="Continue with Apple" icon={<AppleLogo color={colors.onAccent} />} disabled={busy} onPress={() => void done(signInWithApple)} />
-              {/* Side by side so the picture above still fits on small iPhones. */}
-              <View style={styles.pair}>
-                <Button label="Google" accessibilityLabel="Continue with Google" icon={<GoogleLogo />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGoogle)} style={styles.half} />
-                <Button label="GitHub" accessibilityLabel="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} style={styles.half} />
-              </View>
+              <Button label="Continue with Google" icon={<GoogleLogo />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGoogle)} />
             </>
           ) : (
             <>
               <Button label="Continue with Google" icon={<GoogleLogo />} disabled={busy} onPress={() => void done(signInWithGoogle)} />
-              <Button label="Continue with GitHub" icon={<GitHubLogo color={colors.text} />} variant="secondary" disabled={busy} onPress={() => void done(signInWithGitHub)} />
             </>
           )}
             </>
@@ -204,8 +199,6 @@ const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 12 },
   heroLeft: { gap: 10 },
   link: { textDecorationLine: 'underline' },
-  pair: { flexDirection: 'row', gap: 10 },
-  half: { flex: 1, paddingHorizontal: 12 },
   split: { flex: 1, justifyContent: 'flex-end', gap: 16 },
   art: { flex: 1, minHeight: 0 },
   // Same height and shape as the buttons around it.

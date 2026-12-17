@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChannelBar } from '@/components/teams/ChannelBar';
 import { Conversation } from '@/components/teams/Conversation';
+import { RequestBar } from '@/components/teams/RequestBar';
 import { PinnedBar } from '@/components/teams/PinnedBar';
 import { shareInvite } from '@/components/teams/invite';
 import { SharedNotesList } from '@/components/teams/SharedNotesList';
@@ -212,6 +213,7 @@ export default function TeamScreen() {
               onPin={pin}
               reactions={reactions}
               onReact={react}
+              footer={team?.pending ? <RequestBar team={team} /> : undefined}
               empty={
                 <View style={styles.empty}>
                   <T variant="footnote" tone="secondary">

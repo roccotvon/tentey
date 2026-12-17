@@ -44,7 +44,13 @@ const EXTRA: Record<OAuthProvider, Record<string, string>> = {
   microsoft: { prompt: 'select_account' },
 };
 
-export const oauthReady = (p: OAuthProvider) => Boolean(clientId(p));
+/**
+ * Whether Tentey offers to connect this provider. Google stays hidden until Google finishes
+ * verifying Tentey's Gmail and Calendar access: before that, Google shows an "unverified app"
+ * warning. Turn it on with EXPO_PUBLIC_GOOGLE_CONNECT=on (an `eas update` is enough). Accounts
+ * already connected keep working either way.
+ */
+export const oauthReady = (p: OAuthProvider) => Boolean(clientId(p)) && (p !== 'google' || process.env.EXPO_PUBLIC_GOOGLE_CONNECT === 'on');
 
 /** Raised when a grant has expired or been revoked: the caller disconnects and asks them to connect again. */
 export class GrantExpired extends Error {}

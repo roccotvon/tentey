@@ -22,7 +22,7 @@ import { haptics } from '@/theme/haptics';
 import type { RecordingProps } from '@/widgets/RecordingActivity';
 
 import { hideRecording, onRecordingAction, showRecording, touchRecording, updateRecording } from './liveActivity';
-import { addSegment, deleteNote, discardAudio, finishNote, resumeUnfinished, startNote, trailingWordless } from './pipeline';
+import { addSegment, deleteNote, discardAudio, finishNote, resumeUnfinished, retryStuck, startNote, storesReady, trailingWordless } from './pipeline';
 
 /**
  * Always-on listening. Switched on, Tentey keeps hearing what's said around the phone (behind other
@@ -34,8 +34,10 @@ import { addSegment, deleteNote, discardAudio, finishNote, resumeUnfinished, sta
  * becomes a handful of notes, one per conversation, rather than one endless one.
  *
  * iOS keeps the recording going with the background-audio mode, but can still take the microphone
- * (a phone call, Siri, another app recording). When Tentey comes back to the front it checks the
- * recorder is really running and picks it back up by itself.
+ * (a phone call, Siri, another app recording). Then what was heard is kept, recording shows as
+ * paused ("Tap to open Tentey"), and Tentey tries to pick the microphone back up: every so often
+ * while it's behind other apps, and straight away when it comes back to the front. A microphone
+ * that keeps "recording" but hands over pure silence counts as taken too.
  *
  * Two ways to run, one recorder:
  *   always  "Listen all day": stays on across launches, splits the day into one note per conversation
@@ -44,7 +46,7 @@ import { addSegment, deleteNote, discardAudio, finishNote, resumeUnfinished, sta
  */
 
 const BACKGROUND = Platform.OS === 'ios';
-/** One segment: about 0.7 MB at 32 kbps, well inside the server's upload limit. */
+/** One segment: about 0.7 MB at 32 kbps, well inside the server's 4 MB upload limit. */
 const SEGMENT_MS = 180_000;
 const POLL_MS = 250;
 /** Louder than this (dBFS) is someone talking, or near enough. Low on purpose: a wrong "quiet" loses audio. */
@@ -54,6 +56,12 @@ const QUIET_SPLIT = 2;
 const KEEP_AWAKE_TAG = 'again-listening';
 /** How often the lock-screen card hears from the app, so it can tell if the app was killed. */
 const HEARTBEAT_MS = 5 * 60_000;
+/** At or below this (dBFS) the microphone hands over nothing at all: digital silence, never a quiet room. */
+const DEAD_DB = -100;
+/** This long of digital silence and the microphone counts as taken. */
+const DEAD_MS = 20_000;
+/** While the microphone is taken and Tentey is behind other apps, how often it tries to pick it back up. */
+const MIC_RETRY_MS = 30_000;
 
 const MODE = {
   allowsRecording: true,
@@ -63,19 +71,19 @@ const MODE = {
 };
 
 /**
- * Clear speech matters more than small files: 24 kHz mono AAC at 64 kbps keeps the consonants that
- * tell names and numbers apart, even across a table. Three minutes is about 1.4 MB (the server takes 4).
+ * 24 kHz mono AAC at 32 kbps is plenty for speech. Three minutes is about 0.7 MB, so even a segment
+ * that couldn't be cut on time for a quarter of an hour stays under the server's 4 MB.
  */
 const OPTIONS: RecordingOptions = {
   extension: '.m4a',
   sampleRate: 24000,
   numberOfChannels: 1,
-  bitRate: 64000,
+  bitRate: 32000,
   isMeteringEnabled: true,
   directory: 'document',
   ios: { outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.HIGH, sampleRate: 24000 },
   android: { outputFormat: 'mpeg4', audioEncoder: 'aac', sampleRate: 24000 },
-  web: { mimeType: 'audio/webm', bitsPerSecond: 64000 },
+  web: { mimeType: 'audio/webm', bitsPerSecond: 32000 },
 };
 
 export type ListenPhase = 'off' | 'starting' | 'listening' | 'paused' | 'stopping';
@@ -148,6 +156,12 @@ class Run {
   private warned = false;
   private written = 0;
   private beat = 0;
+  /** How long the microphone has handed over digital silence. */
+  private deadMs = 0;
+  /** The microphone went silent and was restarted once already: if it goes silent again, stop and say so. */
+  private silentOnce = false;
+  private resuming = false;
+  private retryMicAt = 0;
   private tick: ReturnType<typeof setInterval> | null = null;
   private subs: (() => void)[] = [];
 
@@ -246,6 +260,12 @@ class Run {
       this.beat = 0;
       if (this.phase === 'listening' || this.phase === 'paused') touchRecording(this.card());
     }
+    // The microphone was taken while Tentey is behind other apps: the call or Siri may be over by
+    // now, so try to pick it back up (iOS allows it sometimes; otherwise it waits to be opened).
+    if (BACKGROUND && this.phase === 'paused' && this.needsPrepare && useListener.getState().interrupted && AppState.currentState !== 'active' && Date.now() >= this.retryMicAt) {
+      this.retryMicAt = Date.now() + MIC_RETRY_MS;
+      void this.resume(true);
+    }
     if (this.phase !== 'listening') {
       roomLevel.value = withTiming(0, { duration: POLL_MS });
       return;
@@ -259,10 +279,20 @@ class Run {
     } catch {
       db = undefined;
     }
-    // iOS took the microphone while we were in the background and the recorder stopped itself.
+    // iOS took the microphone (a call, Siri, another app) and the recorder stopped itself.
     if (!recording && !this.rotating) {
-      if (AppState.currentState === 'active') void this.recover();
-      else this.lostMicInBackground();
+      this.micGone();
+      return;
+    }
+    // Or it says it's recording but the microphone hands over nothing at all: taken just the same.
+    if (typeof db === 'number' && db <= DEAD_DB) this.deadMs += POLL_MS;
+    else {
+      this.deadMs = 0;
+      if (typeof db === 'number') this.silentOnce = false;
+    }
+    if (this.deadMs >= DEAD_MS && !this.rotating) {
+      this.deadMs = 0;
+      this.micGone(true);
       return;
     }
     roomLevel.value = withTiming(toLevel(db), { duration: POLL_MS });
@@ -305,7 +335,7 @@ class Run {
     const seconds = Math.round(this.noteMs / 1000);
     this.noteMs = 0;
     this.quietRun = 0;
-    void finishNote(id, seconds);
+    void finishNote(id, seconds, this.mode);
     this.written += 1;
     set({ notes: this.written, openNote: null });
     if (this.phase === 'listening' || this.phase === 'paused') updateRecording(this.card());
@@ -414,7 +444,16 @@ class Run {
   }
 
   async resume(quietly = false) {
-    if (this.phase !== 'paused') return;
+    if (this.phase !== 'paused' || this.resuming) return;
+    this.resuming = true;
+    try {
+      await this.restart(quietly);
+    } finally {
+      this.resuming = false;
+    }
+  }
+
+  private async restart(quietly: boolean) {
     try {
       if (this.needsPrepare) {
         await setAudioModeAsync(MODE);
@@ -439,13 +478,49 @@ class Run {
     if (this.disposed) return;
     this.runStart = Date.now();
     this.segStart = Date.now();
+    this.deadMs = 0;
     if (!quietly) haptics.tick();
     this.go('listening');
   }
 
+  /**
+   * The microphone stopped giving us sound (`silent`: it still "records", but only silence). In front
+   * iOS lets Tentey take it straight back; behind other apps it can't, so recording pauses and says so.
+   */
+  private micGone(silent = false) {
+    if (AppState.currentState !== 'active') {
+      void this.lostMic();
+      return;
+    }
+    if (!silent || !this.silentOnce) {
+      this.silentOnce = silent;
+      void this.recover();
+      return;
+    }
+    // Restarted once and still silent: another app is holding it. Stop clocking time nobody hears.
+    void this.lostMic().then((paused) => {
+      if (paused) alert('Tentey can’t hear anything', 'Another app may be using the microphone. Stop it there, then tap Resume.');
+    });
+  }
+
   /** The recorder stopped under us (a call took the mic). Keep what was captured and start again. */
   private async recover() {
-    if (this.rotating || this.phase !== 'listening') return;
+    if (!(await this.keepWhatWasHeard())) return;
+    await sleep(400);
+    await this.resume(true);
+  }
+
+  /** The mic is gone and can't be taken back from here: keep what was captured and show recording as paused. */
+  private async lostMic(): Promise<boolean> {
+    if (!(await this.keepWhatWasHeard())) return false;
+    this.retryMicAt = Date.now() + MIC_RETRY_MS;
+    if (AppState.currentState !== 'active') this.lostMicInBackground();
+    return true;
+  }
+
+  /** Closes the segment at what was really captured and pauses, ready to start a fresh file. False if it couldn't. */
+  private async keepWhatWasHeard(): Promise<boolean> {
+    if (this.rotating || this.phase !== 'listening') return false;
     this.rotating = true;
     try {
       const st = this.recorder.getStatus();
@@ -464,8 +539,7 @@ class Run {
     } finally {
       this.rotating = false;
     }
-    await sleep(400);
-    await this.resume(true);
+    return true;
   }
 
   private onAppState(s: AppStateStatus) {
@@ -530,7 +604,7 @@ class Run {
     this.subs = [];
     roomLevel.value = 0;
     if (!BACKGROUND) void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
-    if (this.noteId && (this.phase === 'listening' || this.phase === 'paused')) void finishNote(this.noteId);
+    if (this.noteId && (this.phase === 'listening' || this.phase === 'paused')) void finishNote(this.noteId, undefined, this.mode);
   }
 }
 
@@ -553,21 +627,35 @@ function Recorder() {
 
 /**
  * Mounted once at the root. The recorder exists only while listening is on. At launch it finishes
- * any note the last run left half done, and turns listening back on if it was on.
+ * any note the last run left half done (and tries failed ones again), and turns listening back on
+ * if it was on. Each time the app comes back to the front, failed or stuck notes get another try.
  */
 export function ListenerHost() {
   const run = useListener((s) => s.run);
   useEffect(() => {
-    resumeUnfinished(null);
-    const { alwaysOn, consent } = useSettings.getState();
-    if (alwaysOn && consent) void startListening({ quiet: true });
+    let live = true;
+    // Notes and settings are read back from the phone asynchronously: wait for them before deciding anything.
+    void storesReady().then(() => {
+      if (!live) return;
+      resumeUnfinished(null);
+      const { alwaysOn, consent } = useSettings.getState();
+      if (alwaysOn && consent) void startListening({ quiet: true });
+    });
+    const app = AppState.addEventListener('change', (s) => {
+      if (s === 'active') retryStuck(useListener.getState().openNote);
+    });
     // Pause, Resume and Stop on the lock screen and in the Dynamic Island.
-    return onRecordingAction((action) => {
+    const offActions = onRecordingAction((action) => {
       if (action === 'pause') pauseListening();
       // From the lock screen: no alert nobody can see; if iOS refuses, the card says to open Tentey.
       else if (action === 'resume') void current?.resume(true);
       else void stopListening();
     });
+    return () => {
+      live = false;
+      app.remove();
+      offActions();
+    };
   }, []);
   return run ? <Recorder key={run} /> : null;
 }

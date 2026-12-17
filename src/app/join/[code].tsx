@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { Monogram } from '@/components/teams/Monogram';
@@ -11,6 +12,7 @@ import { toast } from '@/state/ui';
 
 /** Where a tentey.com/join/<code> link lands: see the team, tap Join. */
 export default function Join() {
+  const insets = useSafeAreaInsets();
   const { code } = useLocalSearchParams<{ code: string }>();
   const { user } = useAuth();
   const [team, setTeam] = useState<{ id: string; name: string; members: number } | null | undefined>(undefined);
@@ -38,7 +40,7 @@ export default function Join() {
   };
 
   return (
-    <SheetScreen gap={22}>
+    <SheetScreen gap={22} contentStyle={{ paddingTop: insets.top + 14 }}>
       <PageHeader close title="Team invite" />
       <View style={styles.hero}>
         {team ? <Monogram text={team.name} size={72} /> : <TentTile size={72} />}

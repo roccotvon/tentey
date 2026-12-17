@@ -14,6 +14,8 @@ type Settings = {
   haptics: boolean;
   /** They agreed that what Tentey hears is sent to its AI to be written up. */
   consent: boolean;
+  /** Agreed to the chat rules (no spam, harassment or explicit content) before their first message. */
+  chatRules: boolean;
   /** Listening was on when the app last closed: turn it back on at launch. */
   alwaysOn: boolean;
   /** Read the iPhone's own calendars (iCloud, and any Google/Outlook accounts added in iOS Settings). */
@@ -50,6 +52,7 @@ const initial = {
   theme: 'light' as ThemePref,
   haptics: true,
   consent: false,
+  chatRules: false,
   alwaysOn: false,
   deviceCalendars: false,
   hiddenCalendars: [] as string[],

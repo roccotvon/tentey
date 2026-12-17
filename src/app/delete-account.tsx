@@ -10,7 +10,7 @@ import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 
-const GONE = ['Your account and @username', 'Your notes saved in the cloud', 'Teams you run, and your messages in them', 'Your connector and texting links'];
+const GONE = ['Your account and @username', 'Your notes saved in the cloud', 'Teams you run, and your messages in them', 'Your texting link'];
 
 /** Deleting the account: what goes, then press and hold to confirm. */
 export default function DeleteAccount() {

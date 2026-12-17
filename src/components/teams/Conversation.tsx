@@ -10,7 +10,7 @@ import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { EdgeFade, IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
 import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Trash2, X } from '@/components/ui/icons';
-import { alert } from '@/lib/dialog';
+import { alert, confirm } from '@/lib/dialog';
 import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
 import { CloudError, explain } from '@/services/cloud';
@@ -272,7 +272,10 @@ export function Conversation({
   reactions,
   onReact,
   direct = false,
+  footer,
 }: {
+  /** Shown instead of the message box, e.g. a request you haven't answered yet. */
+  footer?: ReactElement;
   /** A direct message: words read "Message Jack", not "#general". */
   direct?: boolean;
   teamId: string;
@@ -374,6 +377,16 @@ export function Conversation({
   const send = async () => {
     const body = draft.trim();
     if (!body) return;
+    // The first time anyone posts, the rules, once (App Store Guideline 1.2).
+    if (!useSettings.getState().chatRules) {
+      const ok = await confirm(
+        'Before you post',
+        'Be kind. No spam, harassment, hate or sexual content. Anyone can report a message or block you, and we review every report within 24 hours. Breaking the rules gets your account removed.',
+        'I agree',
+      );
+      if (!ok) return;
+      useSettings.getState().set({ chatRules: true });
+    }
     setDraft('');
     const agent = mentioned(body);
     if (agent) {
@@ -562,6 +575,8 @@ export function Conversation({
         ) : null}
       </Modal>
       <Animated.View style={seat}>
+        {footer ?? (
+        <>
         {suggestions.length ? (
           <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={[styles.picker, { backgroundColor: colors.bgElevated, borderColor: colors.border }]}>
             {suggestions.map((sg, i) => {
@@ -621,6 +636,8 @@ export function Conversation({
         </View>
         <IconButton icon={ArrowUp} label="Send" variant="accent" disabled={!draft.trim()} onPress={() => void send()} />
         </View>
+        </>
+        )}
       </Animated.View>
     </>
   );

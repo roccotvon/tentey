@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Share, View } from 'react-native';
+import { Platform, Share, View } from 'react-native';
 
 import { Button, Group, Loader, PageHeader, Row, SheetScreen, T } from '@/components/ui';
 import { Copy, Link, Plus, Send, Share2, Users, X } from '@/components/ui/icons';
@@ -66,7 +66,8 @@ export default function ShareNote() {
         await Clipboard.setStringAsync(url);
         toast('Link copied. It opens in Tentey.');
       } else {
-        await Share.share({ message: `${note.title || 'A note'} on Tentey\n${url}`, url });
+        // On iPhone the link goes in `url` only: putting it in the message too sends it twice.
+        await Share.share(Platform.OS === 'ios' ? { url, message: `${note.title || 'A note'} on Tentey` } : { message: `${note.title || 'A note'} on Tentey\n${url}` });
       }
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Couldn’t make a link', { tone: 'warn' });

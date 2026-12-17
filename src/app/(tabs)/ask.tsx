@@ -102,7 +102,8 @@ export default function Chats() {
     };
   }, [user, refresh]);
 
-  const sorted = [...dms].sort((a, b) => (activity[b.id]?.last?.at ?? b.created_at).localeCompare(activity[a.id]?.last?.at ?? a.created_at));
+  const requests = dms.filter((t) => t.pending);
+  const sorted = dms.filter((t) => !t.pending).sort((a, b) => (activity[b.id]?.last?.at ?? b.created_at).localeCompare(activity[a.id]?.last?.at ?? a.created_at));
   const preview = (a: TeamActivity | undefined, teamId: string) => {
     const l = a?.last;
     if (!l) return 'Say hi';
@@ -127,13 +128,29 @@ export default function Chats() {
           at={lastAsk?.at}
           onPress={() => router.push('/tentey')}
         />
-        {(user ? sorted : []).map((t, i) => {
+        {(user ? requests : []).map((t, i) => {
           const p = partners[t.id];
           const name = p?.name || (p ? `@${p.username}` : 'Someone');
           return (
             <ChatRow
               key={t.id}
               index={i + 1}
+              avatar={<Monogram text={p?.name || p?.username || '?'} size={48} />}
+              name={name}
+              line={`Message request · ${preview(activity[t.id], t.id)}`}
+              at={activity[t.id]?.last?.at}
+              fresh
+              onPress={() => router.push({ pathname: '/dm/[id]', params: { id: t.id, name } })}
+            />
+          );
+        })}
+        {(user ? sorted : []).map((t, i) => {
+          const p = partners[t.id];
+          const name = p?.name || (p ? `@${p.username}` : 'Someone');
+          return (
+            <ChatRow
+              key={t.id}
+              index={i + 1 + requests.length}
               avatar={<Monogram text={p?.name || p?.username || '?'} size={48} />}
               name={name}
               line={preview(activity[t.id], t.id)}

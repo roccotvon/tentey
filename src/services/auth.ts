@@ -150,7 +150,6 @@ async function signInWithGoogleNative(): Promise<User | null> {
 }
 
 export const signInWithGoogle = signInWithGoogleNative;
-export const signInWithGitHub = () => signInWithOAuth('github');
 
 export async function sendEmailCode(email: string): Promise<void> {
   const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { shouldCreateUser: true } });

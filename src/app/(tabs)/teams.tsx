@@ -41,7 +41,8 @@ export default function Teams() {
   }, [ids]);
 
   // Most recently active first, so the team that's talking is on top.
-  const sorted = [...teams].sort((a, b) => (activity[b.id]?.last?.at ?? b.created_at).localeCompare(activity[a.id]?.last?.at ?? a.created_at));
+  // Invites you haven't answered sit on top.
+  const sorted = [...teams].sort((a, b) => Number(Boolean(b.pending)) - Number(Boolean(a.pending)) || (activity[b.id]?.last?.at ?? b.created_at).localeCompare(activity[a.id]?.last?.at ?? a.created_at));
 
   const refresh = useCallback(async () => {
     if (!user) return;
@@ -99,7 +100,7 @@ export default function Teams() {
                           {t.name}
                         </T>
                         <T variant="caption" tone="tertiary">
-                          {[a ? `${a.members} ${a.members === 1 ? 'person' : 'people'}` : null, a ? `${a.notes} ${a.notes === 1 ? 'note' : 'notes'} shared` : null, t.role === 'owner' ? 'You run it' : null]
+                          {[t.pending ? 'Invite · tap to accept or delete' : null, a ? `${a.members} ${a.members === 1 ? 'person' : 'people'}` : null, a ? `${a.notes} ${a.notes === 1 ? 'note' : 'notes'} shared` : null, t.role === 'owner' ? 'You run it' : null]
                             .filter(Boolean)
                             .join(' · ')}
                         </T>

@@ -22,7 +22,12 @@ import { callAgent, mergeIfSame, notifyReport, notifyTeam } from './cloud';
 
 export type Profile = { id: string; username: string; name: string };
 /** A team, or a direct message (kind 'dm': a two-person team, so chat, agents and push work the same). */
-export type Team = { id: string; name: string; photo?: string | null; kind?: 'team' | 'dm'; created_by: string; created_at: string; role: 'owner' | 'member' };
+export type Team = { id: string; name: string; photo?: string | null; kind?: 'team' | 'dm'; created_by: string; created_at: string; role: 'owner' | 'member';
+  /** Someone else put you in this chat and you haven't accepted yet: a message request. */
+  pending?: boolean;
+  /** Who sent the request. */
+  invitedBy?: string | null;
+};
 export type SharedNote = Pick<Note, 'id' | 'title' | 'summary' | 'kind' | 'startedAt' | 'people' | 'folder' | 'banner'> & {
   blocks: Block[];
   endedAt?: number;
@@ -164,26 +169,35 @@ function noPhotoColumn(error: { code?: string; message?: string } | null): boole
   return true;
 }
 
+let requests = true;
+
 export async function loadTeams(): Promise<Team[]> {
   const id = await me();
-  const query = () => supabase.from('team_members').select(`role, teams ( ${teamCols()} )`).eq('user_id', id);
+  // `accepted` and `invited_by` come with message requests (supabase/upgrades/20261223_message_requests.sql).
+  const query = () => supabase.from('team_members').select(`role, ${requests ? 'accepted, invited_by, ' : ''}teams ( ${teamCols()} )`).eq('user_id', id);
   let { data, error } = await query();
   if (noPhotoColumn(error)) ({ data, error } = await query());
+  if (error && requests && /accepted|invited_by/i.test(error.message ?? '')) {
+    requests = false;
+    ({ data, error } = await query());
+  }
   if (error) {
     // Stop the placeholders: the list shows what it has and pull-to-refresh tries again.
     useTeams.setState({ loaded: true });
     fail(error, 'Couldn’t load your teams.');
   }
-  type Row = { role: 'owner' | 'member'; teams: Omit<Team, 'role'> | Omit<Team, 'role'>[] | null };
+  type Row = { role: 'owner' | 'member'; accepted?: boolean; invited_by?: string | null; teams: Omit<Team, 'role'> | Omit<Team, 'role'>[] | null };
   const teams = ((data ?? []) as unknown as Row[])
     .map((r) => {
       const t = Array.isArray(r.teams) ? r.teams[0] : r.teams;
-      return t ? { ...t, role: r.role } : null;
+      return t ? ({ ...t, role: r.role, pending: r.accepted === false, invitedBy: r.invited_by ?? null } as Team) : null;
     })
     .filter((t): t is Team => !!t)
     .sort((a, b) => a.name.localeCompare(b.name));
   useTeams.setState({ teams, loaded: true });
   void loadDmPartners(teams.filter((t) => t.kind === 'dm').map((t) => t.id));
+  const askers = teams.flatMap((t) => (t.pending && t.invitedBy ? [t.invitedBy] : []));
+  if (askers.length) void profilesById(askers).catch(() => {});
   return teams;
 }
 
@@ -388,6 +402,24 @@ export async function startDm(other: Profile): Promise<string> {
   track('dm_started');
   await loadTeams().catch(() => {});
   return id;
+}
+
+// ---------- message requests ----------
+
+/** Accepts a request: the chat joins your list and you can reply. */
+export async function acceptRequest(teamId: string): Promise<void> {
+  const { error } = await supabase.rpc('accept_request', { t: teamId });
+  if (error) fail(error, 'Couldn’t accept it. Try again.');
+  useTeams.setState((s) => ({ teams: s.teams.map((t) => (t.id === teamId ? { ...t, pending: false } : t)) }));
+  track('request_accepted');
+}
+
+/** Deletes a request. Whoever sent it can't ask again for 30 days, and isn't told. */
+export async function declineRequest(teamId: string): Promise<void> {
+  const { error } = await supabase.rpc('decline_request', { t: teamId });
+  if (error) fail(error, 'Couldn’t delete it. Try again.');
+  useTeams.setState((s) => ({ teams: s.teams.filter((t) => t.id !== teamId) }));
+  track('request_declined');
 }
 
 // Signing out (or into another account) clears whose teams and chats are on screen.
@@ -774,28 +806,6 @@ export async function phoneLinkStatus(): Promise<{ linked: boolean; last4: strin
 export async function phoneUnlink(): Promise<void> {
   const { error } = await supabase.rpc('phone_unlink');
   if (error) fail(error, 'Couldn’t unlink your phone.');
-}
-
-// ---------- Claude connector (MCP) ----------
-
-/** Whether this account has a connector key, and when Claude last used it. */
-export async function claudeLinkStatus(): Promise<{ on: boolean; lastUsed: string | null }> {
-  const { data } = await supabase.from('mcp_keys').select('last_used_at').maybeSingle();
-  return { on: Boolean(data), lastUsed: (data as { last_used_at?: string | null } | null)?.last_used_at ?? null };
-}
-
-/** A new connector link (the old one stops working). Shown once: only its hash is kept. */
-export async function makeClaudeLink(): Promise<string> {
-  const { data, error } = await supabase.rpc('mcp_key_rotate');
-  if (error || typeof data !== 'string') return fail(error, 'Couldn’t make a link.');
-  const base = (config.apiUrl ?? '').replace(/\/$/, '');
-  if (!base) throw new Error('This build has no Tentey server to connect to.');
-  return `${base}/api/mcp?key=${data}`;
-}
-
-export async function removeClaudeLink(): Promise<void> {
-  const { error } = await supabase.rpc('mcp_key_revoke');
-  if (error) fail(error, 'Couldn’t turn it off.');
 }
 
 // ---------- reporting and blocking (App Store Guideline 1.2) ----------

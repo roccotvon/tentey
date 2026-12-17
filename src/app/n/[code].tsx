@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TentTile } from '@/components/brand/TentMark';
 import { Button, PageHeader, SheetScreen, T } from '@/components/ui';
@@ -14,6 +15,7 @@ import { useUI } from '@/state/ui';
  * a copy), the same way a note shared into a team does. Signed out, it asks you to sign in first.
  */
 export default function NoteLink() {
+  const insets = useSafeAreaInsets();
   const { code } = useLocalSearchParams<{ code: string }>();
   const { user } = useAuth();
   const [state, setState] = useState<'loading' | 'gone' | 'failed'>('loading');
@@ -50,7 +52,7 @@ export default function NoteLink() {
         : '';
 
   return (
-    <SheetScreen gap={22}>
+    <SheetScreen gap={22} contentStyle={{ paddingTop: insets.top + 14 }}>
       <PageHeader close title="Shared note" />
       <View style={styles.hero}>
         <TentTile size={72} />

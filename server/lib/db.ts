@@ -128,7 +128,8 @@ export type ThreadRow = {
 const channelFilter = (channelId: string | null) => (channelId ? `&channel_id=eq.${encodeURIComponent(channelId)}` : '&channel_id=is.null');
 
 export async function isTeamMember(teamId: string, userId: string): Promise<boolean> {
-  const rows = await rest<unknown[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&user_id=eq.${encodeURIComponent(userId)}&select=user_id&limit=1`);
+  // A message request you haven't accepted doesn't count: you can read it, not act in it.
+  const rows = await rest<unknown[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&user_id=eq.${encodeURIComponent(userId)}&accepted=is.true&select=user_id&limit=1`);
   return Boolean(rows?.length);
 }
 
@@ -244,7 +245,8 @@ export async function teamSkillRows(teamId: string): Promise<SkillRow[]> {
 /** Push tokens of everyone in a team but one person (the author, who doesn't need telling). */
 export async function memberPushTokens(teamId: string, exceptUser: string | null): Promise<string[]> {
   const [members, blockers] = await Promise.all([
-    rest<{ user_id: string }[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&select=user_id`),
+    // Requests not yet accepted get one notification from /api/notify, not every message.
+    rest<{ user_id: string }[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&accepted=is.true&select=user_id`),
     // People who blocked the sender don't hear from them.
     exceptUser ? rest<{ blocker: string }[]>(`user_blocks?blocked=eq.${encodeURIComponent(exceptUser)}&select=blocker`).catch(() => []) : Promise.resolve([]),
   ]);
@@ -253,6 +255,18 @@ export async function memberPushTokens(teamId: string, exceptUser: string | null
   if (!ids.length) return [];
   const rows = await rest<{ token: string }[]>(`push_tokens?user_id=in.(${ids.map(encodeURIComponent).join(',')})&select=token`);
   return [...new Set((rows ?? []).map((r) => r.token))];
+}
+
+/** People in a chat who haven't accepted it yet (message requests), leaving out one person. */
+export async function pendingMembers(teamId: string, exceptUser: string): Promise<string[]> {
+  const rows = await rest<{ user_id: string }[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&accepted=is.false&select=user_id`).catch(() => []);
+  return (rows ?? []).map((r) => r.user_id).filter((id) => id !== exceptUser);
+}
+
+/** How many messages someone has posted in a chat. */
+export async function authorMessageCount(teamId: string, author: string): Promise<number> {
+  const rows = await rest<{ id: string }[]>(`team_messages?team_id=eq.${encodeURIComponent(teamId)}&author=eq.${encodeURIComponent(author)}&select=id&limit=2`).catch(() => []);
+  return rows?.length ?? 0;
 }
 
 /** Every device of these people. */

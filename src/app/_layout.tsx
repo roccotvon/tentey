@@ -64,8 +64,9 @@ function Navigator() {
         <Stack.Screen name="event" options={sheet} />
         <Stack.Screen name="find-time" options={sheet} />
         <Stack.Screen name="compose" options={sheet} />
-        <Stack.Screen name="join/[code]" options={sheet} />
-        <Stack.Screen name="n/[code]" options={sheet} />
+        {/* Links land full screen, not in a sheet: they hand over to a full-screen team or note. */}
+        <Stack.Screen name="join/[code]" options={{ animation: 'fade' }} />
+        <Stack.Screen name="n/[code]" options={{ animation: 'fade' }} />
         <Stack.Screen name="team/new" options={sheet} />
         <Stack.Screen name="team/add" options={sheet} />
         <Stack.Screen name="team/pick" options={sheet} />

@@ -5,7 +5,7 @@ import type { Note, Segment, Turn } from '@/domain/types';
 import { uid } from '@/lib/id';
 import { track } from '@/lib/analytics';
 import { eventsBetween } from '@/services/calendar';
-import { explain, textNote, timezone, transcribe, writeNotes } from '@/services/cloud';
+import { explain, retryable, textNote, timezone, transcribe, writeNotes } from '@/services/cloud';
 import { flushNow } from '@/services/sync';
 import { useNotes, useSegments } from '@/state/notes';
 import { useSettings } from '@/state/settings';
@@ -22,8 +22,16 @@ import { noteReady } from '@/services/notify';
  *   writing       the transcript (+ the calendar event it happened in) -> simple bullets
  *   ready         audio deleted; only text stays on the phone
  *
- * Any failure lands on `failed` with the audio kept, and retryNote() picks up where it stopped.
+ * Any failure lands on `failed` with the audio kept and the reason in words. retryNote() picks up
+ * where it stopped, and retryStuck() does it by itself (at launch and whenever the app comes back),
+ * unless the reason is one waiting won't fix (sign in, AI off, today's limit).
  */
+
+/** How a note was recorded: 'always' notes can be dropped as noise; a 'note' they recorded is always kept. */
+export type RecordMode = 'always' | 'note';
+
+/** Said when a recorded note came back without a single word. */
+export const NO_SPEECH = 'No speech was heard. The microphone may have been in use by another app.';
 
 const find = (id: string) => useNotes.getState().notes.find((n) => n.id === id);
 const segs = (id: string) => useSegments.getState().byNote[id] ?? [];
@@ -81,14 +89,18 @@ function hint(): string[] {
   return [...new Set([name.trim(), ...vocabulary, ...people, ...events, ...folders].filter(Boolean))].slice(0, 100);
 }
 
+/** Why a note's last segment couldn't be transcribed, so the note can say so in words. */
+const transcribeErrors = new Map<string, unknown>();
+
 async function transcribeAt(id: string, index: number): Promise<void> {
   const seg = segs(id)[index];
   if (!seg || seg.text !== null || !seg.uri) return;
   try {
     const { text, turns } = await transcribe(seg.uri, hint());
     useSegments.getState().patch(id, index, { text, turns });
-  } catch {
+  } catch (err) {
     // Left as null: finishNote() tries again, and a failed note keeps the file for a retry.
+    transcribeErrors.set(id, err);
   }
 }
 
@@ -115,9 +127,21 @@ export function trailingWordless(id: string): { empty: number; total: number; pe
 
 const running = new Set<string>();
 export const isFinishing = (id: string) => running.has(id);
+/** Notes whose last failure waiting won't fix (sign in, AI off, today's limit): not retried by themselves this run. */
+const permanent = new Set<string>();
 
-/** The conversation is over (or Try again): transcribe what's left, then write the bullets. */
-export async function finishNote(id: string, seconds?: number): Promise<void> {
+/** The note failed: say why in words, and remember whether trying again later could help. */
+function fail(id: string, err: unknown, lead = '') {
+  if (retryable(err)) permanent.delete(id);
+  else permanent.add(id);
+  useNotes.getState().update(id, { status: 'failed', error: lead + explain(err) });
+}
+
+/**
+ * The conversation is over (or Try again): transcribe what's left, then write the bullets.
+ * `mode` is how it was recorded, when known: all-day notes with nothing in them are dropped.
+ */
+export async function finishNote(id: string, seconds?: number, mode?: RecordMode): Promise<void> {
   if (running.has(id)) return;
   running.add(id);
   const notes = useNotes.getState();
@@ -130,16 +154,24 @@ export async function finishNote(id: string, seconds?: number): Promise<void> {
     for (const i of pending) await transcribeAt(id, i);
 
     if (segs(id).some((s) => s.text === null)) {
-      notes.update(id, { status: 'failed', error: 'Part of it couldn’t be transcribed yet. Your audio is kept; try again.' });
+      fail(id, transcribeErrors.get(id), 'Part of it couldn’t be transcribed. ');
       return;
     }
+    transcribeErrors.delete(id);
 
     const script = transcriptScript(segs(id));
     const note = find(id);
     if (!note) return;
-    // No words at all (TV hum, a pocket, wind): there was never a conversation to keep.
     if (!script.trim()) {
-      deleteNote(id);
+      // All day, no words at all (TV hum, a pocket, wind): there was never a conversation to keep.
+      if (mode === 'always') {
+        deleteNote(id);
+        return;
+      }
+      // Something they recorded stays, saying what happened, rather than vanishing after a meeting.
+      notes.update(id, { status: 'empty', summary: NO_SPEECH, error: undefined, updatedAt: Date.now() });
+      permanent.delete(id);
+      cleanup(id);
       return;
     }
 
@@ -153,7 +185,14 @@ export async function finishNote(id: string, seconds?: number): Promise<void> {
       name: useSettings.getState().name || undefined,
       folders: useSettings.getState().folders,
       events: events.map((e) => ({ title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), location: e.location })),
+      mode,
     });
+    // Heard all day and it was only the TV or noise: no note, rather than a junk one.
+    if (mode === 'always' && out.nothingToSave) {
+      deleteNote(id);
+      return;
+    }
+    permanent.delete(id);
     const tidy = (l: string[]) => l.map((s) => s.trim()).filter(Boolean);
     const remember = tidy(out.remember).slice(0, 5);
     // The note as it is now: writing takes a while, and they may have typed, renamed or filed it
@@ -181,13 +220,58 @@ export async function finishNote(id: string, seconds?: number): Promise<void> {
     noteReady(id);
     if (useSettings.getState().textRecaps) void flushNow().then(() => textNote(id)).catch(() => {});
   } catch (err) {
-    notes.update(id, { status: 'failed', error: explain(err) });
+    fail(id, err);
   } finally {
     running.delete(id);
   }
 }
 
-export const retryNote = (id: string) => finishNote(id);
+/** Waits between automatic tries of a failed note: soon, then longer. */
+const RETRY_WAITS = [20_000, 90_000, 300_000];
+/** At most this many automatic tries per note each time the app runs. */
+const MAX_TRIES = 6;
+const tries = new Map<string, number>();
+const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** One automatic try; if it fails for a reason that can pass, the next one is lined up. */
+async function attempt(id: string) {
+  waiting.delete(id);
+  const status = find(id)?.status;
+  // Finished meanwhile (or deleted): nothing to do, and never write a ready note over.
+  if (!status || status === 'ready' || status === 'empty') {
+    tries.delete(id);
+    return;
+  }
+  const n = (tries.get(id) ?? 0) + 1;
+  tries.set(id, n);
+  await finishNote(id);
+  if (find(id)?.status !== 'failed') return;
+  const wait = RETRY_WAITS[n - 1];
+  if (permanent.has(id) || wait === undefined || n >= MAX_TRIES) return;
+  waiting.set(id, setTimeout(() => void attempt(id), wait));
+}
+
+/** Try again (the note's Retry): straight away, in place of any automatic try still waiting. */
+export function retryNote(id: string) {
+  clearTimeout(waiting.get(id));
+  waiting.delete(id);
+  return finishNote(id);
+}
+
+/**
+ * Tries again, by itself, notes that failed or got stuck half way (the app was closed or put away
+ * mid-write): at launch and whenever the app comes back to the front. Skips the note being
+ * recorded, notes already in hand or waiting for their next try, and failures waiting won't fix.
+ */
+export function retryStuck(openId: string | null) {
+  // Never asks about AI by itself: with it off, a failed note waits for its Retry.
+  const ai = useSettings.getState().aiConsent;
+  for (const n of useNotes.getState().notes) {
+    if (n.id === openId || running.has(n.id) || waiting.has(n.id) || permanent.has(n.id)) continue;
+    if ((tries.get(n.id) ?? 0) >= MAX_TRIES) continue;
+    if ((n.status === 'failed' && ai) || n.status === 'transcribing' || n.status === 'writing') void attempt(n.id);
+  }
+}
 
 /** The folder Tentey picked: an existing one (matched case-blind), or a new one it adds to your list. */
 function fileIn(folder: string): string | undefined {
@@ -217,13 +301,26 @@ export function deleteNote(id: string) {
   useNotes.getState().remove(id);
 }
 
-/** Notes left mid-way when the app was closed get finished at launch. */
+/** Notes left mid-way when the app was closed get finished at launch, and failed ones tried again. */
 export function resumeUnfinished(openId: string | null) {
   for (const n of useNotes.getState().notes) {
-    if (n.id === openId) continue;
-    if (n.status === 'listening' || n.status === 'transcribing' || n.status === 'writing') void finishNote(n.id);
+    if (n.id !== openId && n.status === 'listening' && !running.has(n.id)) void attempt(n.id);
   }
+  retryStuck(openId);
 }
+
+type Persisted = { persist: { hasHydrated: () => boolean; onFinishHydration: (fn: () => void) => () => void } };
+const hydrated = (store: Persisted) =>
+  new Promise<void>((resolve) => {
+    if (store.persist.hasHydrated()) return resolve();
+    const off = store.persist.onFinishHydration(() => {
+      off();
+      resolve();
+    });
+  });
+
+/** Resolves once notes, segments and settings have been read back from the phone (that storage is async). */
+export const storesReady = (): Promise<void> => Promise.all([hydrated(useNotes), hydrated(useSegments), hydrated(useSettings)]).then(() => {});
 
 const letter = (speaker: number) => String.fromCharCode(65 + (Math.abs(Math.round(speaker)) % 26));
 const multi = (s: Segment): Turn[] | null => (s.turns && new Set(s.turns.map((t) => t.speaker)).size > 1 ? s.turns : null);

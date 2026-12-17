@@ -5,7 +5,7 @@ import { Linking, View } from 'react-native';
 import { Button, Group, PageHeader, Row, Segmented, SheetScreen, T, Toggle } from '@/components/ui';
 import { AtSign, Bell, Brain, CalendarClock, CalendarDays, Info, Lock, LogOut, Mail, MessageSquareText, Mic, Shield, Sparkles, Trash2, UserRound } from '@/components/ui/icons';
 import { canLock, unlock } from '@/features/lock/AppLock';
-import { startListening, stopListening, useListener } from '@/features/listen/listener';
+import { record, stopListening, useListener } from '@/features/listen/listener';
 import { config } from '@/lib/config';
 import { askText } from '@/lib/menu';
 import { signOut, useAuth } from '@/services/auth';
@@ -30,7 +30,8 @@ function TextAgainIfReady() {
   useEffect(() => {
     void serverHas('texting').then(setReady);
   }, []);
-  return ready ? <TextAgain /> : null;
+  // It needs Tentey's number in this build too, or there'd be nothing to text.
+  return ready && TEXT_NUMBER ? <TextAgain /> : null;
 }
 
 function TextAgain() {
@@ -147,7 +148,7 @@ export default function Settings() {
       </Group>
 
       <Group title="Taking notes" footer="Audio is sent to be transcribed and written up, then deleted. Your notes stay on your phone and in your private cloud copy." index={1}>
-        <Row icon={Mic} label="Listening" right={<Toggle value={on} onChange={(v) => void (v ? startListening() : stopListening())} label="Listening" />} />
+        <Row icon={Mic} label="Listening" right={<Toggle value={on} onChange={(v) => void (v ? record('always') : stopListening())} label="Listening" />} />
         <Row icon={Brain} label="Memory" detail={String(memories)} onPress={() => router.push('/memories')} />
         <Row
           label="Folders"

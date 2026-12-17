@@ -11,7 +11,7 @@
 
 import { z } from 'zod';
 
-import { adminIds, contentReport, dbReady, displayNames, isTeamMember, teamInfo, teamMessage } from '../lib/db.js';
+import { adminIds, authorMessageCount, contentReport, dbReady, displayNames, isTeamMember, pendingMembers, teamInfo, teamMessage } from '../lib/db.js';
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { pushToTeam, pushToUsers } from '../lib/push.js';
 
@@ -53,6 +53,12 @@ async function handle(request: Request): Promise<Response> {
   const body = message.note ? `Shared a note: ${message.note.title || 'Untitled'}` : message.body.replace(/\*\*/g, '');
   // A direct message reads like a text: just their name.
   await pushToTeam(teamId, session.id, team.dm ? who : `${who} in ${team.name}`, body, team.dm);
+  // Someone who hasn't accepted the chat yet hears about it once, on the first message, without
+  // what it says: a request, not a stream of texts from a stranger.
+  const waiting = await pendingMembers(teamId, session.id);
+  if (waiting.length && (await authorMessageCount(teamId, session.id)) <= 1) {
+    await pushToUsers(waiting, who, team.dm ? 'Sent you a message request' : `Added you to ${team.name}`, { url: team.dm ? `/dm/${teamId}` : `/team/${teamId}`, kind: team.dm ? 'dm' : 'team' });
+  }
   return json(request, 200, { ok: true });
 }
 

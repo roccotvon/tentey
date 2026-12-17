@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Conversation } from '@/components/teams/Conversation';
 import { Monogram } from '@/components/teams/Monogram';
+import { RequestBar } from '@/components/teams/RequestBar';
 import { IconButton, T } from '@/components/ui';
 import { CalendarClock, ChevronLeft } from '@/components/ui/icons';
 import { dmPartners, loadTeams, seen, useTeams, useThread } from '@/services/social';
@@ -22,6 +23,7 @@ export default function DirectMessage() {
   const insets = useSafeAreaInsets();
   const them = dmPartners((s) => s.byTeam[id]);
   const loaded = useTeams((s) => s.loaded);
+  const team = useTeams((s) => s.teams.find((t) => t.id === id));
   const { messages, loading, pin, reactions, react } = useThread(id, { channel: null });
   const title = them?.name || (them ? `@${them.username}` : (name ?? 'Message'));
 
@@ -74,6 +76,7 @@ export default function DirectMessage() {
         reactions={reactions}
         onReact={react}
         direct
+        footer={team?.pending ? <RequestBar team={team} /> : undefined}
         empty={
           <View style={styles.empty}>
             <Monogram text={title.replace('@', '')} size={64} />

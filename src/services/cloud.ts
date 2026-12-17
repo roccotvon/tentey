@@ -102,7 +102,7 @@ export async function transcribe(uri: string, hint: string[] = []): Promise<{ te
   try {
     audio = await new File(uri).arrayBuffer();
   } catch {
-    throw new CloudError(0, 'Could not read the recording');
+    throw new CloudError(0, 'Could not read the recording', 'file');
   }
   if (!audio.byteLength) return { text: '', turns: [] };
   await requireAi();
@@ -112,10 +112,13 @@ export async function transcribe(uri: string, hint: string[] = []): Promise<{ te
       method: 'POST',
       headers: { ...(await auth()), 'Content-Type': 'audio/m4a', 'X-Mode': 'meeting', ...(words ? { 'X-Hint': encodeURIComponent(words) } : {}) },
       body: audio,
-      signal: AbortSignal.timeout(60_000),
+      // Three minutes of audio up a slow connection, then the speech model: give it time.
+      signal: AbortSignal.timeout(90_000),
     });
   } catch (e) {
-    throw e instanceof CloudError ? e : new CloudError(0, 'Could not reach the server');
+    if (e instanceof CloudError) throw e;
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new CloudError(504, 'Transcribe took too long');
+    throw new CloudError(0, 'Could not reach the server');
   }
   if (!res.ok) {
     const why = (await res.json().catch(() => null)) as { code?: string } | null;
@@ -143,6 +146,8 @@ export const NotesOut = z.object({
   followups: z.array(z.string()).default([]),
   folder: z.string().default(''),
   plans: z.array(z.object({ title: z.string(), start: z.string(), minutes: z.number().default(30) })).default([]),
+  /** All-day listening only: it was background noise or TV, so there's no note to keep. Older servers leave it out. */
+  nothingToSave: z.boolean().default(false),
 });
 export type NotesResult = z.infer<typeof NotesOut>;
 
@@ -156,6 +161,8 @@ export async function writeNotes(body: {
   events?: EventIn[];
   name?: string;
   folders?: string[];
+  /** 'always': heard while listening all day, so it may be nothing worth a note. 'note': they pressed Record. */
+  mode?: 'always' | 'note';
 }): Promise<NotesResult> {
   const raw = await postJson<unknown>('/api/notes', body, 305_000);
   const parsed = NotesOut.safeParse(unwrap(raw, 'notes'));
@@ -267,16 +274,32 @@ export function notifyTeam(teamId: string, messageId: string): void {
   void postJson('/api/notify', { teamId, messageId }, 15_000).catch(() => {});
 }
 
+/**
+ * Whether trying the same thing again later could work: a dropped connection, a busy or broken
+ * server, a timeout. Not when it needs them (sign in, turn AI on), the day's limit, or a file the
+ * server won't take.
+ */
+export function retryable(e: unknown): boolean {
+  if (!(e instanceof CloudError)) return true;
+  if (e.code === 'no_consent' || e.code === 'daily' || e.code === 'file') return false;
+  if (e.status === 0 || e.status === 408 || e.status === 429) return true;
+  return e.status >= 500;
+}
+
 export function explain(e: unknown): string {
   if (e instanceof CloudError && e.code === 'no_consent') return e.message;
+  if (e instanceof CloudError && e.code === 'file') return 'The recording on this phone couldn’t be read, so it can’t be written up.';
   const status = e instanceof CloudError ? e.status : 0;
   if (status === 401) return 'Sign in (Settings) so Tentey can write this up.';
-  if (status === 402) return 'Tentey couldn’t write this up just now. Your audio is kept, so it will try again.';
+  if (status === 402 && e instanceof CloudError && e.code === 'limit') return 'You’ve used this month’s free allowance for this. Your audio is kept.';
+  if (status === 402) return 'Tentey can’t write this up on your current plan. Your audio is kept.';
   if (status === 429 && e instanceof CloudError && e.code === 'daily') return 'You’ve reached today’s limit for this. It resets tomorrow.';
   if (status === 429) return 'Tentey is getting a lot of requests. Try again in a minute.';
   if (status === 413) return 'That part of the recording was too big to send.';
   if (status === 0) return 'Couldn’t reach Tentey’s server. Check your connection and try again.';
   if (status === 504) return 'Tentey took too long on this one. Your audio is kept; try again.';
+  // Anything else the server turned down will be turned down again: no "try again".
+  if (status >= 400 && status < 500 && status !== 408) return `Tentey couldn’t finish this (error ${status}).`;
   // The code tells us (and support) which step failed.
   return `Tentey couldn’t finish this (error ${status}). Your audio is kept; try again.`;
 }
