@@ -73,14 +73,44 @@ export async function chatCall(path: 'agent' | 'notify', body: unknown, token: s
   return res.json().catch(() => null);
 }
 
-/** The transcript to written notes. */
-export async function writeNotes(body: unknown, token: string): Promise<unknown> {
+export type NotesProgress = { title: string; summary: string };
+
+/** Each Server-Sent Event's JSON, in order, until the stream ends. */
+async function* sse(res: Response): AsyncGenerator<Record<string, unknown>> {
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    let cut: number;
+    while ((cut = buffer.indexOf('\n\n')) >= 0) {
+      const chunk = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      const line = chunk.split('\n').find((l) => l.startsWith('data:'));
+      if (!line) continue;
+      try {
+        yield JSON.parse(line.slice(5).trim()) as Record<string, unknown>;
+      } catch {
+        // a broken line: skip it
+      }
+    }
+  }
+}
+
+/**
+ * The transcript to written notes. Streamed: `onProgress` sees the title and summary as they're
+ * written, and the server's keep-alives mean a long write-up never looks like a dead connection.
+ * A server without streaming answers with plain JSON, which works the same.
+ */
+export async function writeNotes(body: unknown, token: string, onProgress?: (p: NotesProgress) => void): Promise<unknown> {
   if (!aiConfigured()) throw new AiError(0, 'This build has no AI server');
   let res: Response;
   try {
     res = await fetch(`${BASE}/api/notes`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(305_000),
     });
@@ -88,7 +118,19 @@ export async function writeNotes(body: unknown, token: string): Promise<unknown>
     throw new AiError(0, 'Could not reach the server');
   }
   if (!res.ok) await failed(res, 'Notes');
-  return res.json().catch(() => null);
+  if (!(res.headers.get('content-type') ?? '').includes('text/event-stream') || !res.body) return res.json().catch(() => null);
+  try {
+    for await (const ev of sse(res)) {
+      if (ev.type === 'progress') onProgress?.({ title: String(ev.title ?? ''), summary: String(ev.summary ?? '') });
+      else if (ev.type === 'reset') onProgress?.({ title: '', summary: '' });
+      else if (ev.type === 'done') return ev.note;
+      else if (ev.type === 'error') throw new AiError(typeof ev.status === 'number' ? ev.status : 502, String(ev.error ?? 'Notes failed'), typeof ev.code === 'string' ? ev.code : undefined);
+    }
+  } catch (e) {
+    if (e instanceof AiError) throw e;
+    throw new AiError(0, 'The connection dropped while writing your notes');
+  }
+  throw new AiError(502, 'The notes stopped part way');
 }
 
 /**

@@ -428,6 +428,12 @@ function blocksFrom(out: Out) {
 
 /** Stops recording, then transcribes what's left, writes the notes and saves them. */
 let stopSoon = false;
+/** Start taking notes, or stop if it already is: the shortcut and the command bar. */
+export function toggleNotes() {
+  if (state.phase === 'recording') void stopNotes();
+  else if (state.phase === 'idle') void startNotes('Tentey', false);
+}
+
 export async function stopNotes() {
   if (state.phase === 'starting') stopSoon = true;
   if (state.phase !== 'recording') return;

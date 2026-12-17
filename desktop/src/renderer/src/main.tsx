@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
 import { WindowControls } from './components/WindowControls';
+// After every other sheet (the views' come in with App), so the motion pass has the last word.
+import './motion.css';
 import { isMac } from './lib/platform';
 
 document.documentElement.classList.toggle('mac', isMac);

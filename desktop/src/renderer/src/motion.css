@@ -1,0 +1,230 @@
+/* ---------- Motion ----------
+   One feel everywhere, quick and soft: what appears eases in from a few pixels away in well under
+   a quarter of a second, what goes fades out faster still, panels open and close by height so
+   nothing below them jumps, and every button gives a little under the click. Loaded last, so it
+   can tune what the other sheets set. Anyone who asked their system for less motion gets plain
+   cuts (styles.css). */
+
+:root {
+  /* Lets height animate to and from `auto`. */
+  interpolate-size: allow-keywords;
+  --t-in: 0.2s;
+  --t-out: 0.13s;
+  --t-press: 0.09s;
+}
+
+/* ---------- Buttons give under the click ---------- */
+:is(
+    .followup-btn,
+    .docs-new button,
+    .docs-open,
+    .dai-go,
+    .dai-link,
+    .side-rec,
+    .home-more,
+    .home-todo-check,
+    .note-pending-actions button,
+    .doc-del,
+    .icon-pill,
+    .link,
+    .send,
+    .share,
+    .search-btn,
+    .cal-fit,
+    .nav-item
+  ) {
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease),
+    border-color 0.15s var(--ease),
+    opacity 0.15s var(--ease),
+    transform 0.15s var(--ease),
+    scale var(--t-press) var(--ease);
+}
+:is(
+    .followup-btn,
+    .docs-new button,
+    .docs-open,
+    .dai-go,
+    .dai-link,
+    .side-rec,
+    .home-more,
+    .home-todo-check,
+    .note-pending-actions button,
+    .doc-del,
+    .icon-pill,
+    .link,
+    .send,
+    .share,
+    .search-btn,
+    .cal-fit
+  ):active:not(:disabled) {
+  scale: 0.96;
+}
+/* Rows and the sidebar only dip a touch: a whole row shrinking looks like it's falling away. */
+:is(.nav-item, .note-item, .doc-open, .chat-row, .home-todo-text):active:not(:disabled) {
+  scale: 0.99;
+}
+:is(.note-item, .doc-open, .chat-row, .home-todo-text) {
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease),
+    scale var(--t-press) var(--ease);
+}
+
+/* ---------- What appears eases in ----------
+   Menus, pop-ups and the bits a click reveals start a few pixels off and transparent, then settle.
+   (`translate` and `scale` are their own properties, so they never fight an element's transform.) */
+:is(
+    [role='menu'],
+    [role='listbox'],
+    [role='dialog']:not(.palette),
+    [role='alert'],
+    [role='status'],
+    .note-pending,
+    .followup,
+    .docs-search,
+    .dai-ideas,
+    .dai-results,
+    .dai-found,
+    .dai-head-actions,
+    .dai-err,
+    .dai-saved,
+    .replying,
+    .msg-pills,
+    .chat-note,
+    .sheet-title,
+    .docs-export
+  ) {
+  transition:
+    opacity var(--t-in) var(--ease),
+    translate var(--t-in) var(--ease),
+    scale var(--t-in) var(--ease);
+  @starting-style {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+/* Menus drop from where they hang, a little smaller than they end up. */
+:is([role='menu'], .keys-pop, .export-menu) {
+  transform-origin: top right;
+  @starting-style {
+    opacity: 0;
+    translate: 0 -4px;
+    scale: 0.97;
+  }
+}
+
+/* ---------- Panels open and close by height ----------
+   The Ask Tentey panel and the follow-up email grow open, pushing what's below down smoothly
+   instead of shoving it, and shrink away the same way. */
+.presence.grow {
+  flex: none;
+  overflow: clip;
+  overflow-clip-margin: 28px;
+  transition: height 0.24s var(--ease);
+  @starting-style {
+    height: 0;
+  }
+}
+.presence.grow.leaving {
+  height: 0;
+}
+.followup {
+  overflow: clip;
+  transition:
+    height 0.24s var(--ease),
+    opacity var(--t-in) var(--ease),
+    translate var(--t-in) var(--ease);
+  @starting-style {
+    height: 34px;
+    opacity: 0;
+  }
+}
+
+/* ---------- What goes fades out ---------- */
+.presence.leaving {
+  pointer-events: none;
+}
+.presence.leaving > * {
+  animation: leave var(--t-out) var(--ease) forwards !important;
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+    translate: 0 -3px;
+  }
+}
+
+/* ---------- Quicker entrances ----------
+   Screens and lists settle in fast enough that nothing waits on them. */
+.pane .pane-inner > :not(.cards),
+.pane .cards > *,
+.note-item,
+.doc-item,
+.note-body,
+.page-scroll,
+.sheet-wrap,
+.note-none,
+.ask-msg,
+.home-empty {
+  animation-duration: 0.26s;
+}
+.pane .pane-inner > :nth-child(1) { animation-delay: 0.03s; }
+.pane .pane-inner > :nth-child(2) { animation-delay: 0.06s; }
+.pane .pane-inner > :nth-child(3) { animation-delay: 0.09s; }
+.pane .pane-inner > :nth-child(4) { animation-delay: 0.12s; }
+.pane .pane-inner > :nth-child(n + 5) { animation-delay: 0.14s; }
+.pane .cards > :nth-child(1) { animation-delay: 0.07s; }
+.pane .cards > :nth-child(2) { animation-delay: 0.09s; }
+.pane .cards > :nth-child(3) { animation-delay: 0.11s; }
+.pane .cards > :nth-child(4) { animation-delay: 0.13s; }
+.pane .cards > :nth-child(5) { animation-delay: 0.15s; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    interpolate-size: numeric-only;
+  }
+  * {
+    scale: none !important;
+  }
+}
+
+/* ---------- Command bar rows ---------- */
+.palette-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.palette-label small {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.palette-hint {
+  flex: none;
+  margin-left: 8px;
+}
+
+/* ---------- The shortcuts sheet, outside Docs ---------- */
+.keys-float .keys-pop {
+  position: fixed;
+  top: 72px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  z-index: 60;
+  transform-origin: top center;
+}
+.keys-float .keys-pop {
+  width: min(460px, calc(100vw - 48px));
+}
+.keys-float .keys-cols {
+  columns: 1;
+}

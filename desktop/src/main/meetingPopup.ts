@@ -15,7 +15,7 @@ export type Brief = { title: string; start: number; end: number; people: string[
 const LINGER_MS = 60_000;
 
 /** What the pill says once the recording stops, in the same window, until it goes by itself. */
-export type PillStatus = { kind: 'saving' } | { kind: 'saved'; title: string } | { kind: 'nothing' } | { kind: 'failed'; message: string };
+export type PillStatus = { kind: 'saving'; title?: string; summary?: string } | { kind: 'saved'; title: string } | { kind: 'nothing' } | { kind: 'failed'; message: string };
 const STATUS_MS: Record<PillStatus['kind'], number> = { saving: 5 * 60_000, saved: 9000, nothing: 4500, failed: 15_000 };
 
 type Rect = { x: number; y: number; width: number; height: number };

@@ -1,13 +1,16 @@
 import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { SearchPalette } from '@/components/SearchPalette';
+import { type Action, SearchPalette } from '@/components/SearchPalette';
+import { Shortcuts } from '@/components/Shortcuts';
 import { Sidebar } from '@/components/Sidebar';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
 import { setConnectHint } from '@/lib/connections';
 import { agentName, displayName as personName, personById, plainLine, profilesById, watchIncoming } from '@/lib/chats';
+import { send, typing } from '@/lib/commands';
+import { Presence } from '@/lib/motion';
 import { PANES, type PaneId } from '@/lib/nav';
-import { listen, setAccount } from '@/lib/notetaker';
+import { listen, setAccount, toggleNotes, useNotetaker } from '@/lib/notetaker';
 import { loadPrefs } from '@/lib/prefs';
 import { signOut, supabase } from '@/lib/supabase';
 import { Onboarding } from '@/onboarding/Onboarding';
@@ -33,6 +36,8 @@ export function App() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [view, setView] = useState<View>('home');
   const [searching, setSearching] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const recording = useNotetaker().phase === 'recording';
   const [notesKey, setNotesKey] = useState(0);
   /** A note asked for from Home or Ask, for Notes to open. */
   const [noteAsked, setNoteAsked] = useState<{ id: string; at: number } | null>(null);
@@ -109,24 +114,77 @@ export function App() {
     };
   }, [inApp, userId]);
 
-  // Ctrl/⌘+K searches, Ctrl/⌘+1…6 picks a pane.
+  // The command bar's actions, and the shortcuts that do the same. A screen that owns the action
+  // (Docs makes pages, Notes makes notes) is shown first, then told.
+  const run = useCallback((a: Action) => {
+    setSearching(false);
+    if (a === 'record') return toggleNotes();
+    if (a === 'shortcuts') {
+      if (viewRef.current === 'docs') send('docs-keys');
+      else setKeysOpen(true);
+      return;
+    }
+    if (a === 'new-note') {
+      setView('notes');
+      return send('new-note');
+    }
+    setView('docs');
+    send(a);
+  }, []);
+  const openDoc = useCallback((id: string) => {
+    setView('docs');
+    send('open-doc', id);
+  }, []);
+
+  // Linear-style keys. With Ctrl/⌘: K the command bar, 1 to 6 a screen, N something new (a page in
+  // Docs, a note elsewhere), Shift+N a sheet, Shift+R start or stop taking notes, / the shortcuts.
+  // On their own, when you're not typing: G then a screen's letter, / the command bar, ? the shortcuts.
   useEffect(() => {
     if (!inApp) return;
+    const GO: Record<string, View> = { h: 'home', c: 'chats', d: 'docs', n: 'notes', a: 'ask', s: 'schedule' };
+    let g = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.defaultPrevented || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'k') {
+      if (e.ctrlKey || e.metaKey) {
+        if (k === 'k' && !e.shiftKey) {
+          e.preventDefault();
+          setSearching((s) => !s);
+        } else if (/^[1-6]$/.test(k) && !e.shiftKey) {
+          e.preventDefault();
+          setSearching(false);
+          setView(PANES[Number(k) - 1]!.id);
+        } else if (k === 'n') {
+          e.preventDefault();
+          run(e.shiftKey ? 'new-sheet' : viewRef.current === 'docs' ? 'new-page' : 'new-note');
+        } else if (k === 'r' && e.shiftKey) {
+          e.preventDefault();
+          run('record');
+        } else if (k === '/' && !e.shiftKey && viewRef.current !== 'docs') {
+          e.preventDefault();
+          setKeysOpen((o) => !o);
+        }
+        return;
+      }
+      if (typing(e)) return;
+      const chord = g && Date.now() - g < 1200;
+      g = 0;
+      if (chord && GO[k]) {
         e.preventDefault();
-        setSearching((s) => !s);
-      } else if (/^[1-6]$/.test(k)) {
+        setView(GO[k]);
+      } else if (k === 'g' && !e.shiftKey) {
+        g = Date.now();
+      } else if (e.key === '/') {
         e.preventDefault();
-        setSearching(false);
-        setView(PANES[Number(k) - 1]!.id);
+        setSearching(true);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        run('shortcuts');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inApp]);
+  }, [inApp, run]);
 
   if (!ready) return null;
   if (!inApp) return <Onboarding session={session} onDone={finishSetup} />;
@@ -146,7 +204,7 @@ export function App() {
             {id === 'schedule' ? (
               <Schedule userId={userId!} me={profile?.username ?? ''} active={view === 'schedule'} />
             ) : id === 'notes' ? (
-              <Notes reloadKey={notesKey + (view === 'notes' ? 1 : 0)} asked={noteAsked} />
+              <Notes reloadKey={notesKey + (view === 'notes' ? 1 : 0)} asked={noteAsked} active={view === 'notes'} />
             ) : id === 'home' ? (
               <Home userId={userId!} first={name.split(/\s+/)[0] ?? ''} onGo={go} reloadKey={notesKey + (view === 'home' ? 1 : 0)} onOpenNote={openNote} />
             ) : id === 'chats' ? (
@@ -164,7 +222,10 @@ export function App() {
           <Account userId={userId!} name={name} handle={profile?.username ? `@${profile.username}` : ''} email={email} onSignOut={leave} />
         </section>
       </main>
-      <SearchPalette open={searching} onClose={() => setSearching(false)} onGo={go} onSignOut={leave} />
+      <SearchPalette open={searching} recording={recording} onClose={() => setSearching(false)} onGo={go} onRun={run} onOpenNote={openNote} onOpenDoc={openDoc} onSignOut={leave} />
+      <Presence show={keysOpen} className="keys-float">
+        <Shortcuts kind="app" onClose={() => setKeysOpen(false)} />
+      </Presence>
     </div>
   );
 }

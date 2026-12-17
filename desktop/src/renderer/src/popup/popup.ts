@@ -9,9 +9,21 @@ const q = new URLSearchParams(location.search);
 const MARK = `<svg viewBox="-3 -3 106 86" width="17" height="14"><path fill="#fff" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" d="M47.6 1.7C48.8 0.3 51.2 0.3 52.4 1.7Q77 30 99.6 60.7C100.3 61.7 99.9 63 98.8 63.4L64.6 79.3C63.8 79.7 62.9 79.3 62.7 78.4L50 26L37.3 78.4C37.1 79.3 36.2 79.7 35.4 79.3L1.2 63.4C0.1 63 -0.3 61.7 0.4 60.7Q23 30 47.6 1.7Z"/></svg>`;
 let ticking: ReturnType<typeof setInterval> | undefined;
 
-type Status = { kind: 'saving' | 'saved' | 'nothing' | 'failed'; title?: string; message?: string };
+type Status = { kind: 'saving' | 'saved' | 'nothing' | 'failed'; title?: string; summary?: string; message?: string };
+const plain = (md: string) => md.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
 /* After Stop: the same pill says how the notes are going, so you always know they were kept. */
 function status(s: Status) {
+  // While writing, the title and summary type themselves into the pill that's already there.
+  const writing = document.querySelector('.pill.status.saving');
+  if (s.kind === 'saving' && writing) {
+    const b = writing.querySelector('.rec-text b')!;
+    const line = writing.querySelector('.rec-text span')!;
+    const title = plain(s.title ?? '');
+    b.textContent = title || 'Writing your notes…';
+    line.textContent = plain(s.summary ?? '') || (title ? 'Writing your notes…' : 'Takes a moment. You can keep working.');
+    writing.classList.toggle('live', !!title);
+    return;
+  }
   clearInterval(ticking);
   document.body.classList.add('rec-mode');
   const icon =

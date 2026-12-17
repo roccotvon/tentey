@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { FollowUp } from '@/components/FollowUp';
 import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { RecordSwitch } from '@/components/RecordSwitch';
+import { typing, useCommands } from '@/lib/commands';
 import { clearNotice, clock, dropPending, levels, retryPending, setLive, useNotetaker, useTicker } from '@/lib/notetaker';
 import { supabase } from '@/lib/supabase';
 import { saveTodo, withTodo } from '@/lib/todos';
@@ -50,7 +51,7 @@ function Rich({ text }: { text: string }) {
 }
 
 /** The recorder's state, a list of your notes (the same ones as on your iPhone), and the one you picked. */
-export function Notes({ reloadKey, asked }: { reloadKey: number; asked?: { id: string; at: number } | null }) {
+export function Notes({ reloadKey, asked, active }: { reloadKey: number; asked?: { id: string; at: number } | null; active: boolean }) {
   const nt = useNotetaker();
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -141,6 +142,31 @@ export function Notes({ reloadKey, asked }: { reloadKey: number; asked?: { id: s
   }, [asked]);
 
   const note = notes?.find((n) => n.id === picked) ?? null;
+
+  // The command bar and Ctrl/⌘+N: write a note yourself.
+  useCommands((c) => {
+    if (c === 'new-note') setDraft({ id: null, title: '', body: '' });
+  });
+  // J / K or Down / Up walk the list when you're not typing.
+  const walk = useRef<(step: number) => void>(() => {});
+  walk.current = (step) => {
+    if (!notes?.length || draft) return;
+    const i = notes.findIndex((n) => n.id === picked);
+    const next = notes[i < 0 ? 0 : Math.min(notes.length - 1, Math.max(0, i + step))];
+    if (next) setPicked(next.id);
+  };
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+      const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      walk.current(step);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
 
   /** Ticks a next step off at once, then saves it; puts it back if it couldn't be saved. */
   const tick = async (noteId: string, blockId: string, done: boolean) => {

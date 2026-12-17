@@ -243,7 +243,7 @@ ipcMain.handle('ai:transcribe', (_e, audio: ArrayBuffer, mime: string, token: st
 ipcMain.handle('ai:ask', (e, id: string, body: unknown, token: string) =>
   aiCall(() => ask(body, token, (soFar) => !e.sender.isDestroyed() && e.sender.send('ai:ask-text', { id, text: soFar }))),
 );
-ipcMain.handle('ai:notes', (_e, body: unknown, token: string) => aiCall(() => writeNotes(body, token)));
+ipcMain.handle('ai:notes', (_e, body: unknown, token: string) => aiCall(() => writeNotes(body, token, (p) => notetaker?.notesProgress(p))));
 const gcalCall = async <T>(work: () => Promise<T>) => {
   try {
     return { ok: true as const, value: await work() };

@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
-import { isMac } from '@/lib/platform';
+import { APP_KEYS, keyText } from '@/lib/commands';
 
 /** Every keyboard shortcut in Docs, for the open kind of doc. Ctrl+/ opens it. */
 
@@ -117,15 +117,16 @@ const ANY: Group = {
   ],
 };
 
-const keyText = (k: string) => k.replace(/Mod/g, isMac ? '⌘' : 'Ctrl').replace(/Alt/g, isMac ? '⌥' : 'Alt');
+const APP: Group = { title: 'Everywhere', items: APP_KEYS };
 
-export function Shortcuts({ kind, onClose }: { kind: 'page' | 'sheet' | null; onClose: () => void }) {
+/** The shortcuts sheet: a doc's own keys first in Docs, then the ones that work everywhere. */
+export function Shortcuts({ kind, onClose }: { kind: 'page' | 'sheet' | 'app' | null; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     const away = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
-      if (!box.current?.contains(t) && !t.closest('.docs-keys-btn')) onClose();
+      if (!box.current?.contains(t) && !t.closest('.docs-keys-btn, .palette')) onClose();
     };
     window.addEventListener('keydown', esc);
     window.addEventListener('mousedown', away);
@@ -134,7 +135,7 @@ export function Shortcuts({ kind, onClose }: { kind: 'page' | 'sheet' | null; on
       window.removeEventListener('mousedown', away);
     };
   }, [onClose]);
-  const groups = [...(kind === 'sheet' ? SHEET : kind === 'page' ? PAGE : []), ANY];
+  const groups = kind === 'app' ? [APP] : [...(kind === 'sheet' ? SHEET : kind === 'page' ? PAGE : []), ANY, APP];
   return (
     <div className="keys-pop" ref={box} role="dialog" aria-label="Keyboard shortcuts">
       <header>

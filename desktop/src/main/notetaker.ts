@@ -190,6 +190,10 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       refreshTray();
       if (on && !was) notify('Tentey is taking notes', `${info.app && info.app !== 'Tentey' ? `Meeting on ${info.app}. ` : ''}Let everyone know. Stop any time from the tray.`);
     },
+    /** The note as it's being written: its title and summary fill the pill. */
+    notesProgress(p: { title: string; summary: string }) {
+      if (popup.isStatus()) popup.status({ kind: 'saving', title: p.title.slice(0, 120), summary: p.summary.slice(0, 300) });
+    },
     notesReady(title: string) {
       // The pill says it (with Open); a notification on top would be the same news twice.
       if (popup.isStatus()) popup.status({ kind: 'saved', title });

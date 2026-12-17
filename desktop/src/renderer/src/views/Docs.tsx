@@ -9,8 +9,10 @@ import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { SheetEditor } from '@/components/SheetEditor';
 import { Shortcuts } from '@/components/Shortcuts';
 import { TentIcon } from '@/components/TentMark';
+import { typing, useCommands } from '@/lib/commands';
 import { docTitle, flushSaves, getDoc, inlineText, listDocs, newPage, newSheet, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
 import { FILE_SAVED, fileOf, type FileFormat } from '@/lib/docFiles';
+import { Presence } from '@/lib/motion';
 import { sheetsFromImport } from '@/lib/sheetFormat';
 
 const when = (ms: number) => {
@@ -132,6 +134,36 @@ export function Docs({ active }: { active: boolean }) {
   }, [active]);
   useEffect(() => () => flushSaves(), []);
 
+  // The command bar and app-wide shortcuts: make a page or sheet, open a doc, Ask Tentey, the keys.
+  useCommands((c, arg) => {
+    if (c === 'new-page') create('page');
+    else if (c === 'new-sheet') create('sheet');
+    else if (c === 'docs-ai') setAi(true);
+    else if (c === 'docs-keys') setKeys(true);
+    else if (c === 'open-doc' && arg) void open(arg);
+  });
+
+  // J / K or Down / Up walk the list, opening each doc, when you're not typing in one.
+  const walk = useRef<(step: number) => void>(() => {});
+  walk.current = (step) => {
+    if (!shown.length) return;
+    const i = shown.findIndex((m) => m.id === doc?.id);
+    const next = shown[i < 0 ? 0 : Math.min(shown.length - 1, Math.max(0, i + step))];
+    if (next && next.id !== doc?.id) void open(next.id);
+  };
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+      const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      walk.current(step);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
+
   useEffect(() => {
     if (!exporting) return;
     const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setExporting(false);
@@ -219,7 +251,9 @@ export function Docs({ active }: { active: boolean }) {
             <button type="button" className={`icon-btn docs-keys-btn ${keys ? 'on' : ''}`} onClick={() => setKeys((k) => !k)} aria-expanded={keys} aria-label="Keyboard shortcuts (Ctrl+/)" title="Keyboard shortcuts (Ctrl+/)">
               <Keyboard size={16} strokeWidth={1.8} />
             </button>
-            {keys && <Shortcuts kind={doc?.kind ?? null} onClose={() => setKeys(false)} />}
+            <Presence show={keys}>
+              <Shortcuts kind={doc?.kind ?? null} onClose={() => setKeys(false)} />
+            </Presence>
           </div>
           <button type="button" className={`followup-btn slim docs-ai-btn ${ai ? 'on' : ''}`} onClick={() => setAi((a) => !a)} aria-expanded={ai} title="Ask Tentey to write (Ctrl+J)">
             <TentIcon size={14} /> Ask Tentey
@@ -229,7 +263,7 @@ export function Docs({ active }: { active: boolean }) {
               <button type="button" className="followup-btn slim" onClick={() => setExporting((x) => !x)} aria-expanded={exporting}>
                 <Download size={14} strokeWidth={2} /> Export
               </button>
-              {exporting && (
+              <Presence show={exporting}>
                 <div className="export-menu" role="menu">
                   {doc.kind === 'sheet' ? (
                     <>
@@ -259,11 +293,11 @@ export function Docs({ active }: { active: boolean }) {
                     </>
                   )}
                 </div>
-              )}
+              </Presence>
             </div>
           )}
         </div>
-        {ai && (
+        <Presence show={ai} className="grow" ms={240}>
           <DocAi
             key={askAt ?? 'top'}
             doc={doc}
@@ -275,7 +309,7 @@ export function Docs({ active }: { active: boolean }) {
               setAskAt(null);
             }}
           />
-        )}
+        </Presence>
         {doc?.kind === 'page' ? (
           <div className="page-scroll" key={`${doc.id}:${rev}`}>
             <div className="page-col">
