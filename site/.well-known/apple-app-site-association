@@ -2,8 +2,11 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["APPLE_TEAM_ID.xyz.tentey.app"],
-        "components": [{ "/": "/join/*", "comment": "Team invite links open in the app" }]
+        "appIDs": ["2JKDYDVC67.xyz.tentey.app"],
+        "components": [
+          { "/": "/join/*", "comment": "Team invite links open in the app" },
+          { "/": "/n/*", "comment": "Shared note links open in the app" }
+        ]
       }
     ]
   }

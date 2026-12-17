@@ -65,6 +65,7 @@ function Navigator() {
         <Stack.Screen name="find-time" options={sheet} />
         <Stack.Screen name="compose" options={sheet} />
         <Stack.Screen name="join/[code]" options={sheet} />
+        <Stack.Screen name="n/[code]" options={sheet} />
         <Stack.Screen name="team/new" options={sheet} />
         <Stack.Screen name="team/add" options={sheet} />
         <Stack.Screen name="team/pick" options={sheet} />

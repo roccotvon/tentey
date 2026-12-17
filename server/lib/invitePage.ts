@@ -6,7 +6,10 @@
 
 import type { InviteTeam } from './db.js';
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+/** Where "get the app" links go. The beta until the App Store listing is live. */
+export const GET_TENTEY = 'mailto:roccos@provarion.ai?subject=Tentey%20beta';
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
 /** Invite codes are letters and digits; anything else never goes into a link on this page. */
 const validCode = (code: string) => /^[A-Za-z0-9]{6,32}$/.test(code);
@@ -58,7 +61,7 @@ export function invitePage(rawCode: string, team: InviteTeam | null, api: string
       <p class="sub">${esc(team ? `${people ? `${people} on Tentey. ` : ''}Share meeting notes, talk them through, and call agents into the chat.` : 'This invite link was reset or is no longer valid. Ask for a new one.')}</p>
       <div class="cta">
         ${ok ? `<a class="pill pill-ink pill-lg" href="tentey://join/${esc(code)}">Open in Tentey</a>` : ''}
-        <a class="fine" href="mailto:roccos@provarion.ai?subject=Tentey%20beta" style="text-decoration:underline;text-underline-offset:3px">Don't have it yet? Join the iPhone beta</a>
+        <a class="fine" href="${GET_TENTEY}" style="text-decoration:underline;text-underline-offset:3px">Don't have it yet? Join the iPhone beta</a>
       </div>
     </div>
   </main>

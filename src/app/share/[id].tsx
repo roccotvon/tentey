@@ -4,16 +4,17 @@ import { useEffect, useState } from 'react';
 import { Share, View } from 'react-native';
 
 import { Button, Group, Loader, PageHeader, Row, SheetScreen, T } from '@/components/ui';
-import { Copy, Plus, Send, Share2, Users } from '@/components/ui/icons';
+import { Copy, Link, Plus, Send, Share2, Users, X } from '@/components/ui/icons';
 import { noteAsText } from '@/domain/blocks';
 import { useAuth } from '@/services/auth';
-import { dmPartners, loadTeams, postMessage, useTeams } from '@/services/social';
+import { confirm } from '@/lib/dialog';
+import { dmPartners, existingNoteLink, loadTeams, noteLink, postMessage, stopNoteLink, useTeams } from '@/services/social';
 import { useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** Share a note: into one of your teams, or out of the app as text. */
+/** Share a note: into one of your teams, as a tentey.com link that opens in the app, or as text. */
 export default function ShareNote() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
@@ -24,10 +25,16 @@ export default function ShareNote() {
   const partners = dmPartners((s) => s.byTeam);
   const loaded = useTeams((s) => s.loaded);
   const [sending, setSending] = useState<string | null>(null);
+  /** This note's live link: undefined while checking, null when there isn't one. */
+  const [link, setLink] = useState<string | null | undefined>(undefined);
+  const [linking, setLinking] = useState<'copy' | 'send' | 'off' | null>(null);
 
   useEffect(() => {
     if (user) void loadTeams().catch(() => {});
   }, [user]);
+  useEffect(() => {
+    if (user && id) void existingNoteLink(id).then(setLink).catch(() => setLink(null));
+  }, [user, id]);
 
   if (!note) return null;
   const text = noteAsText(note);
@@ -44,6 +51,44 @@ export default function ShareNote() {
       setSending(null);
     }
   };
+
+  /** Makes the link, or refreshes it so it shows the note as it is now. */
+  const withLink = async (kind: 'copy' | 'send') => {
+    if (!user) {
+      router.push('/sign-in');
+      return;
+    }
+    setLinking(kind);
+    try {
+      const url = await noteLink(note);
+      setLink(url);
+      if (kind === 'copy') {
+        await Clipboard.setStringAsync(url);
+        toast('Link copied. It opens in Tentey.');
+      } else {
+        await Share.share({ message: `${note.title || 'A note'} on Tentey\n${url}`, url });
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t make a link', { tone: 'warn' });
+    } finally {
+      setLinking(null);
+    }
+  };
+
+  const turnOff = async () => {
+    if (!(await confirm('Turn off the link?', 'It stops opening for everyone who has it. Sharing again makes a new link.', 'Turn off', { destructive: true }))) return;
+    setLinking('off');
+    try {
+      await stopNoteLink(note.id);
+      setLink(null);
+      toast('Link turned off');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t turn it off', { tone: 'warn' });
+    } finally {
+      setLinking(null);
+    }
+  };
+  const busy = (k: 'copy' | 'send' | 'off', Icon: typeof Copy) => (linking === k ? <Loader color={colors.textTertiary} size={4} /> : <Icon size={16} color={colors.textTertiary} />);
 
   return (
     <SheetScreen gap={24}>
@@ -76,6 +121,19 @@ export default function ShareNote() {
           <Row icon={Plus} label="New team" onPress={() => router.push('/team/new')} last />
         </Group>
       )}
+
+      <Group
+        title="Link"
+        footer={
+          user
+            ? 'Anyone with the link can read this note in the Tentey app, as it is when you share it. On the web they only see its title.'
+            : 'Sign in to share a link to this note.'
+        }
+      >
+        <Row icon={Link} label={link ? 'Copy link' : 'Copy a link'} right={busy('copy', Copy)} onPress={() => void withLink('copy')} />
+        <Row icon={Share2} label="Send link…" right={busy('send', Send)} onPress={() => void withLink('send')} last={!link} />
+        {link ? <Row icon={X} label="Turn off link" right={linking === 'off' ? <Loader color={colors.textTertiary} size={4} /> : undefined} onPress={() => void turnOff()} last /> : null}
+      </Group>
 
       <Group title="Elsewhere">
         <Row icon={Copy} label="Copy as text" onPress={() => void Clipboard.setStringAsync(text).then(() => toast('Copied'))} />

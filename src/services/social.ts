@@ -243,6 +243,45 @@ export async function invitePreview(code: string): Promise<{ id: string; name: s
   return ((data ?? []) as { id: string; name: string; members: number }[])[0] ?? null;
 }
 
+/** A note as it's shared: what it says now, without its recording or a photo banner. */
+export function snapshotOf(note: Note): SharedNote {
+  return { id: note.id, title: note.title, summary: note.summary, kind: note.kind, startedAt: note.startedAt, endedAt: note.endedAt, people: note.people, folder: note.folder, blocks: note.blocks, banner: note.banner?.kind === 'photo' ? undefined : note.banner };
+}
+
+// ---------- note links ----------
+
+export const noteUrl = (code: string) => `${config.links.site}/n/${code}`;
+
+/**
+ * A tentey.com link to this note as it is now. Opening it takes the Tentey app and an account; the
+ * web page only names the note. Sharing the same note again updates what the link shows.
+ */
+export async function noteLink(note: Note): Promise<string> {
+  const { data, error } = await supabase.rpc('note_link_share', { p_note_id: note.id, p_note: snapshotOf(note) });
+  if (error || !data) return fail(error, 'Couldn’t make a link.');
+  track('note_link_shared');
+  return noteUrl(data as string);
+}
+
+/** The live link for this note, if you've shared one. */
+export async function existingNoteLink(noteId: string): Promise<string | null> {
+  const { data } = await supabase.from('note_links').select('code').eq('note_id', noteId).maybeSingle();
+  return data?.code ? noteUrl(data.code as string) : null;
+}
+
+/** Turns the link off: it stops opening for everyone. */
+export async function stopNoteLink(noteId: string): Promise<void> {
+  const { error } = await supabase.from('note_links').delete().eq('note_id', noteId);
+  if (error) fail(error, 'Couldn’t turn the link off.');
+}
+
+/** What a note link shows a signed-in person, or null when it was turned off. */
+export async function openNoteLink(code: string): Promise<{ note: SharedNote; from: string; mine: boolean } | null> {
+  const { data, error } = await supabase.rpc('note_link_open', { p_code: code });
+  if (error) fail(error, 'Couldn’t open that note.');
+  return (data as { note: SharedNote; from: string; mine: boolean } | null) ?? null;
+}
+
 export async function joinTeam(code: string): Promise<string> {
   const { data, error } = await supabase.rpc('join_team', { code });
   if (error || !data) return fail(error, 'Couldn’t join the team.');
@@ -587,9 +626,7 @@ export async function deleteMessage(id: string): Promise<void> {
  * takes that message's channel), and returns the new message's id.
  */
 export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null): Promise<string> {
-  const snapshot: SharedNote | null = note
-    ? { id: note.id, title: note.title, summary: note.summary, kind: note.kind, startedAt: note.startedAt, endedAt: note.endedAt, people: note.people, folder: note.folder, blocks: note.blocks, banner: note.banner?.kind === 'photo' ? undefined : note.banner }
-    : null;
+  const snapshot: SharedNote | null = note ? snapshotOf(note) : null;
   const row = { team_id: teamId, body: body.trim(), note: snapshot, reply_to: replyTo ?? null, ...(channelId && !replyTo ? { channel_id: channelId } : {}) };
   const { data, error } = await supabase.from('team_messages').insert(row).select('id').single();
   if (error || !data) return fail(error, 'Couldn’t send that.');

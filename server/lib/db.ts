@@ -302,6 +302,19 @@ export type InviteTeam = { id: string; name: string; photo: string | null; membe
  * What an invite link is for, for its link preview: the team's name, picture and size. Only for a
  * live code, so a reset link stops previewing too. Works before the `photo` column exists.
  */
+/** What tentey.com/n/<code> shows anyone: the note's title and who shared it. Never the note itself. */
+export type NoteLinkPreview = { title: string; from: string };
+
+export async function noteLinkPreview(code: string): Promise<NoteLinkPreview | null> {
+  if (!/^[A-Za-z0-9]{12,32}$/.test(code)) return null;
+  const rows = await rest<{ title: string; owner: string }[]>(`note_links?code=eq.${encodeURIComponent(code)}&select=title,owner&limit=1`);
+  const link = rows?.[0];
+  if (!link) return null;
+  const people = await rest<{ username: string; name: string }[]>(`profiles?id=eq.${link.owner}&select=username,name&limit=1`).catch(() => []);
+  const p = people?.[0];
+  return { title: link.title, from: p?.name || (p?.username ? `@${p.username}` : '') };
+}
+
 export async function teamByInvite(code: string): Promise<InviteTeam | null> {
   if (!/^[A-Za-z0-9]{6,32}$/.test(code)) return null;
   type Row = { id: string; name: string; photo?: string | null };

@@ -5,6 +5,10 @@
     {
       "source": "/join/:code",
       "destination": "https://tentey-api.vercel.app/api/join-page?code=:code"
+    },
+    {
+      "source": "/n/:code",
+      "destination": "https://tentey-api.vercel.app/api/note-page?code=:code"
     }
   ],
   "headers": [
