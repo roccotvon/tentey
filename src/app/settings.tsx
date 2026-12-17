@@ -13,7 +13,7 @@ import { ConnectAccounts } from '@/components/accounts/ConnectAccounts';
 import { pickShare } from '@/components/calendar/FindTimeSharing';
 import { SHARE_LABEL } from '@/services/freeBusy';
 import { useCalendar, useCalendarsOn } from '@/services/calendar';
-import { notifyPermission } from '@/services/notify';
+import { notifyPermission, syncSmartAlerts } from '@/services/notify';
 import { AI_DISCLOSURE, serverHas } from '@/services/cloud';
 import { phoneLinkCode, phoneLinkStatus, phoneUnlink } from '@/services/social';
 import { useChat, useNotes, useSegments } from '@/state/notes';
@@ -109,6 +109,8 @@ export default function Settings() {
       return;
     }
     s.set({ notify: { ...s.notify, [key]: v } });
+    // Turning smart alerts on or off takes effect now, not at the next calendar load.
+    if (key === 'smart') void syncSmartAlerts();
   };
 
   const wipe = () =>
@@ -155,11 +157,12 @@ export default function Settings() {
         <Row label="Names and words" detail={String(s.vocabulary.length)} onPress={() => askText('A name or word Tentey should spell your way', (w) => s.set({ vocabulary: [...new Set([...s.vocabulary, w])] }))} last />
       </Group>
 
-      <Group title="Notifications" index={2}>
+      <Group title="Notifications" footer="Smart alerts: a morning brief of your meetings and what's due, what you said last time before a meeting you've had before, and a heads-up 30 minutes before an event with a place." index={2}>
         <Row icon={Bell} label="Before meetings" right={<Toggle value={s.notify.meetings} onChange={(v) => void setNotify('meetings', v)} label="Before meetings" />} />
         <Row label="When notes are ready" right={<Toggle value={s.notify.notes} onChange={(v) => void setNotify('notes', v)} label="When notes are ready" />} />
         <Row label="Action item reminders" right={<Toggle value={s.notify.reminders} onChange={(v) => void setNotify('reminders', v)} label="Action item reminders" />} />
-        <Row label="Evening digest" right={<Toggle value={s.notify.digest} onChange={(v) => void setNotify('digest', v)} label="Evening digest" />} last />
+        <Row label="Evening digest" right={<Toggle value={s.notify.digest} onChange={(v) => void setNotify('digest', v)} label="Evening digest" />} />
+        <Row label="Smart alerts" right={<Toggle value={s.notify.smart !== false} onChange={(v) => void setNotify('smart', v)} label="Smart alerts" />} last />
       </Group>
 
       <Group title="Calendar and email" footer="Tentey shows your meetings, adds or moves events when you ask, and sends follow-ups from your address. It can never read your inbox. Sign-ins stay on this phone." index={3}>

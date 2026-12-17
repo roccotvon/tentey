@@ -11,15 +11,16 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 /**
  * Monday-first week sitting straight on the page. A black pill glides to the
- * selected day; swiping moves a whole week. Today is in bold.
+ * selected day; swiping moves a whole week. Today is in bold, and a small dot marks days in `marked`.
  */
 export function WeekStrip({
   selected,
   onSelect,
+  marked,
 }: {
   selected: DateKey;
   onSelect: (d: DateKey) => void;
-  /** Kept for callers; unused. */
+  /** Days that get a dot under the date (the Schedule marks days with something due). */
   marked?: Set<DateKey>;
   /** Kept for callers; unused. */
   progress?: Record<DateKey, number>;
@@ -74,7 +75,7 @@ export function WeekStrip({
                   onPress={() => onSelect(d)}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${weekdayName(d)} ${dayOfMonth(d)}${isToday ? ', today' : ''}`}
+                  accessibilityLabel={`${weekdayName(d)} ${dayOfMonth(d)}${isToday ? ', today' : ''}${marked?.has(d) ? ', something due' : ''}`}
                   style={styles.cell}
                 >
                   <T variant="caption" weight="600" style={{ color: on ? colors.surface : colors.textTertiary, fontSize: 11, letterSpacing: 0.3 }}>
@@ -87,6 +88,7 @@ export function WeekStrip({
                   >
                     {dayOfMonth(d)}
                   </T>
+                  <View style={[styles.mark, { backgroundColor: marked?.has(d) ? (on ? colors.surface : colors.textTertiary) : 'transparent' }]} />
                 </PressableScale>
               );
             })}
@@ -100,6 +102,7 @@ export function WeekStrip({
 const styles = StyleSheet.create({
   card: { paddingHorizontal: 2 },
   row: { flexDirection: 'row' },
-  cell: { flex: 1, alignItems: 'center', paddingTop: 10, paddingBottom: 8, gap: 3 },
+  cell: { flex: 1, alignItems: 'center', paddingTop: 10, paddingBottom: 6, gap: 3 },
+  mark: { width: 4, height: 4, borderRadius: 2 },
   tile: { position: 'absolute', top: 0, bottom: 0, borderRadius: 22, borderCurve: 'continuous' },
 });

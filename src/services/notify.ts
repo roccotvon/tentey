@@ -6,7 +6,7 @@ import { AppState, Platform } from 'react-native';
 import { noteTodos } from '@/domain/blocks';
 import type { Block, CalEvent } from '@/domain/types';
 import { toDateKey } from '@/lib/time';
-import { notesOn, useNotes } from '@/state/notes';
+import { dueOn, notesOn, useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 
@@ -17,6 +17,9 @@ import { toast } from '@/state/ui';
  *   note:<id>      when Tentey has finished writing a note (a toast instead if you're in the app)
  *   todo:<block>   at an action item's due time (9am on the day when only a day was said)
  *   digest         6pm: how many notes today and what's still open
+ *   smart:brief    8am: the day's meetings and what's due (and overdue)
+ *   smart:prep     10 minutes before a meeting you've had before: what was said and what's still open
+ *   smart:place    30 minutes before an event with a real place, so there's time to get there
  *
  *
  * Team messages and agent replies arrive as remote pushes from Tentey's server (see push.ts) and
@@ -31,7 +34,7 @@ export const setCurrentPath = (p: string) => {
   path = p;
 };
 const currentPath = () => path;
-type Kind = 'meeting' | 'note' | 'todo' | 'digest' | 'team' | 'dm';
+type Kind = 'meeting' | 'note' | 'todo' | 'digest' | 'team' | 'dm' | 'smart';
 
 if (!web) {
   Notifications.setNotificationHandler({
@@ -105,6 +108,7 @@ export function noteReady(id: string) {
     }
     for (const t of todos) await remindTodo(id, t);
     await scheduleDigest();
+    await syncSmartAlerts();
   })().catch(() => {});
 }
 
@@ -163,6 +167,77 @@ export async function syncMeetingNudges(events: CalEvent[]) {
       seen.add(e.id);
       const body = alwaysOn ? 'Tentey is listening and will take the notes.' : 'Tap to have Tentey take the notes.';
       await schedule(`meet:${e.id}`.slice(0, 200), 'meeting', `${e.title} starts in 2 min`, body, '/?listen=1', new Date(e.start - 2 * 60_000));
+    }
+  } catch {}
+  await syncSmartAlerts(events);
+}
+
+/** The calendar's events from its last load, so a new note can refresh the alerts without reloading it. */
+let lastEvents: CalEvent[] = [];
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** A place you go to, not a video link, a phone number or "Zoom". */
+const isPlace = (loc: string) => loc.trim().length > 2 && !/https?:|www\.|zoom|google meet|meet\.google|\bteams\b|webex|skype|facetime|discord|slack|\bphone\b|\bcall\b|^\+?[\d\s().-]{7,}$/i.test(loc);
+
+/**
+ * The smart alerts (see the list at the top). Rebuilt from scratch on every calendar load and every
+ * new note, so a moved meeting or a ticked action item never sends a stale one.
+ */
+export async function syncSmartAlerts(events?: CalEvent[]) {
+  if (web) return;
+  if (events) lastEvents = events;
+  try {
+    await cancelPrefix('smart:');
+    if (useSettings.getState().notify.smart === false || !(await allowed())) return;
+    const now = Date.now();
+    const notes = useNotes.getState().notes.filter((n) => n.status === 'ready');
+    const timed = lastEvents.filter((e) => !e.allDay).sort((a, b) => a.start - b.start);
+
+    // 8am brief: today's if it's not 8 yet, otherwise tomorrow's.
+    const at = new Date();
+    at.setHours(8, 0, 0, 0);
+    if (at.getTime() <= now + 60_000) at.setDate(at.getDate() + 1);
+    const day = toDateKey(at);
+    const meetings = timed.filter((e) => toDateKey(new Date(e.start)) === day);
+    const due = dueOn(notes, day, true).filter((d) => !d.todo.done);
+    const overdue = due.filter((d) => d.todo.due!.slice(0, 10) < day).length;
+    if (meetings.length || due.length) {
+      const parts = [
+        meetings.length ? `${plural(meetings.length, 'meeting')}, first at ${clock(meetings[0].start)}` : 'No meetings',
+        due.length - overdue ? `${plural(due.length - overdue, 'thing')} due` : '',
+        overdue ? `${overdue} overdue` : '',
+      ].filter(Boolean);
+      const first = due[0]?.todo.text;
+      await schedule('smart:brief', 'smart', 'Your day', `${parts.join(' · ')}.${first ? ` First up: ${first}` : ''}`, '/schedule', at);
+    }
+
+    // Before a meeting you've had before: what was said last time and what's still open.
+    let preps = 0;
+    for (const e of timed) {
+      if (preps >= 10) break;
+      const when = e.start - 10 * 60_000;
+      if (when < now + 30_000 || e.start > now + 36 * 3600_000) continue;
+      const last = notes
+        .filter((n) => n.startedAt < e.start - 3600_000 && (same(n.eventTitle ?? '', e.title) || same(n.title, e.title)))
+        .sort((a, b) => b.startedAt - a.startedAt)[0];
+      if (!last) continue;
+      const open = noteTodos(last).filter((x) => !x.done);
+      const said = last.summary ? last.summary.slice(0, 120) : '';
+      const body = [said, open.length ? `${plural(open.length, 'open item')}: ${open[0].text}${open.length > 1 ? '…' : ''}` : ''].filter(Boolean).join(' ');
+      if (!body) continue;
+      const on = new Date(last.startedAt).toLocaleDateString([], { month: 'short', day: 'numeric' });
+      await schedule(`smart:prep:${e.id}`.slice(0, 200), 'smart', `Before ${e.title} · last time, ${on}`, body, `/note/${last.id}`, new Date(when));
+      preps++;
+    }
+
+    // An event somewhere you have to get to.
+    let places = 0;
+    for (const e of timed) {
+      if (places >= 5) break;
+      const when = e.start - 30 * 60_000;
+      if (!e.location || !isPlace(e.location) || when < now + 30_000 || e.start > now + 36 * 3600_000) continue;
+      await schedule(`smart:place:${e.id}`.slice(0, 200), 'smart', `${e.title} at ${clock(e.start)}`, `At ${e.location.trim()}. 30 minutes to get there.`, `/event?id=${encodeURIComponent(e.id)}`, new Date(when));
+      places++;
     }
   } catch {}
 }

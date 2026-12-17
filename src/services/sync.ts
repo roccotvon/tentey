@@ -6,9 +6,11 @@ import { useNotes } from '@/state/notes';
 import { supabase } from './auth';
 
 /**
- * Keeps a cloud copy of your finished notes (Supabase, your rows only), so texting Tentey can
- * answer from them and a new phone gets them back. The phone stays the source of truth: changes
- * go up a couple of seconds after you stop editing; deletes go up as tombstones.
+ * Keeps a cloud copy of your finished notes (Supabase, your rows only), so texting Tentey and the
+ * desktop app see them, and a new phone gets them back. Changes go up a couple of seconds after you
+ * stop editing; deletes go up as tombstones. Notes made or edited elsewhere (the desktop app) come
+ * down at launch, sign-in, whenever Tentey comes back to the front, and every minute while it's open.
+ * When both sides changed a note, the newer edit wins.
  */
 
 const pushedAt = new Map<string, number>();
@@ -60,20 +62,66 @@ const soon = (ms = 2500) => {
   timer = setTimeout(() => void flush(), ms);
 };
 
-/** Pulls notes this phone doesn't have (a reinstall or a new phone). */
-async function restore() {
-  if (!(await signedIn())) return;
-  const local = useNotes.getState().notes;
-  const have = new Set(local.map((n) => n.id));
-  const { data } = await supabase.from('notes').select('id, data, updated_at').eq('deleted', false).order('started_at', { ascending: false }).limit(1000);
-  const missing = (data ?? []).filter((r) => !have.has(r.id) && r.data && typeof r.data === 'object').map((r) => r.data as Note);
-  missing.forEach((n) => pushedAt.set(n.id, n.updatedAt));
-  local.forEach((n) => {
-    const row = data?.find((r) => r.id === n.id);
-    if (row) pushedAt.set(n.id, Math.max(pushedAt.get(n.id) ?? 0, Date.parse(row.updated_at)));
-  });
-  if (missing.length) useNotes.setState((s) => ({ notes: [...s.notes, ...missing].sort((a, b) => b.startedAt - a.startedAt) }));
+type Row = { id: string; updated_at: string; deleted: boolean };
+let pulling = false;
+let lastPull = 0;
+
+/** Brings down notes that are new or newer elsewhere, and notes deleted elsewhere. */
+async function pull() {
+  if (pulling || !(await signedIn())) return;
+  pulling = true;
+  try {
+    const { data: rows, error } = await supabase.from('notes').select('id, updated_at, deleted').order('updated_at', { ascending: false }).limit(2000);
+    if (error || !rows) return;
+    lastPull = Date.now();
+    const local = new Map(useNotes.getState().notes.map((n) => [n.id, n]));
+    const want: string[] = [];
+    const gone = new Set<string>();
+    for (const row of rows as Row[]) {
+      const at = Date.parse(row.updated_at);
+      const mine = local.get(row.id);
+      // Only touch a note that's finished here and has nothing waiting to go up.
+      const settled = mine && mine.status === 'ready' && mine.updatedAt <= Math.max(at, pushedAt.get(row.id) ?? 0);
+      if (row.deleted) {
+        if (mine && settled) gone.add(row.id);
+        continue;
+      }
+      if (!mine) want.push(row.id);
+      else if (at > mine.updatedAt && mine.status === 'ready') want.push(row.id);
+      else pushedAt.set(row.id, Math.max(pushedAt.get(row.id) ?? 0, Math.min(at, mine.updatedAt)));
+    }
+    const fresh: Note[] = [];
+    for (let i = 0; i < want.length; i += 100) {
+      const { data } = await supabase.from('notes').select('id, data, updated_at').in('id', want.slice(i, i + 100));
+      for (const r of data ?? []) {
+        if (!r.data || typeof r.data !== 'object') continue;
+        const n = { ...(r.data as Note), updatedAt: Math.max((r.data as Note).updatedAt ?? 0, Date.parse(r.updated_at)) };
+        fresh.push(n);
+      }
+    }
+    if (!fresh.length && !gone.size) return;
+    // Mark them as already up to date first, so applying them doesn't send them straight back.
+    fresh.forEach((n) => pushedAt.set(n.id, n.updatedAt));
+    gone.forEach((id) => pushedAt.delete(id));
+    useNotes.setState((s) => {
+      const byId = new Map(fresh.map((n) => [n.id, n]));
+      const kept = s.notes
+        .filter((n) => !gone.has(n.id))
+        // A note changed here since the pull started keeps this phone's version.
+        .map((n) => (byId.has(n.id) && byId.get(n.id)!.updatedAt > n.updatedAt ? byId.get(n.id)! : n));
+      const have = new Set(kept.map((n) => n.id));
+      const added = fresh.filter((n) => !have.has(n.id));
+      return { notes: [...kept, ...added].sort((a, b) => b.startedAt - a.startedAt) };
+    });
+  } finally {
+    pulling = false;
+  }
 }
+
+/** Pulls unless it did in the last 20 seconds. */
+const pullSoon = () => {
+  if (Date.now() - lastPull > 20_000) void pull();
+};
 
 let started = false;
 
@@ -81,16 +129,21 @@ let started = false;
 export function startSync() {
   if (started) return;
   started = true;
-  void restore().then(() => soon(500));
+  void pull().then(() => soon(500));
   useNotes.subscribe((s, prev) => {
     if (s.notes === prev.notes) return;
     const now = new Set(s.notes.map((n) => n.id));
+    // Gone here and once uploaded: tell the cloud. (Notes a pull removed were cleared from pushedAt.)
     prev.notes.forEach((n) => !now.has(n.id) && pushedAt.has(n.id) && deleted.add(n.id));
     soon();
   });
   supabase.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_IN') void restore().then(() => soon(500));
+    if (event === 'SIGNED_IN') void pull().then(() => soon(500));
     if (event === 'SIGNED_OUT') pushedAt.clear();
   });
-  AppState.addEventListener('change', (st) => st === 'background' && void flush());
+  AppState.addEventListener('change', (st) => {
+    if (st === 'background') void flush();
+    if (st === 'active') pullSoon();
+  });
+  setInterval(() => AppState.currentState === 'active' && pullSoon(), 60_000);
 }

@@ -5,13 +5,14 @@ import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { ConnectCalendars } from '@/components/calendar/ConnectCalendars';
 import { NoteCard, timeOf } from '@/components/notes/NoteCard';
+import { TodoRow } from '@/components/notes/TodoRow';
 import { WeekStrip } from '@/components/today/WeekStrip';
 import { IconButton, PageHeader, PressableScale, SectionLabel, T, TabScreen } from '@/components/ui';
 import { CalendarDays, MapPin, Plus, Users } from '@/components/ui/icons';
 import type { CalEvent } from '@/domain/types';
 import { formatLongDate, todayKey, type DateKey } from '@/lib/time';
 import { useCalendarsOn, useDayEvents } from '@/services/calendar';
-import { notesOn, useNotes } from '@/state/notes';
+import { dueDays, dueOn, notesOn, useNotes } from '@/state/notes';
 import { useTheme } from '@/theme/ThemeProvider';
 
 const minutes = (e: CalEvent) => Math.round((e.end - e.start) / 60_000);
@@ -101,6 +102,9 @@ export default function Schedule() {
   const allNotes = useNotes((s) => s.notes);
   const notes = useMemo(() => notesOn(allNotes, day), [allNotes, day]);
   const isToday = day === todayKey();
+  // Action items due that day (today also shows anything overdue), and the days that have some.
+  const due = useMemo(() => dueOn(allNotes, day, day === todayKey()), [allNotes, day]);
+  const marked = useMemo(() => dueDays(allNotes), [allNotes]);
   const allDay = events.filter((e) => e.allDay);
   const timed = events.filter((e) => !e.allDay);
   // Where the now line goes: before the first event that hasn't started yet.
@@ -119,7 +123,26 @@ export default function Schedule() {
           </View>
         }
       />
-      <WeekStrip selected={day} onSelect={setDay} />
+      <WeekStrip selected={day} onSelect={setDay} marked={marked} />
+
+      {due.length ? (
+        <Animated.View key={`due-${day}`} entering={FadeIn.duration(220)} style={{ gap: 6 }}>
+          <SectionLabel>{isToday ? 'Due today' : 'Due'}</SectionLabel>
+          <View style={[styles.due, { backgroundColor: colors.surface }]}>
+            {due.map(({ todo, note }, i) => (
+              <TodoRow
+                key={todo.id}
+                noteId={note.id}
+                todo={todo}
+                from={note.title || 'Untitled'}
+                people={note.people}
+                last={i === due.length - 1}
+                onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}
+              />
+            ))}
+          </View>
+        </Animated.View>
+      ) : null}
 
       {!on ? (
         <Connect />
@@ -182,6 +205,7 @@ const styles = StyleSheet.create({
   allDayChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: 15, maxWidth: '100%' },
   dot: { width: 6, height: 6, borderRadius: 3 },
   empty: { paddingVertical: 28, alignItems: 'center' },
+  due: { borderRadius: 18, borderCurve: 'continuous', paddingHorizontal: 14 },
   connect: { borderRadius: 22, borderCurve: 'continuous', padding: 20, gap: 8 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   connectIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },

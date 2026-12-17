@@ -25,7 +25,8 @@ type Settings = {
   /** Folders notes are filed in. Tentey picks one per note and can add new ones. */
   folders: string[];
   /** Which nudges Tentey sends. */
-  notify: { meetings: boolean; notes: boolean; reminders: boolean; digest: boolean };
+  /** smart: the morning brief, a prep note before a meeting you've had before, and a heads-up for events with a place. Missing means on. */
+  notify: { meetings: boolean; notes: boolean; reminders: boolean; digest: boolean; smart?: boolean };
   /** Text your recap to your linked phone (Sendblue) after each meeting. */
   textRecaps: boolean;
   /** Words and names Tentey should spell their way. */
@@ -54,7 +55,7 @@ const initial = {
   hiddenCalendars: [] as string[],
   defaultCalendarId: '',
   folders: ['Clients', 'Internal', 'Recruiting', 'Personal'],
-  notify: { meetings: true, notes: true, reminders: true, digest: true },
+  notify: { meetings: true, notes: true, reminders: true, digest: true, smart: true },
   textRecaps: false,
   vocabulary: [] as string[],
   appLock: false,

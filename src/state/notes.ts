@@ -162,3 +162,27 @@ export const noteDay = (n: Pick<Note, 'startedAt'>) => toDateKey(new Date(n.star
 export function notesOn(notes: Note[], date: string): Note[] {
   return notes.filter((n) => noteDay(n) === date).sort((a, b) => a.startedAt - b.startedAt);
 }
+
+/** An action item with a due date, and the note it came from. */
+export type DueItem = { todo: Block; note: Note };
+
+/** Action items due on a day, ticked ones included so they don't vanish when you tick them; for today, also anything still open and overdue. Soonest first. */
+export function dueOn(notes: Note[], date: string, withOverdue = false): DueItem[] {
+  const out: DueItem[] = [];
+  for (const note of notes) {
+    if (note.status !== 'ready') continue;
+    for (const b of note.blocks) {
+      if (b.type !== 'todo' || !b.due || !b.text.trim()) continue;
+      const day = b.due.slice(0, 10);
+      if (day === date || (withOverdue && day < date && !b.done)) out.push({ todo: b, note });
+    }
+  }
+  return out.sort((a, b) => (a.todo.due! < b.todo.due! ? -1 : a.todo.due! > b.todo.due! ? 1 : 0));
+}
+
+/** Days that have an open action item due, for the dots on the week strip. */
+export function dueDays(notes: Note[]): Set<string> {
+  const days = new Set<string>();
+  for (const n of notes) for (const b of n.blocks) if (b.type === 'todo' && b.due && !b.done && b.text.trim()) days.add(b.due.slice(0, 10));
+  return days;
+}
