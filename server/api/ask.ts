@@ -35,7 +35,7 @@ async function handle(request: Request): Promise<Response> {
   const req = read.data;
 
   // The stable prompt, then their memory: two cache breakpoints, so a chat re-reads both from the cache.
-  const call = { schema: AskDraft, system: [ASK_PROMPT, contextBlock(req)], messages: askMessages(req), effort: 'low' as const, maxTokens: 8_000 };
+  const call = { schema: AskDraft, system: [ASK_PROMPT, contextBlock(req)], messages: askMessages(req), effort: 'low' as const, quick: true, maxTokens: 8_000 };
 
   if (!(request.headers.get('accept') ?? '').includes('text/event-stream')) {
     try {

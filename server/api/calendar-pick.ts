@@ -17,7 +17,7 @@ async function handle(request: Request): Promise<Response> {
   const read = await readJson(request, 60_000, CalendarPickRequest);
   if ('error' in read) return read.error;
   try {
-    const d = await think({ schema: CalendarPick, system: CALENDAR_PICK_PROMPT, messages: [{ role: 'user', content: calendarPickInput(read.data) }], effort: 'low', maxTokens: 600, timeoutMs: 20_000 });
+    const d = await think({ schema: CalendarPick, system: CALENDAR_PICK_PROMPT, messages: [{ role: 'user', content: calendarPickInput(read.data) }], effort: 'low', quick: true, maxTokens: 600, timeoutMs: 20_000 });
     const known = read.data.calendars.some((c) => c.id === d.calendarId);
     return json(request, 200, known ? { calendarId: d.calendarId, reason: d.reason.slice(0, 80) } : { calendarId: null, reason: '' });
   } catch (error) {

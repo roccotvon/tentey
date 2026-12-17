@@ -20,7 +20,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 
-import { grokModel, grokReady, grokStream, grokThink, GrokError, type GrokEffort, type GrokMessage } from './grok.js';
+import { deepModel, fastModel, grokReady, grokStream, grokThink, GrokError, type GrokMessage, type GrokPlan } from './grok.js';
 import { env } from './http.js';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -65,7 +65,7 @@ export function brainReady(): boolean {
 }
 
 export function brainModel(): string {
-  return provider() === 'xai' ? grokModel() : (env('BRAIN_MODEL') ?? 'claude-opus-5-5');
+  return provider() === 'xai' ? fastModel() : (env('BRAIN_MODEL') ?? 'claude-opus-5-5');
 }
 
 /** The prompt as Grok messages: the system text first, then each turn's text. */
@@ -78,7 +78,15 @@ function grokMessages(system: string | string[], messages: Message[]): GrokMessa
   return [...(sys ? [{ role: 'system' as const, content: sys }] : []), ...turns];
 }
 
-const grokEffort = (e: Effort | undefined, fallback: GrokEffort): GrokEffort => (e === 'max' ? 'xhigh' : (e ?? fallback));
+/**
+ * Which Grok answers. Speed first: a quick call gets the fast model with no think at all, everyday
+ * work (low or medium effort) the fast model with a short think, and only high effort the big one.
+ */
+function grokPlan(effort: Effort | undefined, quick: boolean | undefined): GrokPlan {
+  if (quick) return { model: fastModel(), effort: 'none' };
+  if (!effort || effort === 'low' || effort === 'medium') return { model: fastModel(), effort: 'low' };
+  return { model: deepModel(), effort: effort === 'max' ? 'xhigh' : effort };
+}
 
 /** The refusal-fallback opt-in, for models that support it (not Haiku, which has no server-side fallback). */
 function fallback(model: string): { betas: string[]; fallbacks?: 'default' } {
@@ -99,6 +107,7 @@ function toBrainError(error: unknown): BrainError {
     if (error.status === 429) return new BrainError(429, error.message, 'rate_limited');
     if (error.status === 401 || error.status === 403) return new BrainError(500, error.message, 'misconfigured');
     if (error.status === 422) return new BrainError(422, error.message, 'refused');
+    if (error.status === 504) return new BrainError(504, `The model took too long (${error.message})`);
     return new BrainError(502, `Grok ${error.status}: ${error.message}`, 'bad_output');
   }
   if ((error instanceof Error && error.name === 'TimeoutError') || error instanceof Anthropic.APIConnectionTimeoutError) return new BrainError(504, 'The model took too long');
@@ -122,6 +131,8 @@ export type ThinkOptions<S extends z.ZodType> = {
   effort?: Effort;
   maxTokens?: number;
   timeoutMs?: number;
+  /** Wanted at once (Ask, a ping): no long think before answering. */
+  quick?: boolean;
 };
 
 /**
@@ -149,7 +160,7 @@ export async function think<S extends z.ZodType>(opts: ThinkOptions<S>): Promise
   const model = brainModel();
   if (provider() === 'xai') {
     try {
-      return await grokThink(opts.schema, grokMessages(opts.system, opts.messages), grokEffort(opts.effort, 'medium'), opts.maxTokens ?? 16_000, opts.timeoutMs ?? 120_000);
+      return await grokThink(opts.schema, grokMessages(opts.system, opts.messages), grokPlan(opts.effort, opts.quick), opts.maxTokens ?? 16_000, opts.timeoutMs ?? 120_000);
     } catch (error) {
       throw toBrainError(error);
     }
@@ -189,7 +200,7 @@ export async function thinkStream<S extends z.ZodType>(
   const model = brainModel();
   if (provider() === 'xai') {
     try {
-      return await grokStream(opts.schema, grokMessages(opts.system, opts.messages), grokEffort(opts.effort, 'low'), opts.maxTokens ?? 16_000, opts.timeoutMs ?? 90_000, opts.onText);
+      return await grokStream(opts.schema, grokMessages(opts.system, opts.messages), grokPlan(opts.effort, opts.quick), opts.maxTokens ?? 16_000, opts.timeoutMs ?? 90_000, opts.onText, opts.onReset);
     } catch (error) {
       throw toBrainError(error);
     }

@@ -20,7 +20,7 @@ async function deepCheck(): Promise<{ model: 'ok' | 'failed' | 'busy' | 'unconfi
   if (!brainReady()) return { model: 'unconfigured' };
   if (overLimit('health:deep', 2)) return { model: 'busy' };
   try {
-    const r = await think({ schema: Ping, system: 'Answer with {"ok": true}.', messages: [{ role: 'user', content: 'ping' }], effort: 'low', maxTokens: 2_000, timeoutMs: 20_000 });
+    const r = await think({ schema: Ping, system: 'Answer with {"ok": true}.', messages: [{ role: 'user', content: 'ping' }], effort: 'low', quick: true, maxTokens: 2_000, timeoutMs: 20_000 });
     return { model: r.ok ? 'ok' : 'failed' };
   } catch (error) {
     return { model: 'failed', detail: brainFailure(error, 'Health').body.code ?? 'error' };

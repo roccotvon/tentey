@@ -69,7 +69,7 @@ async function reply(phone: string, msg: Inbound) {
   };
   const system = [`${ASK_PROMPT}\n\nYou're answering by text message: plain text only, no markdown, at most about 600 characters unless they ask for detail. Their calendar isn't available over text, only their notes.`, contextBlock(req)];
   try {
-    const out = finishAnswer(await think({ schema: AskDraft, system, messages: askMessages(req), effort: 'low', maxTokens: 6_000, timeoutMs: 80_000 }), req);
+    const out = finishAnswer(await think({ schema: AskDraft, system, messages: askMessages(req), effort: 'low', quick: true, maxTokens: 6_000, timeoutMs: 80_000 }), req);
     await sendText(phone, out.answer || 'I don’t see anything on that in your notes.');
     threads.set(phone, [...history, { role: 'user' as const, text }, { role: 'assistant' as const, text: out.answer }].slice(-12));
   } catch (e) {
