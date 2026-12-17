@@ -77,6 +77,8 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   let meeting: MeetingState = { active: false, app: '' };
   let recording = false;
   let failedAt = 0;
+  /** When they last said Not now, and to which app: a rejoin moments later doesn't ask again. */
+  let declined = { at: 0, app: '' };
   let tray: Tray | null = null;
   const popup = createMeetingPopup(icon);
   // Installed copies start quietly in the tray at login (unless turned off in Account).
@@ -153,7 +155,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     if (s.active && prefs.autoStart && !recording) {
       popup.close();
       send('notes:start', { app: s.app, auto: true });
-    } else if (s.active && prefs.autoNotes && !recording && !popup.isOpen()) {
+    } else if (s.active && prefs.autoNotes && !recording && !popup.isOpen() && !(s.again && s.app === declined.app && Date.now() - declined.at < 30_000)) {
       // With Google Calendar connected here, the card says which meeting this is, but it never
       // waits more than a moment for that: the card comes up at once either way.
       const brief = Promise.race([gcalNow().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 900))]);
@@ -200,6 +202,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     popupChoice(choice: 'take' | 'dismiss' | 'stop') {
       const appName = meeting.app || 'Tentey';
       if (choice === 'stop') return void send('notes:stop');
+      if (choice === 'dismiss') declined = { at: Date.now(), app: meeting.app };
       // On Take notes the card has already become the recording pill, so something answers at
       // once; the page gets the microphone and the call's sound behind it.
       if (!(choice === 'take' && !recording && popup.cardToRecording())) popup.close();

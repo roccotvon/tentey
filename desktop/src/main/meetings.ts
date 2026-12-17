@@ -16,7 +16,8 @@ import { MIC_PROBE } from './micProbe.ps1';
  * to hold for a few seconds before it counts, so a quick mic check doesn't either.
  */
 
-export type MeetingState = { active: boolean; app: string };
+/** `again`: still in a call, but a new one: you left and rejoined. */
+export type MeetingState = { active: boolean; app: string; again?: boolean };
 
 const MEETING_APPS: [RegExp, string][] = [
   [/zoom|cpthost/i, 'Zoom'],
@@ -155,12 +156,16 @@ async function macCallApps(): Promise<string[]> {
  * Watches for meetings and calls `onChange` when one starts or ends. Returns a stop function.
  * A meeting starts after the microphone has been in use for `startAfter` ms and ends after it's
  * been free for `endAfter` ms (muting doesn't free it, so a muted stretch doesn't end the notes).
+ * Leaving and rejoining inside that time (the microphone free for `rejoinAfter` ms, then back),
+ * counts as a new call: it's reported again with `again`. (A browser call's name can change
+ * with the tab in front, so a name change alone doesn't count.)
  */
-export function watchMeetings(onChange: (s: MeetingState) => void, opts = { every: 2000, startAfter: 4000, endAfter: 15_000 }): () => void {
+export function watchMeetings(onChange: (s: MeetingState) => void, opts = { every: 2000, startAfter: 4000, endAfter: 15_000, rejoinAfter: 4000 }): () => void {
   let active = false;
   let app = '';
   let since = 0;
   let quietSince = 0;
+  let left = false;
   let stopped = false;
   const self = process.execPath;
 
@@ -175,12 +180,18 @@ export function watchMeetings(onChange: (s: MeetingState) => void, opts = { ever
       since ||= now;
       if (!active && now - since >= opts.startAfter) {
         active = true;
+        left = false;
         app = top;
         onChange({ active, app });
+      } else if (active && now - since >= opts.startAfter && left) {
+        left = false;
+        app = top;
+        onChange({ active, app, again: true });
       }
     } else {
       since = 0;
       quietSince ||= now;
+      if (active && now - quietSince >= opts.rejoinAfter) left = true;
       if (active && now - quietSince >= opts.endAfter) {
         active = false;
         onChange({ active, app });
