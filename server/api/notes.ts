@@ -14,7 +14,7 @@
  *   data: {"type":"progress","title":"...","summary":"..."}   the note so far
  *   data: {"type":"reset"}                                    it started over (a retry took over)
  *   data: {"type":"done","note":{...}}                        the finished Note, as above
- *   data: {"type":"error","error":"...","code":"..."}          it failed after streaming began
+ *   data: {"type":"error","status":502,"error":"...","code":"..."}   it failed after streaming began
  * A comment line every few seconds keeps the connection open while a long recording is written.
  * Errors before the stream starts (auth, 402, bad request) are plain JSON with their status.
  *
@@ -125,8 +125,8 @@ async function handle(request: Request): Promise<Response> {
         });
         send({ type: 'done', note: finish(note) });
       } catch (error) {
-        const { body: failure } = brainFailure(error, 'Notes');
-        send({ type: 'error', ...failure });
+        const { status, body: failure } = brainFailure(error, 'Notes');
+        send({ type: 'error', status, ...failure });
       } finally {
         clearInterval(alive);
         controller.close();
