@@ -34,13 +34,31 @@ function savePrefs(p: NotetakerPrefs) {
   }
 }
 
+/**
+ * The screen the call's sound is taken with (Windows hands over its sound alongside a screen).
+ * Looked up when a call starts, so saying yes doesn't wait for it; no thumbnails are drawn.
+ */
+let screenFound: { at: number; source: Promise<Electron.DesktopCapturerSource | undefined> } | null = null;
+export function screenSource() {
+  if (!screenFound || Date.now() - screenFound.at > 60_000) {
+    const source = desktopCapturer
+      .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+      .then((s) => s[0])
+      .catch(() => undefined);
+    screenFound = { at: Date.now(), source };
+    void source.then((s) => {
+      if (!s) screenFound = null;
+    });
+  }
+  return screenFound.source;
+}
+
 /** Lets the page hear the computer's own sound (the other people in the call) alongside the mic. */
 export function allowSystemAudio() {
   session.defaultSession.setDisplayMediaRequestHandler(
     (_request, callback) => {
-      void desktopCapturer
-        .getSources({ types: ['screen'] })
-        .then((sources) => callback(sources[0] ? { video: sources[0], audio: 'loopback' } : {}))
+      void screenSource()
+        .then((source) => callback(source ? { video: source, audio: 'loopback' } : {}))
         .catch(() => callback({}));
     },
     { useSystemPicker: false },
@@ -129,6 +147,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   const stopWatching = watchMeetings((s) => {
     meeting = s;
     refreshTray();
+    if (s.active && !recording) void screenSource();
     // A call started. If they chose to, notes start by themselves (the pill shows they're on);
     // otherwise a card asks. Either way it stops when the call ends.
     if (s.active && prefs.autoStart && !recording) {
@@ -172,6 +191,7 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     },
     notesFailed(message: string) {
       failedAt = Date.now();
+      if (!recording) popup.close();
       notify('Couldn’t take notes', message);
       // They asked for notes and something's in the way (signing in, the AI switch): show where to fix it.
       show();
@@ -180,13 +200,16 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     popupChoice(choice: 'take' | 'dismiss' | 'stop') {
       const appName = meeting.app || 'Tentey';
       if (choice === 'stop') return void send('notes:stop');
-      popup.close();
+      // On Take notes the card has already become the recording pill, so something answers at
+      // once; the page gets the microphone and the call's sound behind it.
+      if (!(choice === 'take' && !recording && popup.cardToRecording())) popup.close();
       if (choice === 'take' && !recording) {
         send('notes:start', { app: appName, auto: true });
         // Never fail quietly: if recording hasn't started in a few seconds (signed out, the page
         // still loading), say so and open Tentey where it can be fixed.
         setTimeout(() => {
           if (recording || Date.now() - failedAt < 10_000) return;
+          popup.close();
           notify('Tentey isn’t taking notes', 'It couldn’t start. Open Tentey and switch on Record a meeting.');
           show();
         }, 8000);

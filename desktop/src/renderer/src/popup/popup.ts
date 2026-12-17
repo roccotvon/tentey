@@ -7,10 +7,9 @@ import './popup.css';
  */
 const q = new URLSearchParams(location.search);
 
-/* While recording: a pill with a live timer and Stop. */
-if (q.get('mode') === 'rec') {
-  const since = Number(q.get('since')) || Date.now();
-  const callApp = q.get('app') || '';
+/* While recording: a pill with a live timer and Stop. The card turns into it the moment you say
+   yes, so there's no wait while the recording gets going behind it. */
+function recording(since: number, callApp: string) {
   document.body.classList.add('rec-mode');
   document.body.innerHTML = `<div class="pill" role="status" aria-live="polite">
     <span class="mark" aria-hidden="true">
@@ -33,6 +32,9 @@ if (q.get('mode') === 'rec') {
   tick();
   setInterval(tick, 1000);
   document.getElementById('stop')!.addEventListener('click', () => window.tentey.popup.choose('stop'));
+}
+if (q.get('mode') === 'rec') {
+  recording(Number(q.get('since')) || Date.now(), q.get('app') || '');
   throw new Error('rec-mode');
 }
 const app = q.get('app') || '';
@@ -50,7 +52,13 @@ if (title) {
   who.hidden = false;
 } else sub.textContent = `${where} is using your microphone.`;
 
-const choose = (choice: 'take' | 'dismiss') => window.tentey.popup.choose(choice);
+let chosen = false;
+const choose = (choice: 'take' | 'dismiss') => {
+  if (chosen) return;
+  chosen = true;
+  window.tentey.popup.choose(choice);
+  if (choice === 'take') recording(Date.now(), app);
+};
 document.getElementById('yes')!.addEventListener('click', () => choose('take'));
 document.getElementById('no')!.addEventListener('click', () => choose('dismiss'));
 document.getElementById('x')!.addEventListener('click', () => choose('dismiss'));

@@ -17,11 +17,15 @@ const LINGER_MS = 60_000;
 export function createMeetingPopup(icon: string) {
   let win: BrowserWindow | null = null;
   let timer: NodeJS.Timeout | undefined;
+  /** Whether the window up now is the question or the recording pill. */
+  let mode: 'card' | 'rec' | null = null;
+  const PILL = { w: 330, h: 80 };
 
   const close = () => {
     clearTimeout(timer);
     if (win && !win.isDestroyed()) win.destroy();
     win = null;
+    mode = null;
   };
 
   const show = (meetingApp: string, brief: Brief = null) => {
@@ -55,7 +59,20 @@ export function createMeetingPopup(icon: string) {
     if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/popup.html?${new URLSearchParams(query)}`);
     else void win.loadFile(join(__dirname, '../renderer/popup.html'), { query });
     win.once('ready-to-show', () => win?.showInactive());
+    mode = 'card';
     timer = setTimeout(close, LINGER_MS);
+  };
+
+  /** The card has just turned itself into the pill (on Take notes): fit the window to it. */
+  const cardToRecording = () => {
+    if (!win || win.isDestroyed() || mode !== 'card') return false;
+    clearTimeout(timer);
+    const { workArea } = screen.getPrimaryDisplay();
+    win.setBounds({ width: PILL.w, height: PILL.h, x: workArea.x + workArea.width - PILL.w - 8, y: workArea.y + 8 });
+    win.setMovable(true);
+    win.setTitle('Tentey is taking notes');
+    mode = 'rec';
+    return true;
   };
 
   /**
@@ -63,10 +80,10 @@ export function createMeetingPopup(icon: string) {
    * always clear something is recording. It stays until the notes stop.
    */
   const showRecording = (meetingApp: string, since: number) => {
+    if (mode === 'rec' && win && !win.isDestroyed()) return;
     close();
     const { workArea } = screen.getPrimaryDisplay();
-    const w = 330;
-    const h = 80;
+    const { w, h } = PILL;
     win = new BrowserWindow({
       width: w,
       height: h,
@@ -94,7 +111,8 @@ export function createMeetingPopup(icon: string) {
     if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/popup.html?${new URLSearchParams(query)}`);
     else void win.loadFile(join(__dirname, '../renderer/popup.html'), { query });
     win.once('ready-to-show', () => win?.showInactive());
+    mode = 'rec';
   };
 
-  return { show, showRecording, close, isOpen: () => !!win && !win.isDestroyed() };
+  return { show, cardToRecording, showRecording, close, isOpen: () => !!win && !win.isDestroyed() };
 }

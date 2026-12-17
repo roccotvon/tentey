@@ -164,18 +164,15 @@ export async function startNotes(app: string, auto: boolean) {
     return;
   }
   set({ phase: 'starting', app, error: '', ready: null, title: '', typed: '' });
+  let sysAsk: Promise<MediaStream | null> = Promise.resolve(null);
   try {
     if (!(await window.tentey.notes.askMic())) throw new Error('Tentey needs the microphone. Allow it in System Settings, Privacy & Security.');
+    // The other people in the call come through the computer's own sound. It's asked for alongside
+    // the microphone, and recording starts as soon as the microphone is ready: the call's sound
+    // joins the moment it arrives, so nothing waits on it.
+    sysAsk = navigator.mediaDevices.getDisplayMedia({ audio: true, video: true }).catch(() => null);
     const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     streams = [mic];
-    // The other people in the call come through the computer's own sound.
-    try {
-      const sys = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
-      sys.getVideoTracks().forEach((t) => t.stop());
-      if (sys.getAudioTracks().length) streams.push(sys);
-    } catch {
-      // Without it, notes come from the microphone alone (fine on speakers, thinner on headphones).
-    }
     ctx = new AudioContext();
     const dest = ctx.createMediaStreamDestination();
     const meter = (s: MediaStream) => {
@@ -186,7 +183,18 @@ export async function startNotes(app: string, auto: boolean) {
       src.connect(an);
       return an;
     };
-    meters = { mic: meter(mic), computer: streams[1] ? meter(streams[1]) : null };
+    meters = { mic: meter(mic), computer: null };
+    const session = ctx;
+    void sysAsk.then((sys) => {
+      if (!sys) return;
+      sys.getVideoTracks().forEach((t) => t.stop());
+      // Notes stopped (or never started) in the meantime: let it go.
+      if (ctx !== session || !sys.getAudioTracks().length) return void sys.getTracks().forEach((t) => t.stop());
+      streams.push(sys);
+      meters = { ...meters, computer: meter(sys) };
+      set({ sources: { mic: true, computer: true } });
+    });
+    // Without it, notes come from the microphone alone (fine on speakers, thinner on headphones).
     mixed = dest.stream;
     stretches = [];
     cut();
@@ -199,9 +207,16 @@ export async function startNotes(app: string, auto: boolean) {
       if (l.mic > SILENT || l.computer > SILENT) quietSince = Date.now();
       else if (Date.now() - quietSince > SILENCE_MS) void stopNotes();
     }, 2000);
-    set({ phase: 'recording', startedAt: Date.now(), sources: { mic: true, computer: !!streams[1] } });
+    set({ phase: 'recording', startedAt: Date.now(), sources: { mic: true, computer: !!meters.computer } });
     window.tentey.notes.recording(true, { app });
+    // Stop pressed on the pill while the microphone was still getting ready.
+    if (stopSoon) {
+      stopSoon = false;
+      void stopNotes();
+    }
   } catch (e) {
+    stopSoon = false;
+    void sysAsk.then((sys) => sys?.getTracks().forEach((t) => t.stop()));
     teardown();
     const message = e instanceof Error && /permission|denied|notallowed/i.test(`${e.name} ${e.message}`) ? 'Tentey couldn’t use the microphone. Allow it in your system’s privacy settings.' : e instanceof Error ? e.message : 'Couldn’t start taking notes.';
     set({ phase: 'idle', error: message });
@@ -287,7 +302,9 @@ function blocksFrom(out: Out) {
 }
 
 /** Stops recording, then transcribes what's left, writes the notes and saves them. */
+let stopSoon = false;
 export async function stopNotes() {
+  if (state.phase === 'starting') stopSoon = true;
   if (state.phase !== 'recording') return;
   const startedAt = state.startedAt;
   const endedAt = Date.now();

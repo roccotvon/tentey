@@ -116,6 +116,19 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
   useEffect(() => {
     void load();
   }, [load, reloadKey]);
+  // Notes from your iPhone arrive in the background: pick them up whenever Tentey comes to the
+  // front, and every minute while it's open.
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && void load();
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    const timer = setInterval(again, 60_000);
+    return () => {
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+      clearInterval(timer);
+    };
+  }, [load]);
   useEffect(() => {
     if (nt.ready) setPicked(nt.ready.id);
   }, [nt.ready]);
