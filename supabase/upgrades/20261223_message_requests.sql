@@ -91,17 +91,17 @@ grant execute on function public.accept_request(uuid) to authenticated;
 -- asked can't ask again for 30 days.
 create or replace function public.decline_request(t uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare me uuid := (select auth.uid()); asker uuid; k text;
+declare me uuid := (select auth.uid()); who uuid; k text;
 begin
-  select m.invited_by into asker from public.team_members m where m.team_id = t and m.user_id = me and not m.accepted;
+  select m.invited_by into who from public.team_members m where m.team_id = t and m.user_id = me and not m.accepted;
   if not found then raise exception 'No request to delete' using errcode = 'P0002'; end if;
-  if asker is not null then
-    insert into public.declined_requests (decliner, asker) values (me, asker)
-    on conflict (decliner, asker) do update set declined_at = now();
+  if who is not null then
+    insert into public.declined_requests as d (decliner, asker) values (me, who)
+    on conflict on constraint declined_requests_pkey do update set declined_at = now();
   end if;
-  select kind into k from public.teams where id = t;
-  if k = 'dm' then delete from public.teams where id = t;
-  else delete from public.team_members where team_id = t and user_id = me;
+  select tm.kind into k from public.teams tm where tm.id = t;
+  if k = 'dm' then delete from public.teams tm where tm.id = t;
+  else delete from public.team_members m where m.team_id = t and m.user_id = me;
   end if;
 end $$;
 revoke all on function public.decline_request(uuid) from public, anon;
