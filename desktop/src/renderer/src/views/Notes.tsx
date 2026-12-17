@@ -5,7 +5,7 @@ import { Button } from '@/components/Button';
 import { FollowUp } from '@/components/FollowUp';
 import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { RecordSwitch } from '@/components/RecordSwitch';
-import { clearNotice, clock, levels, setLive, useNotetaker, useTicker } from '@/lib/notetaker';
+import { clearNotice, clock, dropPending, levels, retryPending, setLive, useNotetaker, useTicker } from '@/lib/notetaker';
 import { supabase } from '@/lib/supabase';
 import { saveTodo, withTodo } from '@/lib/todos';
 
@@ -177,6 +177,30 @@ export function Notes({ reloadKey, asked }: { reloadKey: number; asked?: { id: s
         {problem && <p className="note-problem">{problem}</p>}
 
         <div className="note-items">
+          {nt.pending.map((p) => (
+            <div key={p.id} className="note-pending" role="group" aria-label="Meeting not written up yet">
+              <b>{p.title || (p.app && p.app !== 'Tentey' ? `${p.app} meeting` : 'Meeting')}</b>
+              <span className="note-meta">
+                {when(p.startedAt)}
+                {p.endedAt > p.startedAt && ` · ${Math.max(1, Math.round((p.endedAt - p.startedAt) / 60000))} min`}
+              </span>
+              <span className="note-pending-why">{p.busy ? 'Writing your notes…' : `${p.error || 'Notes not written yet.'} The meeting is kept here.`}</span>
+              <div className="note-pending-actions">
+                <Button
+                  kind="quiet"
+                  disabled={p.busy}
+                  onClick={() => {
+                    if (window.confirm('Discard this meeting? Its transcript is deleted and the notes can’t be written later.')) dropPending(p.id);
+                  }}
+                >
+                  Discard
+                </Button>
+                <Button kind="primary" busy={p.busy} onClick={() => void retryPending(p.id)}>
+                  Try again
+                </Button>
+              </div>
+            </div>
+          ))}
           {notes === null
             ? [0, 1, 2, 3].map((i) => <div key={i} className="note-item skeleton" />)
             : notes.map((n) => (

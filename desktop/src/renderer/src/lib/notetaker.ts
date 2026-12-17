@@ -29,9 +29,28 @@ export type NotetakerState = {
   typed: string;
   /** What's being heard: your microphone, and the computer's own sound (the others in the call). */
   sources: { mic: boolean; computer: boolean };
+  /** Meetings heard and transcribed whose notes couldn't be written yet, kept here to try again. */
+  pending: Pending[];
 };
 
-let state: NotetakerState = { phase: 'idle', app: '', startedAt: 0, error: '', ready: null, title: '', typed: '', sources: { mic: false, computer: false } };
+/**
+ * A meeting whose write-up failed (the server too slow, no connection, a limit). Its transcript is
+ * kept on this computer, never lost, until the notes are written or you discard it.
+ */
+export type Pending = {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  app: string;
+  title: string;
+  typed: string;
+  transcript: string;
+  timezone: string;
+  error: string;
+  busy?: boolean;
+};
+
+let state: NotetakerState = { phase: 'idle', app: '', startedAt: 0, error: '', ready: null, title: '', typed: '', sources: { mic: false, computer: false }, pending: [] };
 const listeners = new Set<() => void>();
 const set = (p: Partial<NotetakerState>) => {
   state = { ...state, ...p };
@@ -116,6 +135,26 @@ export function setAccount(id: string, displayName: string, saved?: () => void) 
   userId = id;
   name = displayName;
   onNoteSaved = saved ?? null;
+  set({ pending: loadPending().map((p) => ({ ...p, busy: false })) });
+}
+
+const pendingKey = () => `tentey.pending.${userId}`;
+function loadPending(): Pending[] {
+  if (!userId) return [];
+  try {
+    const list = JSON.parse(localStorage.getItem(pendingKey()) ?? '[]') as Pending[];
+    return Array.isArray(list) ? list.filter((p) => p && typeof p.transcript === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function storePending(list: Pending[]) {
+  set({ pending: list });
+  try {
+    localStorage.setItem(pendingKey(), JSON.stringify(list.map(({ busy: _busy, ...p }) => p)));
+  } catch {
+    // Out of room: it's still on screen until Tentey closes.
+  }
 }
 
 async function transcribeStretch(s: Stretch, blob: Blob) {
@@ -418,36 +457,28 @@ export async function stopNotes() {
       }
       return;
     }
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const res = await window.tentey.notes.write(
-      { transcript, startedAt: new Date(startedAt).toISOString(), endedAt: new Date(endedAt).toISOString(), timezone, name: name || undefined, folders: [], events: [] },
-      await token(),
-    );
-    if (!res.ok) {
-      throw new Error(
-        res.status === 429 && res.code === 'daily'
-          ? 'You’ve reached today’s limit for this. It resets tomorrow.'
-          : res.code === 'limit'
-            ? 'You’ve used this month’s free notes.' : res.status === 402 ? 'Notes need a Tentey subscription.' : res.status === 0 ? 'Couldn’t reach Tentey. Check your connection.' : 'Couldn’t write your notes. Try again later.',
-      );
-    }
-    const raw = res.value as Record<string, unknown> | null;
-    const out = ((raw && typeof raw === 'object' && 'notes' in raw ? raw.notes : raw) ?? {}) as Out;
-    await save(
-      {
-        title: named || out.title?.trim() || `${state.app && state.app !== 'Tentey' ? `${state.app} meeting` : 'Meeting'}`,
-        kind: KINDS.includes(out.kind ?? '') ? out.kind : 'meeting',
-        summary: out.summary?.trim() ?? '',
-        blocks: [...mine, ...blocksFrom(out)],
-        people: (out.people ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 12),
-        remember: (out.remember ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 5),
-        ...(out.folder?.trim() ? { folder: out.folder.trim() } : {}),
-        plans: (out.plans ?? []).filter((p) => p.title && p.start).map((p) => ({ id: uid('plan'), title: p.title!.trim(), start: p.start!, minutes: p.minutes ?? 30 })),
-        ...(mine.length ? { edited: true } : {}),
-      },
+    const job: Pending = {
+      id: uid('pend'),
       startedAt,
       endedAt,
-    );
+      app: state.app,
+      title: named,
+      typed: state.typed,
+      transcript,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      error: '',
+    };
+    try {
+      await save(fieldsFrom(job, await writeUp(job)), startedAt, endedAt, true);
+    } catch (e) {
+      // The meeting is never lost: its transcript stays here, Notes offers Try again, and Tentey
+      // tries once more by itself in a minute.
+      const why = e instanceof Error ? e.message : 'Couldn’t write your notes.';
+      storePending([{ ...job, error: why }, ...state.pending]);
+      set({ phase: 'idle', error: '', title: '', typed: '' });
+      window.tentey.notes.failed(`${why} The meeting is kept in Notes.`);
+      setTimeout(() => void retryPending(job.id), 60_000);
+    }
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Couldn’t write your notes.';
     set({ phase: 'idle', error: message });
@@ -455,8 +486,86 @@ export async function stopNotes() {
   }
 }
 
-/** Saves a note to your account in the phone's shape, so it's on your iPhone too. */
-async function save(fields: { title: string; summary: string; blocks: unknown[]; [k: string]: unknown }, startedAt: number, endedAt: number) {
+/** Writes up a transcript as notes. A slow or unreachable server gets one more try. */
+async function writeUp(job: Pending): Promise<Out> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await window.tentey.notes.write(
+      {
+        transcript: job.transcript,
+        startedAt: new Date(job.startedAt).toISOString(),
+        endedAt: new Date(job.endedAt).toISOString(),
+        timezone: job.timezone,
+        name: name || undefined,
+        folders: [],
+        events: [],
+      },
+      await token(),
+    );
+    if (res.ok) {
+      const raw = res.value as Record<string, unknown> | null;
+      return ((raw && typeof raw === 'object' && 'notes' in raw ? raw.notes : raw) ?? {}) as Out;
+    }
+    const passing = res.status === 0 || res.status >= 500 || (res.status === 429 && res.code !== 'daily' && res.code !== 'limit');
+    if (passing && attempt < 1) {
+      await new Promise((r) => setTimeout(r, 4000));
+      continue;
+    }
+    throw new Error(
+      res.status === 429 && res.code === 'daily'
+        ? 'You’ve reached today’s limit for this. It resets tomorrow.'
+        : res.code === 'limit'
+          ? 'You’ve used this month’s free notes.'
+          : res.status === 402
+            ? 'Notes need a Tentey subscription.'
+            : res.status === 0
+              ? 'Couldn’t reach Tentey. Check your connection.'
+              : res.status === 504
+                ? 'Tentey took too long writing your notes.'
+                : 'Couldn’t write your notes.',
+    );
+  }
+}
+
+/** The note's fields from the write-up, with what you typed and named kept on top. */
+function fieldsFrom(job: Pending, out: Out) {
+  const mine = typedBlocks(job.typed);
+  return {
+    title: job.title.trim() || out.title?.trim() || `${job.app && job.app !== 'Tentey' ? `${job.app} meeting` : 'Meeting'}`,
+    kind: KINDS.includes(out.kind ?? '') ? out.kind : 'meeting',
+    summary: out.summary?.trim() ?? '',
+    blocks: [...mine, ...blocksFrom(out)],
+    people: (out.people ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 12),
+    remember: (out.remember ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 5),
+    ...(out.folder?.trim() ? { folder: out.folder.trim() } : {}),
+    plans: (out.plans ?? []).filter((p) => p.title && p.start).map((p) => ({ id: uid('plan'), title: p.title!.trim(), start: p.start!, minutes: p.minutes ?? 30 })),
+    ...(mine.length ? { edited: true } : {}),
+  };
+}
+
+/** Tries again to write up a kept meeting. True when its notes are saved. */
+export async function retryPending(id: string): Promise<boolean> {
+  const job = state.pending.find((p) => p.id === id);
+  if (!job || job.busy) return false;
+  set({ pending: state.pending.map((p) => (p.id === id ? { ...p, busy: true, error: '' } : p)) });
+  try {
+    await save(fieldsFrom(job, await writeUp(job)), job.startedAt, job.endedAt, false);
+    storePending(state.pending.filter((p) => p.id !== id));
+    return true;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : 'Couldn’t write your notes.';
+    storePending(state.pending.map((p) => (p.id === id ? { ...p, busy: false, error: why } : p)));
+    return false;
+  }
+}
+
+/** Lets a kept meeting go, transcript and all. */
+export const dropPending = (id: string) => storePending(state.pending.filter((p) => p.id !== id));
+
+/**
+ * Saves a note to your account in the phone's shape, so it's on your iPhone too. `live` when it's
+ * the meeting just recorded (rather than a kept one written up later, maybe while another records).
+ */
+async function save(fields: { title: string; summary: string; blocks: unknown[]; [k: string]: unknown }, startedAt: number, endedAt: number, live = true) {
   const now = Date.now();
   const note = {
     id: uid('note'),
@@ -481,7 +590,8 @@ async function save(fields: { title: string; summary: string; blocks: unknown[];
     deleted: false,
   });
   if (error) throw new Error('Your notes were written but couldn’t be saved. Check your connection.');
-  set({ phase: 'idle', ready: { id: note.id, title: note.title }, error: '', title: '', typed: '' });
+  if (live) set({ phase: 'idle', ready: { id: note.id, title: note.title }, error: '', title: '', typed: '' });
+  else set({ ready: { id: note.id, title: note.title } });
   window.tentey.notes.ready(note.title);
   onNoteSaved?.();
 }
