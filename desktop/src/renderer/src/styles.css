@@ -2146,6 +2146,34 @@ button {
   color: var(--text-3);
   text-decoration: line-through;
 }
+/* Next steps tick off with a click. */
+.note-body button.bl.todo {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.note-body button.bl.todo span {
+  transition: color 0.2s;
+}
+.note-body button.bl.todo:hover svg,
+.note-body .bl.todo.done svg {
+  color: var(--text);
+}
+.note-body button.bl.todo.done svg {
+  animation: tick 0.28s var(--ease);
+}
+@keyframes tick {
+  40% { transform: scale(1.25); }
+}
+.note-body button.bl.todo:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
 .note-none {
   max-width: 420px;
   margin: 18vh auto 0;

@@ -184,24 +184,39 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       recording = on;
       // Something must clearly be running while Tentey records: the pill with a timer and Stop.
       if (on && !was) popup.showRecording(info.app && info.app !== 'Tentey' ? info.app : meeting.app, Date.now());
+      // Stopped: the pill stays and says the notes are being written, then that they're saved.
+      else if (!on && was) popup.status({ kind: 'saving' });
       else if (!on) popup.close();
       refreshTray();
       if (on && !was) notify('Tentey is taking notes', `${info.app && info.app !== 'Tentey' ? `Meeting on ${info.app}. ` : ''}Let everyone know. Stop any time from the tray.`);
     },
     notesReady(title: string) {
-      notify('Your notes are ready', title || 'Open Tentey to read them.');
+      // The pill says it (with Open); a notification on top would be the same news twice.
+      if (popup.isStatus()) popup.status({ kind: 'saved', title });
+      else notify('Your notes are saved', title || 'Open Tentey to read them.');
+    },
+    /** Nobody was heard, so there was nothing to write up. */
+    notesNothing() {
+      if (popup.isStatus()) popup.status({ kind: 'nothing' });
     },
     notesFailed(message: string) {
       failedAt = Date.now();
-      if (!recording) popup.close();
       notify('Couldn’t take notes', message);
+      // After a recording, the pill says so with a way into Tentey.
+      if (popup.isStatus()) return void popup.status({ kind: 'failed', message });
+      if (!recording) popup.close();
       // They asked for notes and something's in the way (signing in, the AI switch): show where to fix it.
       show();
     },
     /** The card's answer. */
-    popupChoice(choice: 'take' | 'dismiss' | 'stop') {
+    popupChoice(choice: 'take' | 'dismiss' | 'stop' | 'open') {
       const appName = meeting.app || 'Tentey';
       if (choice === 'stop') return void send('notes:stop');
+      if (choice === 'open') {
+        popup.close();
+        show();
+        return void send('nav:go', 'notes');
+      }
       if (choice === 'dismiss') declined = { at: Date.now(), app: meeting.app };
       // On Take notes the card has already become the recording pill, so something answers at
       // once; the page gets the microphone and the call's sound behind it.

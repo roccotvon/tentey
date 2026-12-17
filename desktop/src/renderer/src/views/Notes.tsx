@@ -7,6 +7,7 @@ import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { RecordSwitch } from '@/components/RecordSwitch';
 import { clearNotice, clock, levels, setLive, useNotetaker, useTicker } from '@/lib/notetaker';
 import { supabase } from '@/lib/supabase';
+import { saveTodo, withTodo } from '@/lib/todos';
 
 type Block = { id: string; type: 'h' | 'p' | 'li' | 'todo'; text: string; done?: boolean };
 type Note = { id: string; title: string; summary?: string; startedAt: number; endedAt?: number; blocks?: Block[]; source?: string; status?: string; [k: string]: unknown };
@@ -49,7 +50,7 @@ function Rich({ text }: { text: string }) {
 }
 
 /** The recorder's state, a list of your notes (the same ones as on your iPhone), and the one you picked. */
-export function Notes({ reloadKey }: { reloadKey: number }) {
+export function Notes({ reloadKey, asked }: { reloadKey: number; asked?: { id: string; at: number } | null }) {
   const nt = useNotetaker();
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -132,8 +133,23 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
   useEffect(() => {
     if (nt.ready) setPicked(nt.ready.id);
   }, [nt.ready]);
+  useEffect(() => {
+    if (asked) {
+      setDraft(null);
+      setPicked(asked.id);
+    }
+  }, [asked]);
 
   const note = notes?.find((n) => n.id === picked) ?? null;
+
+  /** Ticks a next step off at once, then saves it; puts it back if it couldn't be saved. */
+  const tick = async (noteId: string, blockId: string, done: boolean) => {
+    const apply = (d: boolean) => setNotes((list) => list?.map((n) => (n.id === noteId ? withTodo(n, blockId, d) : n)) ?? list);
+    apply(done);
+    if (await saveTodo(noteId, blockId, done)) return setProblem('');
+    apply(!done);
+    setProblem('Couldn’t save that. Check your connection and try again.');
+  };
 
   return (
     <div className="notes">
@@ -256,12 +272,20 @@ export function Notes({ reloadKey }: { reloadKey: number }) {
                   <Rich text={b.text} />
                 </p>
               ) : b.type === 'todo' ? (
-                <p key={b.id} className={`bl todo ${b.done ? 'done' : ''}`}>
-                  {b.done ? <CircleCheck size={15} /> : <CircleDashed size={15} />}
+                <button
+                  key={b.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={!!b.done}
+                  title={b.done ? 'Mark as not done' : 'Mark as done'}
+                  className={`bl todo ${b.done ? 'done' : ''}`}
+                  onClick={() => void tick(note.id, b.id, !b.done)}
+                >
+                  {b.done ? <CircleCheck size={16} /> : <CircleDashed size={16} />}
                   <span>
                     <Rich text={b.text} />
                   </span>
-                </p>
+                </button>
               ) : (
                 <p key={b.id} className="bl">
                   <Rich text={b.text} />

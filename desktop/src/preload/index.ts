@@ -46,7 +46,13 @@ const api = {
   },
   /** The card that asks whether to take notes when a call starts. */
   popup: {
-    choose: (choice: 'take' | 'dismiss' | 'stop') => ipcRenderer.send('popup:choose', choice),
+    choose: (choice: 'take' | 'dismiss' | 'stop' | 'open') => ipcRenderer.send('popup:choose', choice),
+    /** How the notes are going after Stop: writing, saved, nothing heard, or a problem. */
+    onStatus: (fn: (s: { kind: 'saving' | 'saved' | 'nothing' | 'failed'; title?: string; message?: string }) => void) => {
+      const h = (_e: IpcRendererEvent, s: { kind: 'saving' | 'saved' | 'nothing' | 'failed'; title?: string; message?: string }) => fn(s);
+      ipcRenderer.on('popup:status', h);
+      return () => void ipcRenderer.removeListener('popup:status', h);
+    },
   },
   win: {
     minimize: () => ipcRenderer.send('win:minimize'),
@@ -69,6 +75,7 @@ const api = {
     recording: (on: boolean, info?: { app?: string }) => ipcRenderer.send('notes:recording', on, info),
     ready: (title: string) => ipcRenderer.send('notes:ready', title),
     failed: (message: string) => ipcRenderer.send('notes:failed', message),
+    nothing: () => ipcRenderer.send('notes:nothing'),
     transcribe: (audio: ArrayBuffer, mime: string, token: string): Promise<AiResult<{ text: string; turns: { speaker: number; text: string }[] }>> =>
       ipcRenderer.invoke('ai:transcribe', audio, mime, token),
     write: (body: unknown, token: string): Promise<AiResult<unknown>> => ipcRenderer.invoke('ai:notes', body, token),

@@ -193,15 +193,40 @@
 .home-todo {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 4px;
   min-height: 60px;
-  padding: 12px 16px;
+  padding: 6px 10px 6px 6px;
   border: 0;
   border-top: 1px solid var(--border);
   background: transparent;
-  text-align: left;
+  transition: background-color 0.15s, opacity 0.3s;
+}
+.home-todo-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
   cursor: pointer;
-  transition: background-color 0.15s;
+}
+.home-todo-check:hover {
+  color: var(--text);
+  background: var(--paper);
+}
+.home-todo.done .home-todo-check {
+  color: var(--text);
+  cursor: default;
+}
+.home-todo.done .home-todo-check svg {
+  animation: tick 0.28s var(--ease);
+}
+.home-todo.done .home-todo-line {
+  color: var(--text-3);
+  text-decoration: line-through;
 }
 .home-todo:first-child {
   border-top: 0;
@@ -209,14 +234,21 @@
 .home-todo:hover {
   background: var(--surface);
 }
-.home-todo > svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--text-2);
-}
 .home-todo-text {
   flex: 1;
   min-width: 0;
+  padding: 6px 6px 6px 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.home-todo button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  border-radius: 10px;
 }
 .home-todo-line {
   display: block;

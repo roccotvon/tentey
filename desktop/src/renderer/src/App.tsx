@@ -34,6 +34,12 @@ export function App() {
   const [view, setView] = useState<View>('home');
   const [searching, setSearching] = useState(false);
   const [notesKey, setNotesKey] = useState(0);
+  /** A note asked for from Home or Ask, for Notes to open. */
+  const [noteAsked, setNoteAsked] = useState<{ id: string; at: number } | null>(null);
+  const openNote = useCallback((id: string) => {
+    setNoteAsked({ id, at: Date.now() });
+    setView('notes');
+  }, []);
 
   // Someone who finished setup on this computer goes straight in, with their profile from the
   // last visit on screen at once; a fresh copy is fetched behind it.
@@ -140,15 +146,15 @@ export function App() {
             {id === 'schedule' ? (
               <Schedule userId={userId!} me={profile?.username ?? ''} active={view === 'schedule'} />
             ) : id === 'notes' ? (
-              <Notes reloadKey={notesKey + (view === 'notes' ? 1 : 0)} />
+              <Notes reloadKey={notesKey + (view === 'notes' ? 1 : 0)} asked={noteAsked} />
             ) : id === 'home' ? (
-              <Home userId={userId!} first={name.split(/\s+/)[0] ?? ''} onGo={go} reloadKey={notesKey + (view === 'home' ? 1 : 0)} onOpenNote={() => go('notes')} />
+              <Home userId={userId!} first={name.split(/\s+/)[0] ?? ''} onGo={go} reloadKey={notesKey + (view === 'home' ? 1 : 0)} onOpenNote={openNote} />
             ) : id === 'chats' ? (
               <Chats userId={userId!} me={profile?.username ?? ''} active={view === 'chats'} onGo={go} />
             ) : id === 'docs' ? (
               <Docs active={view === 'docs'} />
             ) : id === 'ask' ? (
-              <Ask userId={userId!} active={view === 'ask'} onGo={go} onOpenNote={() => go('notes')} />
+              <Ask userId={userId!} active={view === 'ask'} onGo={go} onOpenNote={openNote} />
             ) : (
               <Pane id={id} />
             )}

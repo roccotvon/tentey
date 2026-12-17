@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ConnectCard } from '@/components/ConnectCard';
 import { RecordSwitch } from '@/components/RecordSwitch';
 import type { PaneId } from '@/lib/nav';
+import { saveTodo, withTodo } from '@/lib/todos';
 import { askTentey, fetchNotes, Rich, plain, type NoteData } from '@/views/Ask';
 
 import './home.css';
@@ -82,6 +83,8 @@ type Props = {
 export function Home({ userId, first, onGo, reloadKey, onOpenNote }: Props) {
   const [notes, setNotes] = useState<NoteData[] | null>(null);
   const [problem, setProblem] = useState('');
+  /** Next steps just ticked off: they show as done for a moment before leaving the list. */
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     let live = true;
@@ -111,6 +114,18 @@ export function Home({ userId, first, onGo, reloadKey, onOpenNote }: Props) {
   }, [notes]);
 
   const open = (id: string) => (onOpenNote ? onOpenNote(id) : onGo('notes'));
+  const tick = async (noteId: string, blockId: string) => {
+    const key = `${noteId}-${blockId}`;
+    setTicked((s) => new Set(s).add(key));
+    const [ok] = await Promise.all([saveTodo(noteId, blockId, true), new Promise((r) => setTimeout(r, 700))]);
+    setTicked((s) => {
+      const n = new Set(s);
+      n.delete(key);
+      return n;
+    });
+    if (ok) setNotes((list) => list?.map((n) => (n.id === noteId ? withTodo(n, blockId, true) : n)) ?? list);
+    else setProblem('Couldn’t save that. Check your connection and try again.');
+  };
   const ask = (q: string) => {
     askTentey(q);
     onGo('ask');
@@ -182,15 +197,26 @@ export function Home({ userId, first, onGo, reloadKey, onOpenNote }: Props) {
         ) : todos.length ? (
           <div className="home-todos">
             {todos.map(({ note, t }) => (
-              <button key={`${note.id}-${t.id}`} className="home-todo" onClick={() => open(note.id)}>
-                <CircleDashed size={16} strokeWidth={1.8} />
-                <span className="home-todo-text">
+              <div key={`${note.id}-${t.id}`} className={`home-todo ${ticked.has(`${note.id}-${t.id}`) ? 'done' : ''}`}>
+                <button
+                  type="button"
+                  className="home-todo-check"
+                  role="checkbox"
+                  aria-checked={ticked.has(`${note.id}-${t.id}`)}
+                  aria-label={`Mark done: ${plain(t.text)}`}
+                  title="Mark as done"
+                  disabled={ticked.has(`${note.id}-${t.id}`)}
+                  onClick={() => void tick(note.id, t.id)}
+                >
+                  {ticked.has(`${note.id}-${t.id}`) ? <CircleCheck size={17} strokeWidth={1.9} /> : <CircleDashed size={17} strokeWidth={1.8} />}
+                </button>
+                <button type="button" className="home-todo-text" onClick={() => open(note.id)}>
                   <span className="home-todo-line">
                     <Rich text={t.text} />
                   </span>
                   <span className="home-todo-meta">{[t.due ? dueLabel(t.due) : '', plain(note.title || 'Untitled')].filter(Boolean).join(' · ')}</span>
-                </span>
-              </button>
+                </button>
+              </div>
             ))}
           </div>
         ) : (

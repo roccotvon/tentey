@@ -230,7 +230,8 @@ ipcMain.handle('notes:ask-mic', () => notetaker?.askMic() ?? true);
 ipcMain.on('notes:recording', (_e, on: boolean, info?: { app?: string }) => notetaker?.setRecording(on, info));
 ipcMain.on('notes:ready', (_e, title: string) => notetaker?.notesReady(title));
 ipcMain.on('notes:failed', (_e, message: string) => notetaker?.notesFailed(message));
-ipcMain.on('popup:choose', (_e, choice: string) => notetaker?.popupChoice(choice === 'take' ? 'take' : choice === 'stop' ? 'stop' : 'dismiss'));
+ipcMain.on('notes:nothing', () => notetaker?.notesNothing());
+ipcMain.on('popup:choose', (_e, choice: string) => notetaker?.popupChoice(choice === 'take' || choice === 'stop' || choice === 'open' ? choice : 'dismiss'));
 const aiCall = async <T>(work: () => Promise<T>) => {
   try {
     return { ok: true as const, value: await work() };

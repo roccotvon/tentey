@@ -74,4 +74,18 @@ body.rec-mode { padding: 10px 12px 14px; }
 @keyframes bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
 .stop { -webkit-app-region: no-drag; height: 34px; padding: 0 16px; border-radius: 999px; background: #11110f; color: #fff; font-size: 13px; font-weight: 600; flex: none; }
 .stop:hover { background: #2a2a27; }
-@media (prefers-reduced-motion: reduce) { .bars i, .mark i { animation: none; } }
+
+/* After Stop: writing the notes, then saved. The pill changes in place. */
+.pill.status { animation: swap 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes swap { from { opacity: 0.4; transform: scale(0.97); } }
+.pill.status .rec-text span { font-variant-numeric: normal; }
+.spin {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.pill.saved .mark svg { animation: pop 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes pop { from { transform: scale(0.4); opacity: 0; } 60% { transform: scale(1.15); } }
+.pill.failed .mark { background: #11110f; }
+@media (prefers-reduced-motion: reduce) { .bars i, .mark i, .spin, .pill.status, .pill.saved .mark svg { animation: none; } }

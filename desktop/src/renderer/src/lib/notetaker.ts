@@ -326,7 +326,10 @@ export async function stopNotes() {
     // Whatever you typed is still kept as a note.
     if (!transcript.trim()) {
       if (mine.length) await save({ title: named || 'Meeting notes', summary: '', blocks: mine }, startedAt, endedAt);
-      else set({ phase: 'idle', error: '', title: '', typed: '' });
+      else {
+        set({ phase: 'idle', error: '', title: '', typed: '' });
+        window.tentey.notes.nothing();
+      }
       return;
     }
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
