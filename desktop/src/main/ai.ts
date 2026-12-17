@@ -28,11 +28,16 @@ export async function transcribe(audio: ArrayBuffer, mime: string, token: string
   if (!aiConfigured()) throw new AiError(0, 'This build has no AI server');
   if (!audio.byteLength) return { text: '', turns: [] };
   let res: Response;
+  // Sent as a file with its real name: sent bare, the server would name a webm recording "turn.wav".
+  const type = mime.split(';')[0] || 'audio/webm';
+  const form = new FormData();
+  form.set('mode', 'meeting');
+  form.set('file', new Blob([Buffer.from(audio)], { type }), `meeting.${type.split('/')[1] || 'webm'}`);
   try {
     res = await fetch(`${BASE}/api/transcribe`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': mime.split(';')[0] || 'audio/webm', 'X-Mode': 'meeting' },
-      body: Buffer.from(audio),
+      headers: { Authorization: `Bearer ${token}`, 'X-Mode': 'meeting' },
+      body: form,
       signal: AbortSignal.timeout(90_000),
     });
   } catch {

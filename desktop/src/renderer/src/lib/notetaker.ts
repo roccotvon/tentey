@@ -73,15 +73,22 @@ type Stretch = { at: number; text: string | null; turns: { speaker: number; text
 
 let userId = '';
 let name = '';
-let streams: MediaStream[] = [];
 let ctx: AudioContext | null = null;
+let dest: MediaStreamAudioDestinationNode | null = null;
 let mixed: MediaStream | null = null;
+type Kind = 'mic' | 'computer';
+/** What's plugged into the recording now. Either can be swapped mid-meeting without a gap in the notes. */
+const plugged: Record<Kind, { stream: MediaStream; node: MediaStreamAudioSourceNode } | null> = { mic: null, computer: null };
 let recorder: MediaRecorder | null = null;
 let cutTimer: ReturnType<typeof setInterval> | undefined;
 let hushTimer: ReturnType<typeof setInterval> | undefined;
-/** Below this level counts as silence; ten quiet minutes in a row end the notes. */
+/**
+ * Below this level counts as silence. Ten quiet minutes in a row end notes you started yourself;
+ * during a call only the call ending stops them. Two quiet minutes in a call say so, once.
+ */
 const SILENT = 0.015;
 const SILENCE_MS = 10 * 60_000;
+const UNHEARD_MS = 2 * 60_000;
 let stretches: Stretch[] = [];
 let onNoteSaved: (() => void) | null = null;
 let meters: { mic: AnalyserNode | null; computer: AnalyserNode | null } = { mic: null, computer: null };
@@ -150,6 +157,73 @@ function cut() {
   if (prev && prev.state !== 'inactive') prev.stop();
 }
 
+const MIC: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
+/** Puts a source into the recording (and its meter), in place of the one before. */
+function plug(kind: Kind, stream: MediaStream) {
+  if (!ctx || !dest) return void stream.getTracks().forEach((t) => t.stop());
+  unplug(kind);
+  const node = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+  const an = ctx.createAnalyser();
+  an.fftSize = 1024;
+  node.connect(dest);
+  node.connect(an);
+  plugged[kind] = { stream, node };
+  meters = { ...meters, [kind]: an };
+  // A headset unplugged or switched off ends its track: pick up whatever Windows uses now.
+  stream.getAudioTracks()[0]?.addEventListener('ended', () => void reopen(kind));
+  set({ sources: { ...state.sources, [kind]: true } });
+}
+function unplug(kind: Kind) {
+  const p = plugged[kind];
+  if (!p) return;
+  plugged[kind] = null;
+  p.node.disconnect();
+  p.stream.getTracks().forEach((t) => t.stop());
+  meters = { ...meters, [kind]: null };
+}
+
+/** The computer's own sound (the others in the call), as an audio-only stream, or null. */
+async function computerSound(): Promise<MediaStream | null> {
+  const sys = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true }).catch(() => null);
+  if (!sys) return null;
+  sys.getVideoTracks().forEach((t) => t.stop());
+  if (sys.getAudioTracks().length) return sys;
+  sys.getTracks().forEach((t) => t.stop());
+  return null;
+}
+
+/**
+ * Opens a source again on whatever device Windows uses now. AirPods and other Bluetooth headsets
+ * switch to their call mode, and become the microphone and speaker, once a call starts: notes
+ * that kept the devices from before would hear nothing for the rest of the meeting.
+ */
+const reopening: Record<Kind, boolean> = { mic: false, computer: false };
+async function reopen(kind: Kind) {
+  if (!ctx || reopening[kind] || state.phase !== 'recording') return;
+  reopening[kind] = true;
+  const session = ctx;
+  try {
+    const fresh = kind === 'mic' ? await navigator.mediaDevices.getUserMedia({ audio: MIC }).catch(() => null) : await computerSound();
+    if (!fresh) return;
+    if (ctx !== session || state.phase !== 'recording') return void fresh.getTracks().forEach((t) => t.stop());
+    plug(kind, fresh);
+    if (session.state !== 'running') await session.resume().catch(() => undefined);
+  } finally {
+    reopening[kind] = false;
+  }
+}
+let deviceTimer: ReturnType<typeof setTimeout> | undefined;
+/** Devices came or went (headphones connected, a call switched them to their call mode): follow them. */
+function devicesChanged() {
+  clearTimeout(deviceTimer);
+  // Windows changes several things at once; wait for it to settle.
+  deviceTimer = setTimeout(() => {
+    void reopen('mic');
+    void reopen('computer');
+  }, 1500);
+}
+
 /** Starts taking notes. `auto` when a meeting started it rather than you. */
 export async function startNotes(app: string, auto: boolean) {
   if (state.phase !== 'idle') return;
@@ -170,30 +244,20 @@ export async function startNotes(app: string, auto: boolean) {
     // The other people in the call come through the computer's own sound. It's asked for alongside
     // the microphone, and recording starts as soon as the microphone is ready: the call's sound
     // joins the moment it arrives, so nothing waits on it.
-    sysAsk = navigator.mediaDevices.getDisplayMedia({ audio: true, video: true }).catch(() => null);
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    streams = [mic];
+    sysAsk = computerSound();
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: MIC });
     ctx = new AudioContext();
-    const dest = ctx.createMediaStreamDestination();
-    const meter = (s: MediaStream) => {
-      const src = ctx!.createMediaStreamSource(new MediaStream(s.getAudioTracks()));
-      const an = ctx!.createAnalyser();
-      an.fftSize = 1024;
-      src.connect(dest);
-      src.connect(an);
-      return an;
-    };
-    meters = { mic: meter(mic), computer: null };
+    dest = ctx.createMediaStreamDestination();
+    plug('mic', mic);
+    set({ sources: { mic: true, computer: false } });
     const session = ctx;
     void sysAsk.then((sys) => {
       if (!sys) return;
-      sys.getVideoTracks().forEach((t) => t.stop());
       // Notes stopped (or never started) in the meantime: let it go.
-      if (ctx !== session || !sys.getAudioTracks().length) return void sys.getTracks().forEach((t) => t.stop());
-      streams.push(sys);
-      meters = { ...meters, computer: meter(sys) };
-      set({ sources: { mic: true, computer: true } });
+      if (ctx !== session) return void sys.getTracks().forEach((t) => t.stop());
+      plug('computer', sys);
     });
+    navigator.mediaDevices.addEventListener('devicechange', devicesChanged);
     // Without it, notes come from the microphone alone (fine on speakers, thinner on headphones).
     mixed = dest.stream;
     stretches = [];
@@ -202,10 +266,29 @@ export async function startNotes(app: string, auto: boolean) {
     // The meeting ending frees the microphone, and that stops the notes. When there's no call to
     // watch (notes you started yourself), a long silence on both sources ends them instead.
     let quietSince = Date.now();
+    let warned = false;
     hushTimer = setInterval(() => {
+      if (session.state === 'suspended') void session.resume().catch(() => undefined);
       const l = levels();
-      if (l.mic > SILENT || l.computer > SILENT) quietSince = Date.now();
-      else if (Date.now() - quietSince > SILENCE_MS) void stopNotes();
+      if (l.mic > SILENT || l.computer > SILENT) {
+        quietSince = Date.now();
+        return;
+      }
+      const quiet = Date.now() - quietSince;
+      void window.tentey.notes.meeting().then((m) => {
+        if (state.phase !== 'recording' || ctx !== session) return;
+        if (!m.active) {
+          if (quiet > SILENCE_MS) void stopNotes();
+          return;
+        }
+        // A call is on and nothing has come through: try the devices Windows uses now, and say so once.
+        if (quiet > UNHEARD_MS && !warned) {
+          warned = true;
+          void reopen('mic');
+          void reopen('computer');
+          window.tentey.notify('Tentey can’t hear this call', 'Nothing has come through for two minutes. Check your microphone and that the call’s sound is playing on this computer.', 'notes');
+        }
+      });
     }, 2000);
     set({ phase: 'recording', startedAt: Date.now(), sources: { mic: true, computer: !!meters.computer } });
     window.tentey.notes.recording(true, { app });
@@ -229,10 +312,13 @@ function teardown() {
   cutTimer = undefined;
   clearInterval(hushTimer);
   hushTimer = undefined;
-  streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
-  streams = [];
+  clearTimeout(deviceTimer);
+  navigator.mediaDevices.removeEventListener('devicechange', devicesChanged);
+  unplug('mic');
+  unplug('computer');
   void ctx?.close().catch(() => undefined);
   ctx = null;
+  dest = null;
   mixed = null;
   meters = { mic: null, computer: null };
 }
