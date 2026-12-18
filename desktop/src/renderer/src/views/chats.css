@@ -2,7 +2,7 @@
 .chats {
   position: relative;
   display: grid;
-  grid-template-columns: min(var(--w-chats-list, 320px), 45%) minmax(0, 1fr);
+  grid-template-columns: min(var(--w-chats-list, 320px), var(--chats-cap, 45%)) minmax(0, 1fr);
   height: 100%;
 }
 .pane.wide .chats > * {

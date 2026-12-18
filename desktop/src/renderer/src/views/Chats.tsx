@@ -129,7 +129,7 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
 
   return (
     <div className="chats">
-      <PaneGrip name="chats-list" def={320} min={240} max={520} label="Resize the conversations list" />
+      <PaneGrip name="chats-list" def={320} min={240} max={520} cap="var(--chats-cap, 45%)" label="Resize the conversations list" />
       <div className="chat-list">
         <div className="notes-head">
           <h1>Chats</h1>
@@ -365,6 +365,16 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
   const [openReplies, setOpenReplies] = useState<Set<string>>(new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // In a narrow window the hint after the name would wrap the box to two lines, so it drops off.
+  const [roomy, setRoomy] = useState(true);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setRoomy((e?.contentRect.width ?? 999) > 520));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const partner = dm.partner;
   const first = team ? (where ?? team.name) : (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0];
   const callable = useMemo<Agent[]>(() => agents ?? GALLERY.filter((a) => AGENTS[a.slug]), [agents]);
@@ -674,7 +684,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             ))}
           </div>
         )}
-        <div className="composer chat-composer">
+        <div className="composer chat-composer" ref={box}>
           <button
             className="composer-tent"
             title="Mention Tentey"
@@ -710,7 +720,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               }
               if (e.key === 'Escape' && replyTo) setReplyTo(null);
             }}
-            placeholder={replyTo ? 'Reply, or @ an agent' : `Message ${first}, or type @ for an agent`}
+            placeholder={replyTo ? (roomy ? 'Reply, or @ an agent' : 'Reply') : roomy ? `Message ${first}, or type @ for an agent` : `Message ${first}`}
           />
           <button className="send" onClick={() => void submit()} disabled={!draft.trim()} aria-label="Send">
             <ArrowUp size={16} />
@@ -738,7 +748,10 @@ function InviteButton({ teamId }: { teamId: string }) {
   return (
     <button className="btn secondary team-invite" onClick={() => void copy()} disabled={state === 'busy'} title="Copy a link anyone can use to join">
       {state === 'copied' ? <Check size={14} /> : state === 'busy' ? <Loader2 size={14} className="spin" /> : <Link2 size={14} />}
-      {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Couldn’t copy' : 'Invite people'}
+      <span className="head-label">
+        {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Couldn’t copy' : 'Invite'}
+        {(state === 'idle' || state === 'busy') && <span className="wide"> people</span>}
+      </span>
     </button>
   );
 }
@@ -792,7 +805,7 @@ function TeamChat({ team, userId, visible, onSent }: { team: Team; userId: strin
           </button>
           <button className="head-btn" onClick={() => setAgentsOpen(true)} title="This team’s agents">
             <Sparkles size={14} />
-            Agents
+            <span className="head-label">Agents</span>
           </button>
           <InviteButton teamId={team.id} />
         </div>
@@ -874,7 +887,8 @@ function NewChannel({ teamId, existing, onDone }: { teamId: string; existing: Ch
     }
   }
   return (
-    <span className="chan-new">
+    <>
+    <span className={`chan-new ${problem ? 'bad' : ''}`}>
       <Hash size={12} strokeWidth={2.2} />
       <input
         autoFocus
@@ -893,7 +907,8 @@ function NewChannel({ teamId, existing, onDone }: { teamId: string; existing: Ch
         onBlur={() => !name.trim() && !busy && onDone(null)}
       />
       {busy ? <Loader2 size={13} className="spin" /> : clean && <kbd className="kbd">Enter</kbd>}
-      {problem && <span className="chan-problem">{problem}</span>}
     </span>
+    {problem && <span className="chan-problem">{problem}</span>}
+    </>
   );
 }

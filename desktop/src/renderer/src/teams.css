@@ -402,12 +402,15 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  container: teamchat / inline-size;
 }
 .team-head {
-  padding: 12px 22px 10px 28px;
+  flex: none;
+  padding: 12px 22px 8px 28px;
   border-bottom: 0;
 }
 .team-who {
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -435,6 +438,9 @@
 .team-who b {
   font-size: 14.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .team-who small {
   font-size: 12.5px;
@@ -480,10 +486,11 @@
 
 /* ---------- Channels ---------- */
 .chan-bar {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 22px 12px 28px;
+  padding: 2px 22px 12px 28px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: none;
@@ -530,21 +537,29 @@
   color: var(--text);
 }
 .chan-new {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex: none;
+  gap: 3px;
   height: 26px;
-  padding: 0 6px 0 10px;
+  padding: 0 4px 0 10px;
   border-radius: 999px;
-  box-shadow:
-    inset 0 0 0 1.5px var(--text),
-    var(--ring);
-  color: var(--text-2);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-3);
   animation: chan-in 0.22s var(--ease);
+  transition: box-shadow 0.2s var(--ease);
+}
+.chan-new:focus-within {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--text-2);
+}
+.chan-new.bad {
+  box-shadow: inset 0 0 0 1px var(--danger);
 }
 .chan-new input {
-  width: 128px;
+  width: 112px;
+  padding: 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -552,24 +567,26 @@
   font-size: 12.5px;
   color: var(--text);
 }
+.chan-new input::placeholder {
+  color: var(--text-3);
+}
+.chan-new .kbd,
+.chan-new .spin {
+  margin-right: 3px;
+}
 .chan-new .kbd {
   font-size: 10.5px;
-  padding: 1px 5px;
+  line-height: 16px;
+  padding: 0 5px;
   border-radius: 5px;
   background: var(--surface-2);
   color: var(--text-2);
 }
 .chan-problem {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 5;
-  white-space: nowrap;
-  padding: 5px 9px;
-  border-radius: 8px;
-  background: var(--text);
-  color: #fff;
+  flex: none;
   font-size: 12px;
+  color: var(--danger);
+  white-space: nowrap;
   animation: chan-in 0.2s var(--ease);
 }
 @keyframes chan-in {
@@ -923,5 +940,47 @@ textarea.input {
   .head-btn,
   .team-invite {
     transition: none;
+  }
+}
+
+/* ---------- A narrow window: the header and channels tighten instead of wrapping ---------- */
+.team-head {
+  gap: 10px;
+}
+@container teamchat (max-width: 620px) {
+  .team-head {
+    padding: 10px 16px 8px 18px;
+  }
+  .chan-bar {
+    padding: 2px 16px 10px 18px;
+  }
+  .head-label .wide {
+    display: none;
+  }
+}
+@container teamchat (max-width: 480px) {
+  .head-btn .head-label {
+    display: none;
+  }
+  .head-btn {
+    padding: 0 10px;
+  }
+  .team-who small {
+    display: none;
+  }
+}
+@container teamchat (max-width: 380px) {
+  .btn.team-invite .head-label {
+    display: none;
+  }
+  .btn.team-invite {
+    width: 30px;
+    padding: 0;
+  }
+}
+/* A small window gives the open chat more of the width than the list. */
+@media (max-width: 1100px) {
+  .chats {
+    --chats-cap: 38%;
   }
 }
