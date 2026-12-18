@@ -12,6 +12,7 @@ import { useSettings } from '@/state/settings';
 import { supabase } from './auth';
 import { skillName } from '@/features/skills/skills';
 
+import { removeFiles, type Attachment } from './chatFiles';
 import { callAgent, mergeIfSame, notifyReport, notifyTeam } from './cloud';
 
 /**
@@ -52,6 +53,8 @@ export type TeamMessage = {
   reply_to: string | null;
   /** The channel it was posted in; null is General. A reply is always in its parent's channel. */
   channel_id: string | null;
+  /** Photos and PDFs sent with it. Missing before the chat files upgrade. */
+  attachments?: Attachment[] | null;
 };
 
 /** A channel inside a team, like #design. Every team also has General, which isn't a row (channel id null). */
@@ -81,10 +84,10 @@ export async function askAgent(
   teamId: string,
   agent: AgentId,
   body: string,
-  where: { channelId?: string | null; replyTo?: string },
+  where: { channelId?: string | null; replyTo?: string; files?: Attachment[] },
   about?: string,
 ): Promise<void> {
-  const messageId = await postMessage(teamId, body, undefined, where.replyTo, where.channelId ?? null);
+  const messageId = await postMessage(teamId, body, undefined, where.replyTo, where.channelId ?? null, where.files);
   await callAgent(teamId, messageId, { agent, about });
   track('agent_called', { agent });
 }
@@ -339,9 +342,13 @@ export async function deleteTeam(teamId: string) {
 }
 
 /** For the Teams list: how many people each team has and its latest message. */
-export type TeamActivity = { members: number; last: { body: string; noteTitle: string | null; at: string; author: string | null; agent: string | null } | null; notes: number };
+export type TeamActivity = {
+  members: number;
+  last: { body: string; noteTitle: string | null; at: string; author: string | null; agent: string | null; files?: Attachment[] | null } | null;
+  notes: number;
+};
 
-type Latest = { team_id: string; body: string; note_title: string | null; created_at: string; author: string | null; agent: string | null; members: number; notes: number };
+type Latest = { team_id: string; body: string; note_title: string | null; created_at: string; author: string | null; agent: string | null; members: number; notes: number; attachments?: Attachment[] | null };
 
 export async function teamActivity(teamIds: string[]): Promise<Record<string, TeamActivity>> {
   if (!teamIds.length) return {};
@@ -356,22 +363,22 @@ export async function teamActivity(teamIds: string[]): Promise<Record<string, Te
       const t = out[m.team_id];
       if (!t) continue;
       t.notes = m.notes;
-      t.last = { body: m.body, noteTitle: m.note_title, at: m.created_at, author: m.author, agent: m.agent };
+      t.last = { body: m.body, noteTitle: m.note_title, at: m.created_at, author: m.author, agent: m.agent, files: m.attachments ?? null };
     }
     return out;
   }
   const [{ data: members }, { data: messages }] = await Promise.all([
     supabase.from('team_members').select('team_id').in('team_id', teamIds),
-    supabase.from('team_messages').select('team_id, body, note, created_at, author, agent').in('team_id', teamIds).order('created_at', { ascending: false }).limit(300),
+    supabase.from('team_messages').select('*').in('team_id', teamIds).order('created_at', { ascending: false }).limit(300),
   ]);
   const out: Record<string, TeamActivity> = Object.fromEntries(teamIds.map((id) => [id, { members: 0, last: null, notes: 0 }]));
   for (const m of members ?? []) if (out[m.team_id]) out[m.team_id].members++;
-  for (const m of (messages ?? []) as { team_id: string; body: string; note: SharedNote | null; created_at: string; author: string | null; agent: string | null }[]) {
+  for (const m of (messages ?? []) as { team_id: string; body: string; note: SharedNote | null; created_at: string; author: string | null; agent: string | null; attachments?: Attachment[] | null }[]) {
     const t = out[m.team_id];
     if (!t) continue;
     if (m.note) t.notes++;
     if (blocks.getState().ids.has(m.author ?? '')) continue;
-    t.last ??= { body: m.body, noteTitle: m.note?.title ?? null, at: m.created_at, author: m.author, agent: m.agent };
+    t.last ??= { body: m.body, noteTitle: m.note?.title ?? null, at: m.created_at, author: m.author, agent: m.agent, files: m.attachments ?? null };
   }
   return out;
 }
@@ -646,22 +653,37 @@ export async function loadThread(teamId: string, scope: ThreadScope, limit = 300
   return list;
 }
 
-/** Deletes one of your own messages (and the replies under it) for everyone in the team. */
-export async function deleteMessage(id: string): Promise<void> {
+/** Deletes one of your own messages (and the replies under it) for everyone in the team, with its photos and PDFs. */
+export async function deleteMessage(id: string, files?: Attachment[] | null): Promise<void> {
   const { error } = await supabase.from('team_messages').delete().eq('id', id);
   if (error) throw new Error('Couldn’t delete that message. Try again.');
   hidden.setState((s) => ({ ids: new Set(s.ids).add(id) }));
+  void removeFiles(files).catch(() => {});
 }
 
 /**
  * Posts to a channel (`channelId`; none is General) or, with replyTo, under a message (where it
  * takes that message's channel), and returns the new message's id.
  */
-export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null): Promise<string> {
+export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null, files?: Attachment[]): Promise<string> {
   const snapshot: SharedNote | null = note ? snapshotOf(note) : null;
-  const row = { team_id: teamId, body: body.trim(), note: snapshot, reply_to: replyTo ?? null, ...(channelId && !replyTo ? { channel_id: channelId } : {}) };
+  const row = {
+    team_id: teamId,
+    body: body.trim(),
+    note: snapshot,
+    reply_to: replyTo ?? null,
+    ...(channelId && !replyTo ? { channel_id: channelId } : {}),
+    ...(files?.length ? { attachments: files } : {}),
+  };
   const { data, error } = await supabase.from('team_messages').insert(row).select('id').single();
-  if (error || !data) return fail(error, 'Couldn’t send that.');
+  if (error || !data) {
+    // Nothing posted, so the files it carried come back off the server.
+    if (files?.length) {
+      void removeFiles(files).catch(() => {});
+      if (/attachments/i.test(error?.message ?? '')) throw new Error('Photos and PDFs aren’t switched on for chats yet.');
+    }
+    return fail(error, 'Couldn’t send that.');
+  }
   notifyTeam(teamId, data.id as string);
   if (note) {
     track('note_shared_team');

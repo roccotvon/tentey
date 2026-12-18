@@ -9,10 +9,11 @@ import { TentTile } from '@/components/brand/TentMark';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { Rich } from '@/components/notes/Rich';
 import { EdgeFade, IconButton, PressableScale, SkeletonChat, T } from '@/components/ui';
-import { ArrowUp, Mail, MessageSquareText, Pin, Plus, Shield, Trash2, X } from '@/components/ui/icons';
+import { ArrowUp, FileText, Mail, MessageSquareText, Pin, Plus, Shield, Trash2, X } from '@/components/ui/icons';
 import { alert, confirm } from '@/lib/dialog';
 import { haptics } from '@/theme/haptics';
 import { useAuth } from '@/services/auth';
+import { MAX_FILES, notePdf, pickPdfs, pickPhotos, sharePending, takePhoto, uploadAll, type Attachment, type Pending } from '@/services/chatFiles';
 import { CloudError, explain } from '@/services/cloud';
 import {
   agentName,
@@ -42,6 +43,7 @@ import { inputType, space } from '@/theme/tokens';
 import { calledSkill, useSeenSkill, useSkills } from '@/features/skills/skills';
 
 import { AgentMark } from './AgentMark';
+import { FileTray, MessageFiles } from './ChatFiles';
 import { LongText } from './LongText';
 import { appear, dimIn, dimOut, rise } from './motion';
 import { TeamEvent } from './TeamEvent';
@@ -188,9 +190,12 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
             {m.note.summary ? <Rich text={m.note.summary} variant="footnote" tone="secondary" numberOfLines={3} /> : null}
           </PressableScale>
         ) : null}
-        <View style={[styles.bubble, styles.agentBubble, { backgroundColor: colors.bg, borderColor: colors.border }]}>
-          <LongText body={m.body} rich />
-        </View>
+        <MessageFiles list={m.attachments} mine={false} />
+        {m.body ? (
+          <View style={[styles.bubble, styles.agentBubble, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+            <LongText body={m.body} rich />
+          </View>
+        ) : null}
         {m.card?.type === 'event' ? <TeamEvent messageId={m.id} e={m.card} /> : null}
         {m.agent === 'draft' || /^subject:/i.test(m.body) ? (
           <PressableScale
@@ -244,6 +249,7 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
           ) : null}
         </PressableScale>
       ) : null}
+      <MessageFiles list={m.attachments} mine={mine} />
       {m.body ? (
         <View style={[styles.bubble, mine ? { backgroundColor: colors.surface2 } : { backgroundColor: colors.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
           <LongText body={m.body} />
@@ -300,6 +306,9 @@ export function Conversation({
   const seat = useAnimatedStyle(() => ({ paddingBottom: 8 + insets.bottom * (1 - kb.progress.value) }));
   const { user } = useAuth();
   const [draft, setDraft] = useState('');
+  /** Photos and PDFs waiting to go with the next message, and whether they're uploading. */
+  const [files, setFiles] = useState<Pending[]>([]);
+  const [sending, setSending] = useState(false);
   const [thinking, setThinking] = useState<AgentId | null>(null);
   const skills = useSkills(teamId);
   const [members, setMembers] = useState<Profile[]>([]);
@@ -376,7 +385,8 @@ export function Conversation({
 
   const send = async () => {
     const body = draft.trim();
-    if (!body) return;
+    const queued = files;
+    if ((!body && !queued.length) || sending) return;
     // The first time anyone posts, the rules, once (App Store Guideline 1.2).
     if (!useSettings.getState().chatRules) {
       const ok = await confirm(
@@ -388,30 +398,91 @@ export function Conversation({
       useSettings.getState().set({ chatRules: true });
     }
     setDraft('');
-    const agent = mentioned(body);
-    if (agent) {
-      setThinking(agent);
-      try {
-        await askAgent(teamId, agent, body, { channelId, replyTo }, about);
-        // Normally the reply arriving clears this; an agent that only reacted posts no reply.
-        setTimeout(() => setThinking((cur) => (cur === agent ? null : cur)), 1500);
-      } catch (e) {
-        setThinking(null);
-        if (e instanceof CloudError) toast(`${agentName(agent, teamId)} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
-        else {
-          // The message itself didn't post: give back what was typed.
+    setSending(true);
+    try {
+      // Files go up first; if one can't, nothing posts and everything stays in the box.
+      let sent: Attachment[] = [];
+      if (queued.length) {
+        try {
+          sent = await uploadAll(teamId, queued);
+        } catch (e) {
           setDraft(body);
-          toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
+          toast(e instanceof Error ? e.message : 'Couldn’t send those files', { tone: 'warn' });
+          return;
         }
       }
+      const agent = body ? mentioned(body) : null;
+      if (agent) {
+        setThinking(agent);
+        try {
+          await askAgent(teamId, agent, body, { channelId, replyTo, files: sent }, about);
+          setFiles([]);
+          // Normally the reply arriving clears this; an agent that only reacted posts no reply.
+          setTimeout(() => setThinking((cur) => (cur === agent ? null : cur)), 1500);
+        } catch (e) {
+          setThinking(null);
+          if (e instanceof CloudError) {
+            // The message posted; only the agent couldn't answer.
+            setFiles([]);
+            toast(`${agentName(agent, teamId)} couldn’t answer: ${explain(e)}`, { tone: 'warn' });
+          } else {
+            // The message itself didn't post: give back what was typed.
+            setDraft(body);
+            toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
+          }
+        }
+        return;
+      }
+      try {
+        await postMessage(teamId, body, undefined, replyTo, channelId, sent);
+        setFiles([]);
+      } catch (e) {
+        setDraft(body);
+        toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /** The plus button: photos, the camera, a PDF from Files, or (not in replies) one of your notes. */
+  const attach = () => {
+    haptics.tick();
+    const room = MAX_FILES - files.length;
+    const add = (get: () => Promise<Pending[] | Pending | null>) =>
+      void get()
+        .then((got) => {
+          const list = Array.isArray(got) ? got : got ? [got] : [];
+          if (list.length) setFiles((cur) => [...cur, ...list].slice(0, MAX_FILES));
+        })
+        .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t add that', { tone: 'warn' }));
+    const shareNote = { text: 'Share a note', onPress: () => router.push({ pathname: '/team/pick', params: { id: teamId, ...(channelId ? { channel: channelId } : {}) } }) };
+    if (room <= 0) {
+      alert(`${MAX_FILES} files is the most one message can carry`, 'Send this one first, then add more.', replyTo ? undefined : [shareNote, { text: 'OK', style: 'cancel' }]);
       return;
     }
-    try {
-      await postMessage(teamId, body, undefined, replyTo, channelId);
-    } catch (e) {
-      setDraft(body);
-      toast(e instanceof Error ? e.message : 'Couldn’t send', { tone: 'warn' });
-    }
+    alert('Add to your message', undefined, [
+      { text: 'Photo library', onPress: () => add(() => pickPhotos(room)) },
+      { text: 'Take a photo', onPress: () => add(takePhoto) },
+      { text: 'PDF from Files', onPress: () => add(() => pickPdfs(room)) },
+      ...(replyTo ? [] : [shareNote]),
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  /** A shared note's long-press "Make a PDF": send it into this chat, or share or save it. */
+  const makePdf = (m: TeamMessage) => {
+    if (!m.note) return;
+    const note = m.note;
+    void notePdf(note)
+      .then((pdf) =>
+        alert(`“${note.title || 'Untitled'}” is ready as a PDF`, `${pdf.pages ? `${pdf.pages} ${pdf.pages === 1 ? 'page' : 'pages'}. ` : ''}Send it here, or share or save it.`, [
+          { text: replyTo ? 'Add to my reply' : 'Add to my message', onPress: () => setFiles((cur) => [...cur, pdf].slice(0, MAX_FILES)) },
+          { text: 'Share or save', onPress: () => void sharePending(pdf).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t share it', { tone: 'warn' })) },
+          { text: 'Cancel', style: 'cancel' },
+        ]),
+      )
+      .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t make the PDF', { tone: 'warn' }));
   };
 
   /** The Tentey button puts "@tentey " at the start of the message and opens the keyboard. */
@@ -448,7 +519,7 @@ export function Conversation({
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => void deleteMessage(m.id).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t delete', { tone: 'warn' })),
+        onPress: () => void deleteMessage(m.id, m.attachments).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t delete', { tone: 'warn' })),
       },
     ]);
   const block = (m: TeamMessage) => {
@@ -549,6 +620,14 @@ export function Conversation({
                   )}
                 </View>
               )}
+              {menuFor.note ? (
+                <View style={[styles.menuActions, { borderTopColor: colors.border }]}>
+                  <PressableScale haptic="tick" onPress={() => (setMenuFor(null), setTimeout(() => makePdf(menuFor), 250))} style={styles.menuItem} accessibilityLabel="Make a PDF of this note">
+                    <FileText size={17} color={colors.text} strokeWidth={1.8} />
+                    <T variant="callout">Make a PDF</T>
+                  </PressableScale>
+                </View>
+              ) : null}
               {user && menuFor.author === user.id ? (
                 <View style={[styles.menuActions, { borderTopColor: colors.border }]}>
                   <PressableScale haptic="tick" onPress={() => (setMenuFor(null), setTimeout(() => remove(menuFor), 250))} style={styles.menuItem} accessibilityLabel="Delete">
@@ -607,10 +686,9 @@ export function Conversation({
             })}
           </Animated.View>
         ) : null}
+        <FileTray pending={files} sending={sending} onRemove={(id) => setFiles((cur) => cur.filter((p) => p.id !== id))} />
         <View style={styles.composer}>
-        {replyTo ? null : (
-          <IconButton icon={Plus} label="Share a note" onPress={() => router.push({ pathname: '/team/pick', params: { id: teamId, ...(channelId ? { channel: channelId } : {}) } })} />
-        )}
+        <IconButton icon={Plus} label={replyTo ? 'Add photos or a PDF' : 'Add photos, a PDF or a note'} onPress={attach} disabled={sending} />
         <PressableScale
           haptic="tick"
           scaleTo={0.92}
@@ -634,7 +712,7 @@ export function Conversation({
             style={[inputType.callout, { flex: 1, color: colors.text, maxHeight: 120, paddingVertical: 8 }]}
           />
         </View>
-        <IconButton icon={ArrowUp} label="Send" variant="accent" disabled={!draft.trim()} onPress={() => void send()} />
+        <IconButton icon={ArrowUp} label="Send" variant="accent" disabled={(!draft.trim() && !files.length) || sending} onPress={() => void send()} />
         </View>
         </>
         )}

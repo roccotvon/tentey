@@ -9,6 +9,7 @@ import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { rise } from '@/components/teams/motion';
 import { useAuth } from '@/services/auth';
 import { loadTeams, myProfile, seen, teamActivity, unread, useTeams, type TeamActivity } from '@/services/social';
+import { attachmentLine } from '@/services/chatFiles';
 import { useSettings } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -85,7 +86,7 @@ export default function Teams() {
           <View style={{ gap: 10 }}>
             {sorted.map((t, i) => {
               const a = activity[t.id];
-              const last = a?.last ? (a.last.noteTitle ? `Shared “${a.last.noteTitle}”` : a.last.body) : 'No messages yet. Share a note to start.';
+              const last = a?.last ? (a.last.noteTitle ? `Shared “${a.last.noteTitle}”` : a.last.body || attachmentLine(a.last.files)) : 'No messages yet. Share a note to start.';
               return (
                 <Animated.View key={t.id} entering={i < 12 ? rise : undefined}>
                   <PressableScale
