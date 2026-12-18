@@ -21,7 +21,7 @@
 import type { z } from 'zod';
 
 import { agentContext, AgentDraft, agentPrompt, AgentRequest, calledAgent, threadText } from '../lib/agents.js';
-import { brainFailure, brainReady, think, webResearch } from '../lib/brain.js';
+import { brainFailure, brainReady, canSeeFiles, think, webResearch } from '../lib/brain.js';
 import { type Attachment, docPdf, type DocBlock, fileBlocks, pdfName, removeChatFiles, uploadChatFile } from '../lib/chatFiles.js';
 import {
   addTeamSkill,
@@ -103,14 +103,20 @@ async function answer(request: Request): Promise<Response> {
       if (!rows.some((r) => r.id === answering)) rows.push(hop === 0 ? caller : { ...caller, id: answering });
       const [names, files, people] = await Promise.all([
         displayNames(rows.flatMap((r) => (r.author ? [r.author] : []))),
-        // The photos and PDFs sent in this channel, for the skill to read (none if storage is off).
-        fileBlocks(teamId, rows, answering).catch(() => []),
+        // The photos and PDFs sent in this channel, for the skill to read (none if storage is off, or
+        // when only Grok is set up: it would get the files' names and nothing else).
+        canSeeFiles() ? fileBlocks(teamId, rows, answering).catch(() => []) : Promise.resolve([]),
         teamPeople(teamId).catch(() => []),
       ]);
       const others = roster(skills, skill.slug);
       const peopleLine = people.length ? `People in this chat (for briefings): ${people.map((p) => `@${p.username} (${p.name || p.username})`).join(', ')}.` : '';
       const transcript = `${threadText(rows, names, answering)}${peopleLine ? `\n\n${peopleLine}` : ''}`;
-      const instruction = ask || `Reply to the last message as ${skill.name}.`;
+      // Without Claude there's no web search and the files can't be opened: say so up front, so the
+      // skill neither promises a search nor guesses at a photo it can't see.
+      const limits = canSeeFiles()
+        ? ''
+        : '\n\n(Right now you can’t search the web or open photos and PDFs: leave "look_up" null, and if a file in the chat matters, say you can only see its name.)';
+      const instruction = `${ask || `Reply to the last message as ${skill.name}.`}${limits}`;
       let withFiles = files;
       const draftOnce = (extra: string) =>
         think({
@@ -135,7 +141,7 @@ async function answer(request: Request): Promise<Response> {
         draft = await draftOnce('\n\n(The photos and PDFs in this chat couldn’t be read just now; say so if they matter.)');
       }
       // It asked to look something up first: search the web, then answer again with what it found.
-      if (draft.look_up?.trim() && Date.now() - began < 120_000) {
+      if (canSeeFiles() && draft.look_up?.trim() && Date.now() - began < 120_000) {
         const found = await webResearch(draft.look_up.trim(), `${transcript.slice(-3_000)}\n\n${instruction}`, Math.min(60_000, 200_000 - (Date.now() - began)));
         const note = found
           ? `\n\nWeb results for "${draft.look_up.trim().slice(0, 200)}" (from a search just now; check them like any source, and say where facts came from):\n${found}`

@@ -157,6 +157,11 @@ async function withinBudget<T>(budgetMs: number, call: (timeoutMs: number) => Pr
   }
 }
 
+/** Whether a model that can read photos and PDFs and search the web (Claude) is set up. */
+export function canSeeFiles(): boolean {
+  return Boolean(env('ANTHROPIC_API_KEY'));
+}
+
 /** The model to use on one provider. */
 function modelFor(p: 'anthropic' | 'xai'): string {
   return p === 'xai' ? fastModel() : (env('BRAIN_MODEL') ?? 'claude-opus-5-5');
