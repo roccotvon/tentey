@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
@@ -7,6 +7,8 @@ import type { Block, Note } from '@/domain/types';
 import { track } from '@/lib/analytics';
 import { config } from '@/lib/config';
 import { storage } from '@/lib/storage';
+import type { TaskCard } from '@/lib/tasks';
+import { makeToggles } from '@/lib/toggles';
 import { useSettings } from '@/state/settings';
 
 import { supabase } from './auth';
@@ -47,8 +49,8 @@ export type TeamMessage = {
   agent: AgentId | null;
   body: string;
   note: SharedNote | null;
-  /** Set by an agent: an event for the team's calendars. Missing before the skills upgrade. */
-  card?: EventCard | TasksCard | null;
+  /** An agent's event or briefing tasks for the team, or anyone's task. Missing before the skills upgrade. */
+  card?: EventCard | TasksCard | TaskCard | null;
   created_at: string;
   /** Pinned to the top of the chat, and by whom. */
   pinned_at: string | null;
@@ -108,6 +110,10 @@ async function me(): Promise<string> {
   if (!id) throw new Error('Sign in first.');
   return id;
 }
+
+/** A dropped connection, said plainly. */
+const offline = (e: { message?: string; code?: string }) =>
+  /fetch|network/i.test(e.message ?? '') ? { ...e, message: 'You’re offline. Try again when you’re back.' } : e;
 
 const fail = (e: { message?: string; code?: string } | null, fallback: string): never => {
   if (e?.code === '23505') throw new Error('That username is taken.');
@@ -800,6 +806,10 @@ export function useThread(teamId: string | undefined, scope: ThreadScope) {
 /** Reactions in a team's thread, live, and toggling your own (shown at once, then confirmed). */
 function useReactions(teamId: string | undefined) {
   const [reactions, setReactions] = useCached<Reaction[]>(teamId ? `reactions:${teamId}` : null, NO_REACTIONS);
+  const latest = useRef(reactions);
+  latest.current = reactions;
+  /** Your reactions on their way to the server (see lib/toggles). */
+  const toggles = useRef(makeToggles());
   useEffect(() => {
     if (!teamId) return;
     let alive = true;
@@ -814,9 +824,14 @@ function useReactions(teamId: string | undefined) {
       .channel(`reactions:${teamId}:${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_reactions', filter: `team_id=eq.${teamId}` }, (p) => {
         const r = p.new as Reaction;
+        // Your own tick arriving after you've already unticked it again: its delete is on the way.
+        if (toggles.current.turningOff(`${r.message_id}|${r.emoji}`, r.user_id)) return;
         if (alive) setReactions((cur) => [r, ...cur.filter((x) => x.id !== r.id && !(x.id.startsWith('local-') && x.message_id === r.message_id && x.emoji === r.emoji && x.user_id === r.user_id))]);
       })
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'team_reactions', filter: `team_id=eq.${teamId}` }, (p) => {
+      // Supabase can't filter delete events (they carry only the id), so this hears every team's and
+      // drops the ones it has, as the messages and channels feeds do. That way someone else
+      // unticking a task shows here too.
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'team_reactions' }, (p) => {
         const id = (p.old as { id?: string }).id;
         if (alive && id) setReactions((cur) => cur.filter((x) => x.id !== id));
       })
@@ -827,27 +842,35 @@ function useReactions(teamId: string | undefined) {
     };
   }, [teamId, setReactions]);
 
+  /**
+   * Toggles your reaction. Shown at once; the server is brought round one request at a time per
+   * message and emoji, so tapping on, off, on quickly (ticking a task) ends where the last tap left it.
+   */
   const react = async (messageId: string, emoji: string) => {
     const { data } = await supabase.auth.getSession();
     const me = data.session?.user.id;
     if (!me) return;
-    const mine = reactions.find((r) => r.message_id === messageId && r.user_id === me && r.emoji === emoji);
-    if (mine) {
-      setReactions((cur) => cur.filter((r) => r !== mine));
-      const { error } = mine.id.startsWith('local-')
-        ? await supabase.from('team_reactions').delete().match({ message_id: messageId, user_id: me, emoji })
-        : await supabase.from('team_reactions').delete().eq('id', mine.id);
-      if (error) setReactions((cur) => [mine, ...cur]);
-      return;
-    }
-    const local: Reaction = { id: `local-${Date.now()}`, message_id: messageId, user_id: me, agent: null, emoji };
-    setReactions((cur) => [local, ...cur]);
-    const { error } = await supabase.from('team_reactions').insert({ message_id: messageId, emoji });
-    if (error) {
-      setReactions((cur) => cur.filter((r) => r !== local));
-      fail(error, 'Couldn’t react to that.');
-    }
-    track('message_reacted');
+    const isMine = (r: Reaction) => r.message_id === messageId && r.user_id === me && r.emoji === emoji;
+    await toggles.current.flip(`${messageId}|${emoji}`, me, latest.current.some(isMine), {
+      on: async () => {
+        const { error } = await supabase.from('team_reactions').insert({ message_id: messageId, emoji });
+        // Already there (another of your devices): that's on.
+        if (error && error.code !== '23505') fail(offline(error), 'Couldn’t react to that.');
+        track('message_reacted');
+      },
+      off: async () => {
+        const { error } = await supabase.from('team_reactions').delete().match({ message_id: messageId, user_id: me, emoji });
+        if (error) fail(offline(error), 'Couldn’t undo that.');
+      },
+      show: (on) =>
+        setReactions((cur) =>
+          on === cur.some(isMine)
+            ? cur
+            : on
+              ? [{ id: `local-${Date.now()}`, message_id: messageId, user_id: me, agent: null, emoji }, ...cur]
+              : cur.filter((r) => !isMine(r)),
+        ),
+    });
   };
 
   return { reactions, react };

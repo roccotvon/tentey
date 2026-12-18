@@ -1076,10 +1076,36 @@ revoke all on function public.start_dm(uuid) from public, anon;
 grant execute on function public.start_dm(uuid) to authenticated;
 
 -- ---------- posting ----------
--- Only accepted members post: answer a request before you reply in it.
+-- A task card (what, who, by when) is the one card a person may post: a title of 1 to 200
+-- characters, nobody or someone in this chat, no date or a real YYYY-MM-DD one, no other keys.
+create or replace function public.task_card_ok(t uuid, c jsonb) returns boolean
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if c is null or jsonb_typeof(c) <> 'object' or c->>'type' is distinct from 'task' then return false; end if;
+  if c - array['type', 'title', 'assignee', 'due'] <> '{}'::jsonb then return false; end if;
+  if jsonb_typeof(c->'title') is distinct from 'string' or length(btrim(c->>'title')) not between 1 and 200 then return false; end if;
+  if c ? 'assignee' and jsonb_typeof(c->'assignee') <> 'null' then
+    if jsonb_typeof(c->'assignee') <> 'string' then return false; end if;
+    if not exists (select 1 from public.team_members m where m.team_id = t and m.user_id = (c->>'assignee')::uuid) then return false; end if;
+  end if;
+  if c ? 'due' and jsonb_typeof(c->'due') <> 'null' then
+    if jsonb_typeof(c->'due') <> 'string' or (c->>'due') !~ '^\d{4}-\d{2}-\d{2}$' then return false; end if;
+    if to_char((c->>'due')::date, 'YYYY-MM-DD') <> c->>'due' then return false; end if;
+  end if;
+  return true;
+exception when others then
+  return false;
+end;
+$$;
+revoke all on function public.task_card_ok(uuid, jsonb) from public, anon;
+grant execute on function public.task_card_ok(uuid, jsonb) to authenticated;
+
+-- Only accepted members post: answer a request before you reply in it. People post text, notes and
+-- task cards; any other card is the server's (agents).
 drop policy if exists "members post" on public.team_messages;
 create policy "members post" on public.team_messages for insert to authenticated
-  with check (author = (select auth.uid()) and agent is null and card is null and pinned_at is null
+  with check (author = (select auth.uid()) and agent is null and pinned_at is null
+    and (card is null or public.task_card_ok(team_id, card))
     and public.is_active_member(team_id) and public.team_reply_ok(team_id, reply_to)
     and not public.dm_blocked(team_id));
 

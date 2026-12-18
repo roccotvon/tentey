@@ -70,6 +70,7 @@ function Navigator() {
         <Stack.Screen name="team/new" options={sheet} />
         <Stack.Screen name="team/add" options={sheet} />
         <Stack.Screen name="team/pick" options={sheet} />
+        <Stack.Screen name="team/task" options={sheet} />
         <Stack.Screen name="team/settings" options={sheet} />
         <Stack.Screen name="team/skills" options={sheet} />
         <Stack.Screen name="team/skill" options={sheet} />
