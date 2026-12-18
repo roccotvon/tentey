@@ -1,4 +1,4 @@
-import { clipboard, contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
 export type NotetakerPrefs = { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean };
 export type Guest = { name: string; email: string; you: boolean; organizer: boolean; reply: 'accepted' | 'declined' | 'tentative' | 'needsAction' };
@@ -30,13 +30,19 @@ const api = {
     removeItem: (key: string): Promise<void> => ipcRenderer.invoke('secure:remove', key),
   },
   open: (url: string) => ipcRenderer.send('system:open', url),
-  /** Plain-text clipboard, for the spreadsheet's copy and paste. */
+  /** Plain-text clipboard (the spreadsheet's copy and paste, invite links). Done by the app itself: Electron no longer lets a page's preload touch the clipboard. */
   clipboard: {
-    read: async (): Promise<string> => clipboard.readText(),
-    write: async (text: string): Promise<void> => clipboard.writeText(String(text)),
+    read: (): Promise<string> => ipcRenderer.invoke('clipboard:read'),
+    write: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', String(text)),
   },
   /** A system notification; clicking it opens Tentey on `go` (a sidebar page). */
   notify: (title: string, body: string, go?: string) => ipcRenderer.send('system:notify', title, body, go),
+  /** Chat alerts: a notification that replaces the last one from the same chat, the taskbar's count, and clearing a chat you've read. */
+  alerts: {
+    show: (a: { tag: string; title: string; body: string; go: string; sound: boolean; attention: boolean }) => ipcRenderer.send('alerts:show', a),
+    clear: (tag: string) => ipcRenderer.send('alerts:clear', tag),
+    badge: (count: number, image: string | null) => ipcRenderer.send('alerts:badge', count, image),
+  },
   onNav: (fn: (go: string) => void) => {
     const h = (_e: IpcRendererEvent, go: string) => fn(go);
     ipcRenderer.on('nav:go', h);

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, shell } from 'electron';
 
 import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
 import { deleteDoc, exportFile, getDoc, listDocs, saveDoc } from './docs';
@@ -140,6 +140,8 @@ function createWindow() {
   const sendMax = () => main?.webContents.send('win:maximized', main.isMaximized());
   main.on('maximize', sendMax);
   main.on('unmaximize', sendMax);
+  // A chat alert flashes the taskbar button until Tentey is in front again.
+  main.on('focus', () => main?.flashFrame(false));
   main.once('ready-to-show', () => {
     if (b.maximized) main?.maximize();
     if (!startHidden) main?.show();
@@ -284,6 +286,27 @@ ipcMain.handle('gmail:send', (_e, mail: { to: string[]; cc?: string[]; subject: 
 ipcMain.handle('chat:call', (_e, path: unknown, body: unknown, token: string) =>
   aiCall(() => chatCall(path === 'agent' ? 'agent' : 'notify', body, token)),
 );
+ipcMain.handle('clipboard:read', () => clipboard.readText());
+ipcMain.handle('clipboard:write', (_e, text: unknown) => clipboard.writeText(String(text ?? '').slice(0, 1_000_000)));
+ipcMain.on('alerts:show', (_e, a: unknown) => {
+  const x = (a ?? {}) as Record<string, unknown>;
+  const text = (v: unknown, max: number) => String(v ?? '').slice(0, max);
+  const go = text(x.go, 200);
+  if (!x.tag || !x.title) return;
+  notetaker?.alert({ tag: text(x.tag, 120), title: text(x.title, 120), body: text(x.body, 300), go: /^(chat:|chats$|account$)/.test(go) ? go : 'chats', sound: x.sound === true, attention: x.attention === true });
+});
+ipcMain.on('alerts:clear', (_e, tag: unknown) => notetaker?.clearAlert(String(tag ?? '')));
+// The count of things for you: a number on the taskbar button (Windows), the Dock (Mac) or the launcher (Linux), and in the tray's tooltip.
+ipcMain.on('alerts:badge', (_e, count: unknown, image: unknown) => {
+  const n = Math.max(0, Math.min(9999, Math.floor(Number(count) || 0)));
+  notetaker?.setUnread(n);
+  if (process.platform === 'win32') {
+    const img = typeof image === 'string' && image.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(image) : null;
+    main?.setOverlayIcon(img && !img.isEmpty() ? img : null, n ? `${n} for you` : img ? 'Unread messages' : '');
+  } else if (isMac) {
+    app.dock?.setBadge(n ? String(n) : typeof image === 'string' ? '•' : '');
+  } else app.setBadgeCount(n);
+});
 ipcMain.on('system:notify', (_e, title: unknown, body: unknown, go: unknown) =>
   notetaker?.notify(String(title ?? '').slice(0, 120), String(body ?? '').slice(0, 300), typeof go === 'string' ? go : undefined),
 );

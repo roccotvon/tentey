@@ -102,9 +102,13 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     n.show();
   };
 
+  /** Chat alerts on screen, by chat: a new one from the same chat replaces the last, and reading the chat takes it away. */
+  const alerts = new Map<string, Notification>();
+  let unread = 0;
+
   const refreshTray = () => {
     if (!tray) return;
-    tray.setToolTip(recording ? 'Tentey · Taking notes' : 'Tentey');
+    tray.setToolTip(recording ? 'Tentey · Taking notes' : unread ? `Tentey · ${unread} for you` : 'Tentey');
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: recording ? 'Taking notes…' : meeting.active ? `In a meeting on ${meeting.app}` : 'No meeting right now', enabled: false },
@@ -174,6 +178,31 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     /** A notification from the page (a new message), which opens the right place when clicked. */
     notify(title: string, body: string, go?: string) {
       notify(title, body, { go, sound: true });
+    },
+    /** A chat alert from the page. Things for you (not team chat) make a sound and flash the taskbar button until Tentey is in front. */
+    alert(a: { tag: string; title: string; body: string; go: string; sound: boolean; attention: boolean }) {
+      if (!Notification.isSupported()) return;
+      alerts.get(a.tag)?.close();
+      const n = new Notification({ title: a.title, body: a.body, icon, silent: !a.sound });
+      n.on('click', () => {
+        alerts.delete(a.tag);
+        show();
+        send('nav:go', a.go);
+      });
+      n.on('close', () => alerts.get(a.tag) === n && alerts.delete(a.tag));
+      alerts.set(a.tag, n);
+      n.show();
+      const w = getWindow();
+      if (a.attention && w && !w.isFocused()) w.flashFrame(true);
+    },
+    clearAlert(tag: string) {
+      alerts.get(tag)?.close();
+      alerts.delete(tag);
+    },
+    setUnread(n: number) {
+      if (n === unread) return;
+      unread = n;
+      refreshTray();
     },
     prefs: () => prefs,
     update,

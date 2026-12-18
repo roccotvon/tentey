@@ -48,13 +48,20 @@ export function TeamMembers({ team, userId, onClose }: { team: Team; userId: str
     if (copied === 'busy') return;
     setCopied('busy');
     setProblem('');
+    let link: string;
     try {
-      await window.tentey.clipboard.write(await teamInviteLink(team.id));
+      link = await teamInviteLink(team.id);
+    } catch (e) {
+      setCopied('idle');
+      return setProblem(e instanceof Error ? e.message : 'Couldn’t make an invite link.');
+    }
+    try {
+      await window.tentey.clipboard.write(link);
       setCopied('done');
       setTimeout(() => setCopied((c) => (c === 'done' ? 'idle' : c)), 2200);
     } catch {
       setCopied('idle');
-      setProblem('Couldn’t copy the link. Try again.');
+      setProblem(`Couldn’t copy it. The link is ${link}`);
     }
   }
 
