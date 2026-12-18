@@ -1,0 +1,524 @@
+/*
+ * Sign-in and first-run setup. Tentey's brand panel on the left, the same on every screen; one
+ * question per screen on the right. Everything sits at fixed positions: the title at the same
+ * height and the main button in the same place on every screen, so moving between them never
+ * shifts anything. Screens fade into each other; nothing slides.
+ */
+
+.ob {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
+  background: var(--paper);
+}
+
+/* ----- The brand panel: the mark at the top, one line at the bottom, nothing else ----- */
+.ob {
+  grid-template-columns: minmax(320px, 38%) minmax(0, 1fr);
+}
+.ob-brand {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 28px 32px;
+  background: #111110;
+  color: #fff;
+}
+.ob-brand-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 72px;
+  flex: none;
+}
+.mac .ob-brand-top {
+  margin-top: 28px;
+  height: 52px;
+}
+.ob-brand-top b {
+  font: 400 25px/1 var(--serif);
+  letter-spacing: -0.01em;
+}
+.ob-brand .tent-tile {
+  background: #fff;
+  border-radius: 8px;
+}
+.ob-brand .tent-tile path {
+  fill: #111110;
+  stroke: #111110;
+}
+.ob-brand h2 {
+  margin: auto 0 0;
+  font: 400 clamp(36px, 3.6vw, 48px) / 1.04 var(--serif);
+  letter-spacing: -0.02em;
+}
+.ob-brand-foot {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* ----- The question side ----- */
+.ob-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ob-top {
+  position: relative;
+  flex: none;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+}
+.ob-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px 0 8px;
+  border-radius: 99px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    opacity var(--fade);
+}
+.ob-back:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.ob-back.off {
+  opacity: 0;
+  pointer-events: none;
+}
+.ob-progress {
+  position: absolute;
+  left: 50%;
+  top: 34px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+}
+.ob-progress i {
+  display: block;
+  width: 28px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+  transition: width 0.5s var(--ease);
+}
+.ob-progress i.now {
+  width: 44px;
+}
+.ob-progress i::after {
+  content: '';
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text);
+  transform: scaleX(var(--p, 0));
+  transform-origin: left;
+  transition: transform 0.6s var(--ease);
+}
+
+/* The question and its button form one block of fixed height, centred in the window: every screen
+   puts its title and its button in the same places, and the button sits close under the answer. */
+.ob-body {
+  flex: 0 1 430px;
+  min-height: 0;
+  margin-top: auto;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: 0 40px 12px;
+}
+.ob-screen {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+/* Each screen settles in piece by piece: the title, the line under it, then the answer. */
+.ob-screen > * {
+  animation: ob-in 0.5s var(--ease) both;
+}
+.ob-screen > :nth-child(2) {
+  animation-delay: 0.04s;
+}
+.ob-screen > :nth-child(n + 3) {
+  animation-delay: 0.08s;
+}
+@keyframes ob-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+.ob-screen h1 {
+  margin: 0;
+  font: 400 40px/1.08 var(--serif);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.ob-lede {
+  margin: 10px 0 0;
+  font-size: 15.5px;
+  line-height: 23px;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.ob-lede b {
+  color: var(--text);
+  font-weight: 550;
+}
+.ob-content {
+  margin-top: 28px;
+}
+.ob-wait {
+  display: block;
+  margin: 18vh auto 0;
+}
+
+/* The main button sits in the same place on every screen; the line above it is always reserved. */
+.ob-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  max-width: 500px;
+  height: 112px;
+  margin: 0 auto auto;
+  padding: 4px 40px 0;
+}
+.ob-foot .btn.lg {
+  width: 100%;
+}
+.ob-foot .btn.quiet {
+  align-self: center;
+  height: 36px;
+  border-radius: 99px;
+}
+.ob-problem {
+  margin: 0;
+  min-height: 20px;
+  font-size: 13.5px;
+  color: var(--danger);
+  opacity: 0;
+  transition: opacity var(--fade);
+}
+.ob-problem.on {
+  opacity: 1;
+  animation: ob-in 0.3s var(--ease);
+}
+.ob-problem.calm {
+  color: var(--text-2);
+}
+
+/* The six-digit code: one real input under six boxes, so typing, pasting and autofill all work. */
+.code {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.code input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  border: 0;
+  cursor: text;
+  user-select: text;
+}
+.code .box {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 64px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--paper);
+  font-size: 26px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.2s;
+}
+.code .box.now {
+  border-color: var(--text);
+  box-shadow: var(--ring);
+}
+.code .box.now:empty::after {
+  content: '';
+  width: 2px;
+  height: 26px;
+  background: var(--text);
+  animation: caret 1s steps(1) infinite;
+}
+.code.bad .box {
+  border-color: var(--danger);
+}
+.code:not(.focused) .box.now {
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+.code:not(.focused) .box.now::after {
+  display: none;
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.code-under {
+  display: flex;
+  justify-content: flex-start;
+  margin-left: -12px;
+  margin-top: 16px;
+}
+
+/* Answer cards: pick one, it inks in and the check pops. */
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: var(--paper);
+  text-align: left;
+  cursor: pointer;
+  animation: ob-in 0.5s var(--ease) both;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s,
+    color 0.2s,
+    box-shadow 0.2s,
+    transform 0.15s var(--ease);
+}
+.choice:hover {
+  border-color: rgba(17, 17, 15, 0.32);
+  box-shadow: 0 4px 14px rgba(17, 17, 15, 0.06);
+}
+.choice:active {
+  transform: scale(0.99);
+}
+.choice .tile {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.choice .text {
+  flex: 1;
+  min-width: 0;
+}
+.choice .text b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+.choice .text span {
+  display: block;
+  margin-top: 1px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  transition: color 0.2s;
+}
+.choice .tick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  color: transparent;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+.choice.on {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+}
+.choice.on .text span {
+  color: rgba(255, 255, 255, 0.66);
+}
+.choice.on .tile {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.choice.on .tick {
+  background: #fff;
+  border-color: #fff;
+  color: var(--text);
+  animation: pop 0.35s var(--ease);
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.5);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.invite {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  animation: ob-in 0.35s var(--ease) both;
+}
+.invite b {
+  display: block;
+  font-weight: 600;
+}
+.invite span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.points {
+  margin: 0;
+  padding: 18px 20px;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.points li {
+  display: flex;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.points li svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text);
+}
+.points li b {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.keys {
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.keys div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 46px;
+  padding: 0 16px;
+}
+.keys div + div {
+  border-top: 1px solid var(--border);
+}
+.keys span {
+  flex: 1;
+  font-weight: 500;
+}
+
+.ob-wait {
+  margin: auto;
+  color: var(--text-3);
+}
+
+/* Sign in: the three providers, then email under a quiet rule. */
+.providers {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.provider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 48px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--paper);
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.2s,
+    transform 0.15s var(--ease),
+    opacity 0.2s;
+}
+.provider:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: rgba(17, 17, 15, 0.28);
+}
+.provider:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.provider:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.provider svg {
+  flex: none;
+}
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 14px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* The three sign-in buttons arrive one after another, then the email line. */
+.providers .provider,
+.or {
+  animation: ob-in 0.5s var(--ease) both;
+}
+.providers .provider:nth-child(1) { animation-delay: 0.12s; }
+.providers .provider:nth-child(2) { animation-delay: 0.16s; }
+.providers .provider:nth-child(3) { animation-delay: 0.2s; }
+.or { animation-delay: 0.24s; }
