@@ -98,7 +98,23 @@ export async function removeChatFiles(paths: string[]): Promise<void> {
 
 type WithFiles = { id: string; created_at: string; attachments?: Attachment[] | null };
 
-const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+type ImageType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
+
+/** What a photo really is, from its first bytes (a message's own mime isn't checked anywhere). */
+function sniff(b: Buffer): ImageType | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length >= 6 && /^GIF8[79]a$/.test(b.subarray(0, 6).toString('latin1'))) return 'image/gif';
+  if (b.length >= 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return null;
+}
+
+// Claude's limits, with room: a photo's base64 must stay under 5 MB, a request under 32 MB, and a
+// PDF's pages count against the request's page limit.
+const MAX_PHOTO = 3_700_000;
+const MAX_PDF = 12 * 1024 * 1024;
+const MAX_PAGES = 100;
+const MAX_TOTAL = 20 * 1024 * 1024;
 
 /**
  * The photos and PDFs an agent looks at: those on the message that called it first, then the
@@ -115,30 +131,38 @@ export async function fileBlocks(teamId: string, rows: WithFiles[], callerId: st
     for (const a of Array.isArray(r.attachments) ? r.attachments : []) {
       // Only this chat's own files (a path from elsewhere never takes a place).
       if (!a || typeof a.path !== 'string' || !PATH.test(a.path) || !a.path.startsWith(`${teamId}/`)) continue;
-      if (a.kind === 'image' && photos < 4 && IMAGE_TYPES.has(a.mime)) {
+      if (a.kind === 'image' && photos < 4 && !(a.size > MAX_PHOTO)) {
         photos++;
         picked.push({ a, at: r.created_at });
-      } else if (a.kind === 'pdf' && pdfs < 2) {
+      } else if (a.kind === 'pdf' && pdfs < 2 && !(a.size > MAX_PDF) && !((a.pages ?? 0) > MAX_PAGES)) {
         pdfs++;
         picked.push({ a, at: r.created_at });
       }
     }
   }
-  let budget = 24 * 1024 * 1024;
+  let budget = MAX_TOTAL;
+  let pages = 0;
   const blocks: Anthropic.Beta.BetaContentBlockParam[] = [];
-  const got = await Promise.all(picked.map(({ a }) => download(teamId, a.path, a.kind === 'image' ? 4_500_000 : 16 * 1024 * 1024)));
+  const got = await Promise.all(picked.map(({ a }) => download(teamId, a.path, a.kind === 'image' ? MAX_PHOTO : MAX_PDF)));
   picked.forEach(({ a, at }, i) => {
     const data = got[i];
     if (!data || data.byteLength > budget) return;
+    const type = a.kind === 'image' ? sniff(data) : null;
+    if (a.kind === 'image' && !type) return;
+    if (a.kind === 'pdf' && (data.subarray(0, 5).toString('latin1') !== '%PDF-' || pages + (a.pages ?? 30) > MAX_PAGES)) return;
+    if (a.kind === 'pdf') pages += a.pages ?? 30;
     budget -= data.byteLength;
     const label = `${a.kind === 'pdf' ? 'PDF' : 'Photo'} sent in the chat at ${at.slice(0, 16).replace('T', ' ')}: ${a.name.replace(/[\r\n]/g, ' ').slice(0, 200)}`;
     blocks.push({ type: 'text', text: label });
     if (a.kind === 'image') {
-      blocks.push({ type: 'image', source: { type: 'base64', media_type: a.mime as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp', data: data.toString('base64') } });
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: type!, data: data.toString('base64') } });
     } else {
       blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: data.toString('base64') }, title: a.name.slice(0, 200) });
     }
   });
+  // Cached, so a second draft (after a web search, or the next skill in a handoff) doesn't pay for the files again.
+  const last = blocks[blocks.length - 1];
+  if (last && (last.type === 'image' || last.type === 'document')) last.cache_control = { type: 'ephemeral' };
   return blocks;
 }
 

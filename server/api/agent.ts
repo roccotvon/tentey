@@ -111,19 +111,29 @@ async function answer(request: Request): Promise<Response> {
       const peopleLine = people.length ? `People in this chat (for briefings): ${people.map((p) => `@${p.username} (${p.name || p.username})`).join(', ')}.` : '';
       const transcript = `${threadText(rows, names, answering)}${peopleLine ? `\n\n${peopleLine}` : ''}`;
       const instruction = ask || `Reply to the last message as ${skill.name}.`;
+      let withFiles = files;
       const draftOnce = (extra: string) =>
         think({
           schema: AgentDraft,
           system: [agentPrompt(skill!, team, others), agentContext(about, timezone, channel, info.dm, client)],
           // The files go first, then the chat, then what to do: one user turn.
-          messages: [{ role: 'user', content: [...files, { type: 'text', text: `${transcript}${extra}\n\n${instruction}` }] }],
+          messages: [{ role: 'user', content: [...withFiles, { type: 'text', text: `${transcript}${extra}\n\n${instruction}` }] }],
           effort: 'low',
           maxTokens: 8_000,
-          hasFiles: files.length > 0,
+          hasFiles: withFiles.length > 0,
           // What's left of the function's 300 s, keeping room to post the answer.
           timeoutMs: Math.min(100_000, 270_000 - (Date.now() - began)),
         });
-      let draft: z.infer<typeof AgentDraft> = await draftOnce('');
+      let draft: z.infer<typeof AgentDraft>;
+      try {
+        draft = await draftOnce('');
+      } catch (error) {
+        // A file Claude couldn't take (too big, broken): answer without the files rather than not at all.
+        if (!withFiles.length || Date.now() - began > 150_000) throw error;
+        console.warn('[agent] failed with files, trying without', error instanceof Error ? error.message.slice(0, 200) : error);
+        withFiles = [];
+        draft = await draftOnce('\n\n(The photos and PDFs in this chat couldn’t be read just now; say so if they matter.)');
+      }
       // It asked to look something up first: search the web, then answer again with what it found.
       if (draft.look_up?.trim() && Date.now() - began < 120_000) {
         const found = await webResearch(draft.look_up.trim(), `${transcript.slice(-3_000)}\n\n${instruction}`, Math.min(60_000, 200_000 - (Date.now() - began)));
@@ -246,10 +256,14 @@ async function postBriefings(
     ];
     const title = b.title.trim().slice(0, 120) || `Briefing for ${name}`;
     const file = await makePdf(teamId, { title, summary: b.summary.trim().slice(0, 600), label: 'Briefing', meta: `For ${name} · ${dateLine(timezone)} · from ${skill.name}`, blocks }).catch(() => null);
+    // The card column holds up to 4000 bytes: fewer tasks rather than none (they're all in the PDF too).
+    while (tasks.length > 1 && Buffer.byteLength(JSON.stringify({ type: 'tasks', for: who.id, title: title.slice(0, 120), items: tasks })) > 3_600) tasks.pop();
     const card = tasks.length ? { type: 'tasks', for: who.id, title: title.slice(0, 120), items: tasks } : null;
     const body = `**@${who.username}**, your briefing${tasks.length ? `, with ${tasks.length === 1 ? 'a task' : `${tasks.length} tasks`} to accept` : ''}.`;
-    const id = await postAgentMessage(teamId, skill.slug, body, null, replyTo, channelId, card, file ? [file] : []).catch(async () => {
-      // Before the upgrades: the words alone, with the tasks written out.
+    const id = await postAgentMessage(teamId, skill.slug, body, null, replyTo, channelId, card, file ? [file] : []).catch(async (e: unknown) => {
+      // Before the upgrades (no card or attachments column): the words alone, with the tasks
+      // written out. Any other failure, a timeout that may have posted, isn't retried.
+      if (!/PGRST204|card|attachments/i.test(e instanceof Error ? e.message : '')) return null;
       if (file) await removeChatFiles([file.path]);
       const list = tasks.map((t) => `- ${t.title}${t.due ? ` (due ${t.due})` : ''}`).join('\n');
       return postAgentMessage(teamId, skill.slug, `${body}\n\n${b.summary.trim().slice(0, 600)}${list ? `\n\n${list}` : ''}`, null, replyTo, channelId).catch(() => null);

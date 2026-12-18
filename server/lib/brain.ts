@@ -207,7 +207,9 @@ export async function think<S extends z.ZodType>(opts: ThinkOptions<S>): Promise
     const e = toBrainError(error);
     const left = budget - (Date.now() - began);
     const misconfigured = e.code === 'misconfigured';
-    if ((e.code === 'refused' && first === 'anthropic') || left < 15_000) throw e;
+    // With photos or PDFs, a Claude failure goes back to the caller (who can retry without them):
+    // the other provider would only see the files' names and answer about things it never saw.
+    if ((e.code === 'refused' && first === 'anthropic') || left < 15_000 || (opts.hasFiles && first === 'anthropic')) throw e;
     const next = otherProvider(first);
     try {
       if (next) {
