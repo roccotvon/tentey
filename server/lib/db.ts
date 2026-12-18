@@ -5,6 +5,7 @@
  * Server env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 
+import type { Attachment } from './chatFiles.js';
 import { env } from './http.js';
 
 export const dbReady = () => Boolean(env('SUPABASE_URL') && env('SUPABASE_SERVICE_ROLE_KEY'));
@@ -122,6 +123,8 @@ export type ThreadRow = {
   reply_to?: string | null;
   /** The team channel it was posted in; null is General. Missing before the channels migration. */
   channel_id?: string | null;
+  /** Photos and PDFs sent with it. Missing before the chat files upgrade. */
+  attachments?: Attachment[] | null;
 };
 
 /** PostgREST filter for one channel of a team (null is General). */
@@ -163,6 +166,15 @@ export async function teamName(teamId: string): Promise<string> {
   return rows?.[0]?.name ?? 'the team';
 }
 
+/** The people in a chat who have accepted it, with their names and @usernames (for an agent assigning work). */
+export async function teamPeople(teamId: string): Promise<{ id: string; username: string; name: string }[]> {
+  const members = await rest<{ user_id: string }[]>(`team_members?team_id=eq.${encodeURIComponent(teamId)}&accepted=is.true&select=user_id&limit=200`);
+  const ids = (members ?? []).map((m) => m.user_id);
+  if (!ids.length) return [];
+  const rows = await rest<{ id: string; username: string; name: string }[]>(`profiles?id=in.(${ids.map(encodeURIComponent).join(',')})&select=id,username,name`);
+  return rows ?? [];
+}
+
 export async function displayNames(ids: string[]): Promise<Record<string, string>> {
   const unique = [...new Set(ids)];
   if (!unique.length) return {};
@@ -191,8 +203,19 @@ export async function postAgentMessage(
   replyTo: string | null = null,
   channelId: string | null = null,
   card: unknown = null,
+  attachments: Attachment[] = [],
 ): Promise<string | null> {
-  const row = { team_id: teamId, author: null, agent, body, note, reply_to: replyTo, ...(channelId ? { channel_id: channelId } : {}), ...(card ? { card } : {}) };
+  const row = {
+    team_id: teamId,
+    author: null,
+    agent,
+    body,
+    note,
+    reply_to: replyTo,
+    ...(channelId ? { channel_id: channelId } : {}),
+    ...(card ? { card } : {}),
+    ...(attachments.length ? { attachments } : {}),
+  };
   const rows = await rest<{ id: string }[]>('team_messages?select=id', { method: 'POST', body: JSON.stringify(row) });
   return rows?.[0]?.id ?? null;
 }

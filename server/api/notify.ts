@@ -12,6 +12,7 @@
 import { z } from 'zod';
 
 import { adminIds, authorMessageCount, contentReport, dbReady, displayNames, isTeamMember, pendingMembers, teamInfo, teamMessage } from '../lib/db.js';
+import { attachmentLine } from '../lib/chatFiles.js';
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { pushToTeam, pushToUsers } from '../lib/push.js';
 
@@ -50,7 +51,7 @@ async function handle(request: Request): Promise<Response> {
 
   const [names, team] = await Promise.all([displayNames([session.id]), teamInfo(teamId)]);
   const who = names[session.id] ?? 'Someone';
-  const body = message.note ? `Shared a note: ${message.note.title || 'Untitled'}` : message.body.replace(/\*\*/g, '');
+  const body = message.note ? `Shared a note: ${message.note.title || 'Untitled'}` : message.body.replace(/\*\*/g, '') || attachmentLine(message.attachments);
   // A direct message reads like a text: just their name.
   await pushToTeam(teamId, session.id, team.dm ? who : `${who} in ${team.name}`, body, team.dm);
   // Someone who hasn't accepted the chat yet hears about it once, on the first message, without

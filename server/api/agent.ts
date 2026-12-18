@@ -8,6 +8,10 @@
  * one tap) and can hand the next step to another skill, which then answers too. At most three
  * skills answer one message, and a skill never hands back to the one that handed to it.
  *
+ * A skill sees the photos and PDFs sent in the channel, can look things up on the web before it
+ * answers, can attach what it writes as a PDF, and can brief people one by one: a PDF each, with
+ * a card of tasks that person taps Accept on to add to their own to-dos.
+ *
  * Request (JSON): { teamId, messageId, agent?, about?, timezone? }
  *   messageId: the caller's own message the skill answers.
  *   agent: the skill's slug. Older builds leave it out and type @name in the message instead.
@@ -17,8 +21,23 @@
 import type { z } from 'zod';
 
 import { agentContext, AgentDraft, agentPrompt, AgentRequest, calledAgent, threadText } from '../lib/agents.js';
-import { brainFailure, brainReady, think } from '../lib/brain.js';
-import { addTeamSkill, channelName, dbReady, displayNames, dmBlocked, isTeamMember, postAgentMessage, postAgentReaction, removeAgentReaction, teamInfo, teamMessage, teamThread } from '../lib/db.js';
+import { brainFailure, brainReady, think, webResearch } from '../lib/brain.js';
+import { type Attachment, docPdf, type DocBlock, fileBlocks, pdfName, removeChatFiles, uploadChatFile } from '../lib/chatFiles.js';
+import {
+  addTeamSkill,
+  channelName,
+  dbReady,
+  displayNames,
+  dmBlocked,
+  isTeamMember,
+  postAgentMessage,
+  postAgentReaction,
+  removeAgentReaction,
+  teamInfo,
+  teamMessage,
+  teamPeople,
+  teamThread,
+} from '../lib/db.js';
 import { guard, json, readJson, verifySession } from '../lib/http.js';
 import { pushToTeam } from '../lib/push.js';
 import { roster, teamSkills, type Skill } from '../lib/skills.js';
@@ -82,20 +101,46 @@ async function answer(request: Request): Promise<Response> {
     for (let hop = 0; hop < 3 && skill; hop++) {
       const rows = await teamThread(teamId, 60, channelId);
       if (!rows.some((r) => r.id === answering)) rows.push(hop === 0 ? caller : { ...caller, id: answering });
-      const names = await displayNames(rows.flatMap((r) => (r.author ? [r.author] : [])));
+      const [names, files, people] = await Promise.all([
+        displayNames(rows.flatMap((r) => (r.author ? [r.author] : []))),
+        // The photos and PDFs sent in this channel, for the skill to read (none if storage is off).
+        fileBlocks(teamId, rows, answering).catch(() => []),
+        teamPeople(teamId).catch(() => []),
+      ]);
       const others = roster(skills, skill.slug);
-      const draft: z.infer<typeof AgentDraft> = await think({
-        schema: AgentDraft,
-        system: [agentPrompt(skill, team, others), agentContext(about, timezone, channel, info.dm, client)],
-        messages: [{ role: 'user', content: `${threadText(rows, names, answering)}\n\n${ask || `Reply to the last message as ${skill.name}.`}` }],
-        effort: 'low',
-        maxTokens: 6_000,
-        // What's left of the function's 300 s, keeping room to post the answer.
-        timeoutMs: Math.min(90_000, 270_000 - (Date.now() - began)),
-      });
+      const peopleLine = people.length ? `People in this chat (for briefings): ${people.map((p) => `@${p.username} (${p.name || p.username})`).join(', ')}.` : '';
+      const transcript = `${threadText(rows, names, answering)}${peopleLine ? `\n\n${peopleLine}` : ''}`;
+      const instruction = ask || `Reply to the last message as ${skill.name}.`;
+      const draftOnce = (extra: string) =>
+        think({
+          schema: AgentDraft,
+          system: [agentPrompt(skill!, team, others), agentContext(about, timezone, channel, info.dm, client)],
+          // The files go first, then the chat, then what to do: one user turn.
+          messages: [{ role: 'user', content: [...files, { type: 'text', text: `${transcript}${extra}\n\n${instruction}` }] }],
+          effort: 'low',
+          maxTokens: 8_000,
+          hasFiles: files.length > 0,
+          // What's left of the function's 300 s, keeping room to post the answer.
+          timeoutMs: Math.min(100_000, 270_000 - (Date.now() - began)),
+        });
+      let draft: z.infer<typeof AgentDraft> = await draftOnce('');
+      // It asked to look something up first: search the web, then answer again with what it found.
+      if (draft.look_up?.trim() && Date.now() - began < 120_000) {
+        const found = await webResearch(draft.look_up.trim(), `${transcript.slice(-3_000)}\n\n${instruction}`, Math.min(60_000, 200_000 - (Date.now() - began)));
+        const note = found
+          ? `\n\nWeb results for "${draft.look_up.trim().slice(0, 200)}" (from a search just now; check them like any source, and say where facts came from):\n${found}`
+          : `\n\nA web search for "${draft.look_up.trim().slice(0, 200)}" found nothing usable. Answer with what you have and say so; don't ask to look it up again.`;
+        draft = { ...(await draftOnce(note)), look_up: null };
+      }
       let reply = draft.reply.trim();
       const card = eventCard(draft.event, timezone);
       const doc = docNote(draft.doc, skill.name);
+      // A doc they wanted as a PDF: attached to the same message.
+      const docFiles: Attachment[] = [];
+      if (doc && draft.doc?.as_pdf) {
+        const file = await makePdf(teamId, { title: doc.title, summary: doc.summary, label: skill.name, meta: dateLine(timezone), blocks: doc.blocks as DocBlock[] }).catch(() => null);
+        if (file) docFiles.push(file);
+      }
       // A new skill the caller asked for: added to the team now, made by them.
       if (hop === 0 && wantsSkill && draft.new_skill?.name.trim()) {
         const made = await addTeamSkill(teamId, session.id, draft.new_skill).catch((e: unknown) => ({ error: e instanceof Error ? e.message : 'failed' }));
@@ -112,14 +157,23 @@ async function answer(request: Request): Promise<Response> {
       let posted: string | null = null;
       if (reply || card || doc) {
         // Called inside a message's replies: answer there. Otherwise in the caller's channel.
-        posted = await postAgentMessage(teamId, skill.slug, reply || (card ? `Set up **${card.title}**.` : `Wrote **${doc!.title}**.`), doc, replyTo, replyTo ? null : (channelId ?? null), card).catch(async (e: unknown) => {
-          // Before the skills upgrade there's no card column: post the words alone. Any other
-          // failure (a timeout that may have posted) isn't retried, so nothing posts twice.
-          if (!card || !/PGRST204|card/i.test(e instanceof Error ? e.message : '')) throw e;
-          return postAgentMessage(teamId, skill!.slug, reply || `Set up **${card.title}**.`, doc, replyTo, replyTo ? null : (channelId ?? null));
+        posted = await postAgentMessage(teamId, skill.slug, reply || (card ? `Set up **${card.title}**.` : `Wrote **${doc!.title}**.`), doc, replyTo, replyTo ? null : (channelId ?? null), card, docFiles).catch(async (e: unknown) => {
+          // Before the skills upgrade there's no card column, before the files upgrade no
+          // attachments: post without them. Any other failure (a timeout that may have posted)
+          // isn't retried, so nothing posts twice.
+          const message = e instanceof Error ? e.message : '';
+          if (!(card && /PGRST204|card/i.test(message)) && !(docFiles.length && /PGRST204|attachments/i.test(message))) throw e;
+          await removeChatFiles(docFiles.map((f) => f.path));
+          return postAgentMessage(teamId, skill!.slug, reply || (card ? `Set up **${card.title}**.` : `Wrote **${doc!.title}**.`), doc, replyTo, replyTo ? null : (channelId ?? null));
         });
         // Everyone hears it, the caller too: they may have put the phone down while it thought.
         await pushToTeam(teamId, null, info.dm ? skill.name : `${skill.name} in ${team}${channel ? ` #${channel}` : ''}`, (reply || card?.title || doc!.title).replace(/\*\*/g, '').replace(/\s+/g, ' '), info.dm);
+      }
+      // Briefings: one message per person, each with their PDF and a card of their tasks to accept.
+      if (hop === 0 && draft.briefings.length) {
+        const sent = await postBriefings(teamId, skill, draft.briefings, people, timezone, replyTo, replyTo ? null : (channelId ?? null));
+        if (sent.length && !posted) posted = sent[0]!;
+        if (sent.length) await pushToTeam(teamId, null, info.dm ? skill.name : `${skill.name} in ${team}${channel ? ` #${channel}` : ''}`, `Sent ${sent.length === 1 ? 'a briefing' : `${sent.length} briefings`} with tasks to accept`, info.dm);
       }
       answered.push(skill.slug);
       eyes = null;
@@ -141,6 +195,68 @@ async function answer(request: Request): Promise<Response> {
     const { status, body } = brainFailure(error, 'Agent');
     return answered.length ? json(request, 200, { ok: true, answered }) : json(request, status, body);
   }
+}
+
+/** Writes a doc as a PDF into the chat's files and describes it as an attachment. */
+async function makePdf(teamId: string, d: { title: string; summary?: string; label?: string; meta?: string; blocks: DocBlock[] }): Promise<Attachment> {
+  const { data, pages } = docPdf(d);
+  const path = await uploadChatFile(teamId, data, 'application/pdf', 'pdf');
+  return { kind: 'pdf', path, name: pdfName(d.title), mime: 'application/pdf', size: data.byteLength, pages };
+}
+
+/** "Thursday, December 18, 2026" in the caller's time zone, for a PDF's top line. */
+function dateLine(timezone?: string): string {
+  try {
+    return new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', ...(timezone ? { timeZone: timezone } : {}) });
+  } catch {
+    return new Date().toDateString();
+  }
+}
+
+type Briefing = z.infer<typeof AgentDraft>['briefings'][number];
+
+/**
+ * Posts each briefing as its own message: "@jon, your briefing", their PDF, and a card listing
+ * their tasks that only they can accept (their app adds the tasks to their own to-dos). Someone
+ * the skill named who isn't in the chat is skipped. Returns the ids of the messages posted.
+ */
+async function postBriefings(
+  teamId: string,
+  skill: Skill,
+  briefings: Briefing[],
+  people: { id: string; username: string; name: string }[],
+  timezone: string | undefined,
+  replyTo: string | null,
+  channelId: string | null,
+): Promise<string[]> {
+  const posted: string[] = [];
+  const seen = new Set<string>();
+  for (const b of briefings.slice(0, 12)) {
+    const who = people.find((p) => p.username.toLowerCase() === b.person.replace(/^@/, '').trim().toLowerCase());
+    if (!who || seen.has(who.id)) continue;
+    seen.add(who.id);
+    const name = who.name || `@${who.username}`;
+    const tasks = b.tasks
+      .filter((t) => t.title.trim())
+      .slice(0, 10)
+      .map((t) => ({ title: t.title.trim().slice(0, 140), ...(/^\d{4}-\d{2}-\d{2}$/.test(t.due.trim()) ? { due: t.due.trim() } : {}) }));
+    const blocks: DocBlock[] = [
+      ...b.blocks.filter((x) => x.text.trim()).slice(0, 80).map((x) => ({ type: x.type, text: x.text.trim().slice(0, 2000) })),
+      ...(tasks.length ? [{ type: 'h' as const, text: 'Your tasks' }, ...tasks.map((t) => ({ type: 'todo' as const, text: t.due ? `${t.title} (due ${t.due})` : t.title }))] : []),
+    ];
+    const title = b.title.trim().slice(0, 120) || `Briefing for ${name}`;
+    const file = await makePdf(teamId, { title, summary: b.summary.trim().slice(0, 600), label: 'Briefing', meta: `For ${name} · ${dateLine(timezone)} · from ${skill.name}`, blocks }).catch(() => null);
+    const card = tasks.length ? { type: 'tasks', for: who.id, title: title.slice(0, 120), items: tasks } : null;
+    const body = `**@${who.username}**, your briefing${tasks.length ? `, with ${tasks.length === 1 ? 'a task' : `${tasks.length} tasks`} to accept` : ''}.`;
+    const id = await postAgentMessage(teamId, skill.slug, body, null, replyTo, channelId, card, file ? [file] : []).catch(async () => {
+      // Before the upgrades: the words alone, with the tasks written out.
+      if (file) await removeChatFiles([file.path]);
+      const list = tasks.map((t) => `- ${t.title}${t.due ? ` (due ${t.due})` : ''}`).join('\n');
+      return postAgentMessage(teamId, skill.slug, `${body}\n\n${b.summary.trim().slice(0, 600)}${list ? `\n\n${list}` : ''}`, null, replyTo, channelId).catch(() => null);
+    });
+    if (id) posted.push(id);
+  }
+  return posted;
 }
 
 /** A doc a skill wrote, as the note card the chat shows (and anyone can save to their notes). */
