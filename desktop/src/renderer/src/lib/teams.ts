@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 
+import { removeFiles, type Attachment } from '@/lib/chatFiles';
 import { profilesById, personById, displayName } from '@/lib/chats';
 import { supabase } from '@/lib/supabase';
 
@@ -288,11 +289,15 @@ export type Snapshot = {
   blocks?: { type: string; text: string; done?: boolean }[];
 };
 
-/** Posts a note (or a doc, as a note card) and optional words into a team channel, then tells the others' phones. */
-export async function shareToTeam(teamId: string, channelId: string | null, note: Snapshot | null, body = ''): Promise<void> {
-  const row = { team_id: teamId, body: body.trim(), reply_to: null, ...(note ? { note } : {}), ...(channelId ? { channel_id: channelId } : {}) };
+/** Posts a note (or a doc, as a note card or as uploaded `files`) and optional words into a team channel, then tells the others' phones. */
+export async function shareToTeam(teamId: string, channelId: string | null, note: Snapshot | null, body = '', files: Attachment[] = []): Promise<void> {
+  const row = { team_id: teamId, body: body.trim(), reply_to: null, ...(note ? { note } : {}), ...(channelId ? { channel_id: channelId } : {}), ...(files.length ? { attachments: files } : {}) };
   const { data, error } = await supabase.from('team_messages').insert(row).select('id').single();
-  if (error || !data) fail(error, 'Couldn’t share it.');
+  if (error || !data) {
+    // The PDF went up first: take it back off rather than leave it in the team's folder.
+    await removeFiles(files).catch(() => {});
+    fail(error, 'Couldn’t share it.');
+  }
   const token = (await supabase.auth.getSession()).data.session?.access_token ?? '';
   void window.tentey.chat.notify({ teamId, messageId: (data as { id: string }).id }, token);
 }

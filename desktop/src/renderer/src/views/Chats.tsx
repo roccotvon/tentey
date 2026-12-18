@@ -1,6 +1,7 @@
 import { ArrowUp, Bell, BellOff, CalendarDays, Check, CircleCheck, CornerDownRight, FileText, Hash, Link2, ListChecks, Loader2, PenSquare, Plus, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { AttachButton, FileTray, MessageFiles, NotePdfTool, useChatFiles } from '@/components/ChatFiles';
 import { PaneGrip } from '@/components/PaneGrip';
 import { PersonMark } from '@/components/PersonMark';
 import { TeamAgents } from '@/components/TeamAgents';
@@ -50,12 +51,14 @@ import {
   lastChannel,
   loadAgents,
   rememberChannel,
+  type Snapshot,
   type Team,
   teamInviteLink,
   useChannels,
   useTeams,
   whoIsIn,
 } from '@/lib/teams';
+import { TaskCard as TaskListCard } from '@/components/TaskCard';
 import { Rich } from '@/views/Ask';
 
 import './chats.css';
@@ -574,6 +577,8 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
   const [openReplies, setOpenReplies] = useState<Set<string>>(new Set());
   const [tasking, setTasking] = useState(false);
   const [addedFrom, setAddedFrom] = useState<string[]>(addedLists);
+  // Photos and PDFs waiting to go with the next message.
+  const files = useChatFiles();
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // The hint in the empty box is measured against the box's width, so it's always one line: the
@@ -697,23 +702,25 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
 
   async function submit() {
     const body = draft.trim();
-    if (!body) return;
+    if ((!body && !files.pending.length) || files.sending) return;
     const agent = calledAgent(body, callable.map((a) => a.slug));
     const parent = replyTo;
     setDraft('');
     setReplyTo(null);
     setProblem('');
+    files.setProblem('');
     let id: string;
     try {
-      const saved = await send(dm.id, body, parent?.id ?? null, channel);
+      const saved = await send(dm.id, body, parent?.id ?? null, channel, await files.sendAll(dm.id));
+      files.clear();
       id = saved.id;
       setSince(saved.created_at);
       setMessages((all) => (all && !all.some((x) => x.id === saved.id) ? [...all, saved] : all));
       if (parent) setOpenReplies((s) => new Set(s).add(parent.id));
-    } catch {
+    } catch (e) {
       setDraft(body);
       setReplyTo(parent);
-      setProblem('Couldn’t send. Try again.');
+      setProblem(e instanceof Error && e.message !== 'Couldn’t send' ? e.message : 'Couldn’t send. Try again.');
       return;
     }
     onSent();
@@ -767,7 +774,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
   async function remove(m: Message) {
     if (!window.confirm(`Delete this message?\n\nIt’s removed for everyone in the chat${repliesOf.get(m.id)?.length ? ', with any replies under it' : ''}.`)) return;
     try {
-      await removeMessage(m.id);
+      await removeMessage(m.id, m.attachments);
       setMessages((all) => all?.filter((x) => x.id !== m.id && x.reply_to !== m.id) ?? all);
       onSent();
     } catch {
@@ -806,6 +813,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               </span>
             </div>
           )}
+          {m.attachments?.length ? <MessageFiles files={m.attachments} /> : null}
           {isTask(m) &&
             (() => {
               const ticks = pills?.get(DONE) ?? [];
@@ -845,6 +853,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               </span>
             </div>
           )}
+          {m.card?.type === 'tasks' && <TaskListCard messageId={m.id} card={m.card} me={userId} from={who} checked={Boolean(pills?.get('✅')?.some((r) => r.user_id === userId))} />}
           {m.agent === 'tasks' && !nested && tasksFromList(m.body, people).length > 0 && (
             <button className="msg-make-tasks" disabled={addedFrom.includes(m.id)} onClick={() => void addFromList(m)}>
               <ListChecks size={14} />
@@ -864,6 +873,15 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             </div>
           )}
           <div className="msg-tools">
+            {m.note && (
+              <NotePdfTool
+                note={{ ...m.note, id: m.note.id ?? m.id, title: m.note.title || 'Untitled' } as Snapshot}
+                teamId={dm.id}
+                channel={channel}
+                onSent={(saved) => (setMessages((all) => (all && !all.some((x) => x.id === saved.id) ? [...all, saved] : all)), onSent())}
+                onProblem={setProblem}
+              />
+            )}
             {!nested && (
               <button
                 onClick={() => {
@@ -904,7 +922,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
   }
 
   return (
-    <div className="convo">
+    <div className={`convo ${files.dragging ? 'dropping' : ''}`} {...files.drop}>
       {team ? null : (
         <header className="convo-head">
           <Monogram text={partner?.name || partner?.username || '?'} photo={partner?.photo} size={34} />
@@ -950,7 +968,8 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
         )}
       </div>
       <div className="composer-wrap">
-        {problem && <p className="error convo-problem">{problem}</p>}
+        {(problem || files.problem) && <p className="error convo-problem">{problem || files.problem}</p>}
+        <FileTray pending={files.pending} sending={files.sending} onRemove={files.remove} />
         {replyTo && (
           <div className="replying">
             <CornerDownRight size={13} />
@@ -985,6 +1004,8 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
           </div>
         )}
         <div className="composer chat-composer">
+          {files.input}
+          <AttachButton onClick={files.pick} disabled={files.sending} />
           <button
             className="composer-tent"
             title="Mention Tentey"
@@ -1004,6 +1025,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             rows={1}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={files.onPaste}
             onKeyDown={(e) => {
               if (suggest.length) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1025,7 +1047,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             }}
             placeholder={hint}
           />
-          <button className="send" onClick={() => void submit()} disabled={!draft.trim()} aria-label="Send">
+          <button className="send" onClick={() => void submit()} disabled={(!draft.trim() && !files.pending.length) || files.sending} aria-label="Send">
             <ArrowUp size={16} />
           </button>
         </div>

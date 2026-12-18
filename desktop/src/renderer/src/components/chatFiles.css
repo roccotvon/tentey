@@ -1,0 +1,575 @@
+/* Photos and PDFs in chats: thumbnails, PDF cards, the full-size view and the message box tray. */
+
+.msg-photos .spin,
+.msg-pdf .spin,
+.file-tray .spin,
+.pdf-tool .spin,
+.lightbox .spin {
+  animation: spin 0.8s linear infinite;
+}
+
+/* ----- In a message ----- */
+.msg-photos {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.msg-photos.many {
+  grid-template-columns: repeat(2, 150px);
+}
+.msg.mine .msg-photos.many {
+  justify-content: end;
+}
+.msg-photo {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: zoom-in;
+}
+.msg-photos.many .msg-photo {
+  width: 150px;
+  height: 150px;
+  border-radius: 12px;
+}
+.msg-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+}
+.msg-photo.in img {
+  opacity: 1;
+}
+.msg-photo:not(.in)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.5) 50%, transparent 70%) var(--surface);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.msg-photo-miss {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.msg-pdf {
+  position: relative;
+  width: 248px;
+  max-width: 100%;
+  margin-bottom: 4px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.msg-pdf-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* The page sits on a soft grey desk, cut off at the bottom like a sheet half out of a folder. */
+.msg-pdf-cover {
+  position: relative;
+  display: block;
+  height: 150px;
+  padding: 14px 22px 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+}
+.msg-pdf-page {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 6px 6px 0 0;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 6px 18px rgba(0, 0, 0, 0.08);
+  transition: transform 0.25s var(--ease);
+}
+.msg-pdf-open:hover .msg-pdf-page {
+  transform: translateY(-3px);
+}
+.msg-pdf-page.shot {
+  overflow: hidden;
+}
+.msg-pdf-page.shot img {
+  display: block;
+  width: 100%;
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+}
+.msg-pdf-page.shot.in img {
+  opacity: 1;
+}
+.msg-pdf-page.shot:not(.in)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(0, 0, 0, 0.04) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+/* The drawn page: a title in ink, then grey lines of text with paragraph breaks. */
+.msg-pdf-page.drawn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 18px 0;
+}
+.msg-pdf-page.drawn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 0 6px 0 6px;
+  background: linear-gradient(225deg, var(--surface) 50%, #e7e7e7 50%);
+}
+.drawn-title {
+  display: -webkit-box;
+  margin-bottom: 4px;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: #111;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.drawn-line {
+  flex: none;
+  height: 4px;
+  border-radius: 2px;
+  background: #e4e4e4;
+}
+.drawn-gap {
+  flex: none;
+  height: 2px;
+}
+.msg-pdf-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--text);
+}
+.msg-pdf-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 44px 11px 12px;
+  border-top: 1px solid var(--border);
+}
+.msg-pdf-mark {
+  flex: none;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.msg-pdf-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.msg-pdf-text b {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.msg-pdf-text small {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.msg-pdf-text small.bad {
+  color: var(--text);
+}
+.msg-pdf-save {
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.msg-pdf-save:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* The note card's PDF button stays up while its menu is open. */
+.msg-tools:has(.pdf-menu) {
+  display: flex;
+}
+.pdf-tool {
+  position: relative;
+  display: flex;
+}
+.pdf-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--shadow-pop);
+}
+.msg.mine .pdf-menu {
+  right: auto;
+  left: 0;
+}
+.msg-tools .pdf-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+/* ----- Full size ----- */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 64px 72px 40px;
+  background: rgba(17, 17, 15, 0.92);
+  animation: lightbox-in 0.18s var(--ease);
+  -webkit-app-region: no-drag;
+}
+@keyframes lightbox-in {
+  from {
+    opacity: 0;
+  }
+}
+.lightbox-img {
+  max-width: calc(100vw - 144px);
+  max-height: calc(100vh - 104px - var(--titlebar));
+  border-radius: 10px;
+  object-fit: contain;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4);
+  animation: lightbox-zoom 0.24s var(--ease);
+  cursor: default;
+}
+@keyframes lightbox-zoom {
+  from {
+    transform: scale(0.97);
+    opacity: 0;
+  }
+}
+.lightbox-wait {
+  color: rgba(255, 255, 255, 0.7);
+}
+.lightbox-bar {
+  position: absolute;
+  top: calc(var(--titlebar) + 4px);
+  right: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+}
+.lightbox-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lightbox-name small {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.6);
+}
+.lightbox-bar button,
+.lightbox-step {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: pointer;
+}
+.lightbox-bar button:hover,
+.lightbox-step:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.lightbox-step {
+  position: absolute;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translateY(-50%);
+}
+.lightbox-step.prev {
+  left: 16px;
+}
+.lightbox-step.next {
+  right: 16px;
+}
+
+/* ----- The message box ----- */
+.composer-attach {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.composer-attach:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.composer-attach:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.file-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.file-chip {
+  position: relative;
+  display: flex;
+  animation: chip-in 0.2s var(--ease);
+}
+@keyframes chip-in {
+  from {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+}
+.file-chip > img {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.file-chip-pdf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  height: 64px;
+  padding: 0 14px 0 12px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+}
+.file-chip-page {
+  flex: none;
+  width: 38px;
+  height: 48px;
+  border-radius: 4px;
+  object-fit: cover;
+  object-position: top;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.file-chip-pdf > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.file-chip-pdf b {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file-chip-pdf small {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.file-chip > button,
+.file-chip-busy {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--paper);
+  cursor: pointer;
+}
+.file-chip-busy {
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+  cursor: default;
+}
+.file-tray.busy .file-chip {
+  opacity: 0.6;
+}
+
+/* Dropping files on a chat. */
+.convo.dropping::after {
+  content: 'Drop photos or PDFs to send them';
+  position: absolute;
+  inset: 8px;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  pointer-events: none;
+  animation: lightbox-in 0.15s var(--ease);
+}
+.convo.dropping {
+  position: relative;
+}
+
+/* ---------- Tasks an agent handed one person ---------- */
+.msg-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, 100%);
+  margin-bottom: 4px;
+  padding: 12px 14px 14px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+}
+.msg-tasks-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.msg-tasks ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.msg-tasks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+}
+.msg-tasks li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.msg-tasks li small {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.task-box {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-3);
+}
+.task-box.done {
+  color: var(--text);
+}
+.msg-tasks-accept {
+  align-self: flex-start;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--paper);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s var(--ease);
+}
+.msg-tasks-accept:hover {
+  opacity: 0.86;
+}
+.msg-tasks-accept:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.msg-tasks-done {
+  align-self: flex-start;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.msg-tasks-problem {
+  color: var(--text-2);
+  font-size: 11.5px;
+}

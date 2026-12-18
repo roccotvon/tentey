@@ -16,6 +16,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useSyncExternalStore } from 'react';
 
+import { attachmentLine } from '@/lib/chatFiles';
 import { agentName, calledAgent, displayName, type Message, personById, plainLine, profilesById } from '@/lib/chats';
 import { notetakerState, onNotetaker } from '@/lib/notetaker';
 import { supabase } from '@/lib/supabase';
@@ -439,8 +440,11 @@ function textOf(m: Message): string {
   if (m.card?.type === 'task') return `Task: ${m.card.title}`;
   const t = plainLine(m.body ?? '');
   if (t) return t;
+  const files = attachmentLine(m.attachments);
+  if (files) return files;
   if (m.note) return `Shared a note: ${m.note.title || 'Untitled'}`;
-  if (m.card) return `Shared an event: ${m.card.title}`;
+  if (m.card?.type === 'event') return `Shared an event: ${m.card.title}`;
+  if (m.card?.type === 'tasks') return `Tasks for ${displayName(personById(m.card.for)).replace('Someone', 'a teammate')}`;
   return 'Sent a message';
 }
 

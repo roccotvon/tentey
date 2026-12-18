@@ -1,8 +1,9 @@
-import { Check, Hash, Loader2, Users } from 'lucide-react';
+import { Check, FileText, Hash, Loader2, StickyNote, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { TeamSheet } from '@/components/TeamSheet';
 import { TeamTile } from '@/components/TeamTile';
+import { type Pending, upload } from '@/lib/chatFiles';
 import { type Channel, loadChannels, shareToTeam, type Snapshot, type Team, useTeams } from '@/lib/teams';
 
 /**
@@ -16,7 +17,12 @@ export function ShareToTeam({
   title = 'Share to a team',
   onClose,
   onShared,
+  pdf,
+  startAs = 'card',
 }: {
+  /** Makes it into a PDF, for sending it as a file instead of a card. */
+  pdf?: () => Promise<Pending>;
+  startAs?: 'card' | 'pdf';
   /** What's being shared, for the heading: "Weekly sync". */
   what: string;
   note: Snapshot | null;
@@ -34,6 +40,7 @@ export function ShareToTeam({
   const [done, setDone] = useState<Team | null>(null);
   const [problem, setProblem] = useState('');
   const [closing, setClosing] = useState(false);
+  const [as, setAs] = useState<'card' | 'pdf'>(pdf ? startAs : 'card');
 
   useEffect(() => {
     if (!team && teams?.length) setTeam(teams[0]!.id);
@@ -50,7 +57,8 @@ export function ShareToTeam({
     setBusy(true);
     setProblem('');
     try {
-      await shareToTeam(t.id, channel, note, body);
+      if (as === 'pdf' && pdf) await shareToTeam(t.id, channel, null, body, [await upload(t.id, await pdf())]);
+      else await shareToTeam(t.id, channel, note, body);
       setDone(t);
       onShared?.(t);
       setTimeout(() => setClosing(true), 900);
@@ -64,7 +72,7 @@ export function ShareToTeam({
     <TeamSheet label={title} className="share-sheet" onClose={onClose} closing={closing}>
         <span className={`team-tile big ${done ? 'done' : ''}`}>{done ? <Check size={20} /> : <Users size={19} />}</span>
         <h2>{done ? `Shared with ${done.name}` : title}</h2>
-        <p className="team-lede">{done ? 'Everyone in the team can open it now.' : `“${what}” goes into the team’s chat as a card anyone can open.`}</p>
+        <p className="team-lede">{done ? 'Everyone in the team can open it now.' : `“${what}” goes into the team’s chat as ${as === 'pdf' ? 'a PDF' : 'a card'} anyone can open.`}</p>
         {!done &&
           (teams && !teams.length ? (
             <p className="team-found">You’re not in a team yet. Make one from Teams in the sidebar.</p>
@@ -93,6 +101,21 @@ export function ShareToTeam({
                         {c.name}
                       </button>
                     ))}
+                  </div>
+                </>
+              )}
+              {pdf && (
+                <>
+                  <span className="team-label">Send it as</span>
+                  <div className="share-teams">
+                    <button className={`chan ${as === 'card' ? 'on' : ''}`} onClick={() => setAs('card')}>
+                      <StickyNote size={12} strokeWidth={2.2} />
+                      A card
+                    </button>
+                    <button className={`chan ${as === 'pdf' ? 'on' : ''}`} onClick={() => setAs('pdf')}>
+                      <FileText size={12} strokeWidth={2.2} />
+                      A PDF
+                    </button>
                   </div>
                 </>
               )}
