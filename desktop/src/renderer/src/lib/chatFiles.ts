@@ -90,7 +90,8 @@ async function preparePhoto(file: Blob, name: string): Promise<Pending> {
   const { width, height } = bitmap;
   const long = Math.max(width, height);
   // A GIF keeps its frames; anything already small enough goes as it is.
-  if (file.type === 'image/gif' || (long <= MAX_SIDE && file.size <= 4 * 1024 * 1024)) {
+  // (Only types the chat accepts go as they are; a BMP or AVIF becomes a JPEG.)
+  if (file.type === 'image/gif' || (EXT[file.type] && long <= MAX_SIDE && file.size <= 3.5 * 1024 * 1024)) {
     bitmap.close();
     if (file.size > MAX_BYTES) throw new Error(`“${name}” is over ${fileSize(MAX_BYTES)}.`);
     return { id: uid(), kind: 'image', name, mime: file.type, data: file, width, height, preview: URL.createObjectURL(file) };

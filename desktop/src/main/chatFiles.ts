@@ -95,11 +95,17 @@ export async function openPdf(parent: BrowserWindow | null, name: string, data: 
     if (/^https:\/\//.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Only this PDF (a page jump inside it) stays here. Any other file: link, a network share or a
+  // page on this computer, is refused: a PDF from a chat could leak the sign-in to a share or run
+  // a page's scripts. Web links open in the browser.
+  const self = pathToFileURL(path).href;
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('file:')) {
-      e.preventDefault();
-      if (/^https:\/\//.test(url)) void shell.openExternal(url);
-    }
+    if (url === self || url.startsWith(`${self}#`)) return;
+    e.preventDefault();
+    if (/^https:\/\//.test(url)) void shell.openExternal(url);
+  });
+  win.webContents.on('will-redirect', (e, url) => {
+    if (url !== self && !url.startsWith(`${self}#`)) e.preventDefault();
   });
   win.on('closed', () => {
     viewers.delete(win);
@@ -113,7 +119,16 @@ export async function openPdf(parent: BrowserWindow | null, name: string, data: 
     win.destroy();
     mkdirSync(dir, { recursive: true });
     writeFileSync(path, Buffer.from(data));
-    return (await shell.openPath(path)) === '';
+    const opened = (await shell.openPath(path)) === '';
+    // The other app has it open by now; the copy goes after a minute.
+    setTimeout(() => {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // Still open in that app (Windows locks it): the temp folder is cleared by the system later.
+      }
+    }, 60_000);
+    return opened;
   }
 }
 
