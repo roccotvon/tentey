@@ -4,13 +4,13 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { YourSharing } from '@/components/calendar/FindTimeSharing';
-import { Monogram } from '@/components/teams/Monogram';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { Button, Chip, PageHeader, PressableScale, SheetScreen, Skeleton, T } from '@/components/ui';
 import { AtSign, Lock } from '@/components/ui/icons';
 import { formatTime, relativeDayLabel, toDateKey, todayKey } from '@/lib/time';
 import { loadAround, useCalendar, useCalendarsOn } from '@/services/calendar';
 import { AHEAD_DAYS, busyOf, busySpans, freeWindows, type TheirTimes } from '@/services/freeBusy';
-import { findPeople, startDm, type Profile } from '@/services/social';
+import { findPeople, people, profilesById, startDm, type Profile } from '@/services/social';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -44,6 +44,8 @@ export default function FindTime() {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Profile[]>([]);
   const [them, setThem] = useState<TheirTimes | null>(null);
+  // Their picture comes with their profile, not their times.
+  const their = people((s) => (them ? s.byId[them.id] : undefined));
   const [error, setError] = useState<string | null>(null);
   const [minutes, setMinutes] = useState(30);
 
@@ -54,7 +56,11 @@ export default function FindTime() {
     setThem(null);
     setError(null);
     busyOf(username)
-      .then((t) => live && setThem(t))
+      .then((t) => {
+        if (!live) return;
+        setThem(t);
+        void profilesById([t.id]).catch(() => {});
+      })
       .catch((e) => live && setError(e instanceof Error ? e.message : 'Couldn’t look up their times.'));
     return () => {
       live = false;
@@ -120,7 +126,7 @@ export default function FindTime() {
               {found.map((p, i) => (
                 <Animated.View key={p.id} entering={FadeIn.duration(160).delay(i * 20)}>
                   <PressableScale scaleTo={0.99} onPress={() => setUsername(p.username)} style={styles.person}>
-                    <Monogram text={p.name || p.username} size={42} />
+                    <PersonAvatar person={p} size={42} />
                     <View style={{ flex: 1 }}>
                       <T variant="body" weight="600" numberOfLines={1}>
                         {p.name || `@${p.username}`}
@@ -143,7 +149,7 @@ export default function FindTime() {
       ) : (
         <>
           <View style={styles.person}>
-            <Monogram text={them?.name || them?.username || username} size={42} />
+            <PersonAvatar person={their ?? them} name={username} size={42} />
             <View style={{ flex: 1 }}>
               <T variant="body" weight="600" numberOfLines={1}>
                 {them?.name || `@${them?.username ?? username}`}

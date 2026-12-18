@@ -3,13 +3,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { Linking, View } from 'react-native';
 
 import { Button, Group, PageHeader, Row, Segmented, SheetScreen, T, Toggle } from '@/components/ui';
-import { AtSign, Bell, Brain, CalendarClock, CalendarDays, Info, Lock, LogOut, Mail, MessageSquareText, Mic, Shield, Sparkles, Trash2, UserRound } from '@/components/ui/icons';
+import { AtSign, Bell, Brain, CalendarClock, CalendarDays, ImagePlus, Info, Lock, LogOut, Mail, MessageSquareText, Mic, Shield, Sparkles, Trash2, UserRound } from '@/components/ui/icons';
 import { canLock, unlock } from '@/features/lock/AppLock';
 import { record, stopListening, useListener } from '@/features/listen/listener';
 import { config } from '@/lib/config';
 import { askText } from '@/lib/menu';
 import { signOut, useAuth } from '@/services/auth';
 import { ConnectAccounts } from '@/components/accounts/ConnectAccounts';
+import { useMyPhoto } from '@/components/account/ProfilePhoto';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { pickShare } from '@/components/calendar/FindTimeSharing';
 import { SHARE_LABEL } from '@/services/freeBusy';
 import { useCalendar, useCalendarsOn } from '@/services/calendar';
@@ -91,6 +93,7 @@ function TextAgain() {
 
 export default function Settings() {
   const { user } = useAuth();
+  const photo = useMyPhoto();
   const s = useSettings();
   const on = useListener((x) => x.run > 0);
   const calendars = useCalendar((x) => x.calendars);
@@ -140,7 +143,8 @@ export default function Settings() {
         {user ? (
           <>
             <Row icon={UserRound} label={s.name || 'Your name'} detail={user.email ?? undefined} onPress={() => router.push('/username')} />
-            <Row icon={AtSign} label="Username" detail={s.username ? `@${s.username}` : 'Choose one'} onPress={() => router.push('/username')} last />
+            <Row icon={AtSign} label="Username" detail={s.username ? `@${s.username}` : 'Choose one'} onPress={() => router.push('/username')} />
+            <Row icon={ImagePlus} label="Profile photo" right={<PersonAvatar person={photo.mine} name={photo.name} size={30} />} onPress={photo.menu} last />
           </>
         ) : (
           <Row icon={UserRound} label="Sign in" onPress={() => router.push('/sign-in')} last />

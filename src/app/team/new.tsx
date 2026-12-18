@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { shareInvite } from '@/components/teams/invite';
-import { Monogram } from '@/components/teams/Monogram';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { Button, PageHeader, PressableScale, SheetScreen, T, TextField } from '@/components/ui';
 import { AtSign, Check, ImagePlus, Plus, X } from '@/components/ui/icons';
@@ -83,7 +83,7 @@ export default function NewTeam() {
           const on = picked.some((x) => x.id === p.id);
           return (
             <PressableScale key={p.id} haptic="tick" onPress={() => toggle(p)} style={styles.person}>
-              <Monogram text={p.name || p.username} size={36} />
+              <PersonAvatar person={p} size={36} />
               <View style={{ flex: 1 }}>
                 <T variant="callout" weight="500">
                   {p.name || p.username}

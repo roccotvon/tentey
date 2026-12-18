@@ -20,7 +20,8 @@ import { callAgent, mergeIfSame, notifyReport, notifyTeam } from './cloud';
  * exactly what you sent even if you keep editing yours.
  */
 
-export type Profile = { id: string; username: string; name: string };
+/** `photo` is a small square JPEG data URI (pickPhoto in src/lib/teamPhoto.ts), or null for initials. */
+export type Profile = { id: string; username: string; name: string; photo?: string | null };
 /** A team, or a direct message (kind 'dm': a two-person team, so chat, agents and push work the same). */
 export type Team = { id: string; name: string; photo?: string | null; kind?: 'team' | 'dm'; created_by: string; created_at: string; role: 'owner' | 'member';
   /** Someone else put you in this chat and you haven't accepted yet: a message request. */
@@ -106,11 +107,28 @@ const fail = (e: { message?: string; code?: string } | null, fallback: string): 
 
 // ---------- profiles ----------
 
+// Profile pictures need the `photo` column (supabase/upgrades/20261224_profile_photos.sql). Until a
+// database has it, profiles load and save without pictures instead of failing.
+let profilePhotos = true;
+const profileCols = () => (profilePhotos ? 'id, username, name, photo' : 'id, username, name');
+function noProfilePhotoColumn(error: { code?: string; message?: string } | null): boolean {
+  if (!error || !profilePhotos || !/photo/i.test(error.message ?? '')) return false;
+  profilePhotos = false;
+  return true;
+}
+/** Puts someone into the people seen so far, so their name and picture show everywhere at once. */
+const remember = (p: Profile) => people.setState((s) => ({ byId: { ...s.byId, [p.id]: p } }));
+
 export async function myProfile(): Promise<Profile | null> {
   const id = await me();
-  const { data, error } = await supabase.from('profiles').select('id, username, name').eq('id', id).maybeSingle();
+  const query = () => supabase.from('profiles').select(profileCols()).eq('id', id).maybeSingle<Profile>();
+  let { data, error } = await query();
+  if (noProfilePhotoColumn(error)) ({ data, error } = await query());
   if (error) fail(error, 'Couldn’t load your profile.');
-  if (data) useSettings.getState().set({ username: data.username });
+  if (data) {
+    useSettings.getState().set({ username: data.username });
+    remember(data);
+  }
   return data;
 }
 
@@ -128,9 +146,12 @@ export async function saveProfile(username: string, name: string): Promise<Profi
   const id = await me();
   const u = cleanUsername(username);
   if (!USERNAME.test(u)) throw new Error('3 to 20 letters, numbers, dots or underscores.');
-  const { data, error } = await supabase.from('profiles').upsert({ id, username: u, name: name.trim() }).select('id, username, name').single();
+  const save = () => supabase.from('profiles').upsert({ id, username: u, name: name.trim() }).select(profileCols()).single<Profile>();
+  let { data, error } = await save();
+  if (noProfilePhotoColumn(error)) ({ data, error } = await save());
   if (error || !data) return fail(error, 'Couldn’t save your username.');
   useSettings.getState().set({ username: data.username });
+  remember(data);
   track('username_set');
   return data;
 }
@@ -138,14 +159,34 @@ export async function saveProfile(username: string, name: string): Promise<Profi
 export async function findPeople(query: string): Promise<Profile[]> {
   const q = cleanUsername(query).replace(/[%_]/g, '');
   if (q.length < 2) return [];
-  const { data } = await supabase.from('profiles').select('id, username, name').ilike('username', `${q}%`).limit(8);
+  const search = () => supabase.from('profiles').select(profileCols()).ilike('username', `${q}%`).limit(8).returns<Profile[]>();
+  let { data, error } = await search();
+  if (noProfilePhotoColumn(error)) ({ data } = await search());
   return data ?? [];
+}
+
+/** Your new profile picture (a data URI from pickPhoto), or null to go back to initials. */
+export async function setMyPhoto(photo: string | null): Promise<void> {
+  const id = await me();
+  if (!profilePhotos) throw new Error('Profile pictures aren’t set up on this server yet.');
+  const { data, error } = await supabase.from('profiles').update({ photo }).eq('id', id).select('id');
+  if (error) {
+    if (noProfilePhotoColumn(error)) throw new Error('Profile pictures aren’t set up on this server yet.');
+    fail(error, 'Couldn’t change your picture.');
+  }
+  // No row yet: the profile is made when you choose a username.
+  if (!data?.length) throw new Error('Choose a username first.');
+  const mine = people.getState().byId[id];
+  if (mine) remember({ ...mine, photo });
+  track('profile_photo_set', { removed: photo === null });
 }
 
 export async function profilesById(ids: string[]): Promise<Record<string, Profile>> {
   const unique = [...new Set(ids)].filter((id) => !people.getState().byId[id]);
   if (unique.length) {
-    const { data } = await supabase.from('profiles').select('id, username, name').in('id', unique);
+    const query = () => supabase.from('profiles').select(profileCols()).in('id', unique).returns<Profile[]>();
+    let { data, error } = await query();
+    if (noProfilePhotoColumn(error)) ({ data } = await query());
     people.setState((s) => ({ byId: { ...s.byId, ...Object.fromEntries((data ?? []).map((p) => [p.id, p])) } }));
   }
   return people.getState().byId;
