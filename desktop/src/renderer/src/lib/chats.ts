@@ -38,12 +38,18 @@ export const AGENTS: Record<string, string> = {
   standup: 'Standup',
   tasks: 'Tasks',
 };
-export const agentName = (slug: string | null) => (slug ? (AGENTS[slug] ?? slug.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())) : '');
+/** A team's own agents (its skills), by @name, so their replies and mentions read right. */
+const teamAgents: Record<string, string> = {};
+export function nameAgents(list: { slug: string; name: string }[]) {
+  for (const a of list) teamAgents[a.slug] = a.name;
+}
+export const agentName = (slug: string | null) =>
+  slug ? (teamAgents[slug] ?? AGENTS[slug] ?? slug.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())) : '';
 
-/** Which agent a message calls by typing @name, if any. "@recap.joe" is a username, not @recap. */
-export function calledAgent(body: string): string | null {
+/** Which agent a message calls by typing @name, if any: a built-in or one of `extra` (the team's own). "@recap.joe" is a username, not @recap. */
+export function calledAgent(body: string, extra: string[] = []): string | null {
   for (const m of body.toLowerCase().matchAll(/(?:^|\s)@([a-z0-9-]{1,32})(?=$|[\s,!?;:)]|\.(?:\s|$))/g)) {
-    if (AGENTS[m[1]!]) return m[1]!;
+    if (AGENTS[m[1]!] || extra.includes(m[1]!)) return m[1]!;
   }
   return null;
 }
@@ -171,12 +177,10 @@ export function unread(dm: Dm, me: string): boolean {
 
 /* ---------- A conversation ---------- */
 
-export async function loadMessages(teamId: string): Promise<Message[]> {
-  const { data, error } = await supabase
-    .from('team_messages')
-    .select('*')
-    .eq('team_id', teamId)
-    .is('channel_id', null)
+/** A chat's messages: a direct message, or one channel of a team (null is General). */
+export async function loadMessages(teamId: string, channelId: string | null = null): Promise<Message[]> {
+  const base = supabase.from('team_messages').select('*').eq('team_id', teamId);
+  const { data, error } = await (channelId ? base.eq('channel_id', channelId) : base.is('channel_id', null))
     .order('created_at', { ascending: false })
     .limit(300);
   if (error) throw error;
@@ -200,8 +204,10 @@ export async function hidden(): Promise<{ people: Set<string>; messages: Set<str
 const token = () => supabase.auth.getSession().then((r) => r.data.session?.access_token ?? '');
 
 /** Sends a message, then lets the others' phones know. Returns the message as saved. */
-export async function send(teamId: string, body: string, replyTo: string | null = null): Promise<Message> {
-  const { data, error } = await supabase.from('team_messages').insert({ team_id: teamId, body: body.trim(), reply_to: replyTo }).select('*').single();
+export async function send(teamId: string, body: string, replyTo: string | null = null, channelId: string | null = null): Promise<Message> {
+  // A reply takes its parent's channel (the database sets it); a new message goes where you're looking.
+  const row = { team_id: teamId, body: body.trim(), reply_to: replyTo, ...(channelId && !replyTo ? { channel_id: channelId } : {}) };
+  const { data, error } = await supabase.from('team_messages').insert(row).select('*').single();
   if (error || !data) throw new Error('Couldn’t send');
   const m = data as Message;
   void token().then((t) => window.tentey.chat?.notify({ teamId, messageId: m.id }, t));
@@ -210,7 +216,7 @@ export async function send(teamId: string, body: string, replyTo: string | null 
 
 /** Asks an agent to answer a message you just sent. Its reply arrives as a new message. */
 export async function callAgent(teamId: string, messageId: string, agent: string) {
-  return window.tentey.chat.agent({ teamId, messageId, agent, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }, await token());
+  return window.tentey.chat.agent({ teamId, messageId, agent, client: 'desktop', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }, await token());
 }
 
 export async function removeMessage(id: string) {
@@ -235,13 +241,14 @@ export async function removeReaction(messageId: string, me: string, emoji: strin
 export function watchChat(
   teamId: string,
   on: { insert: (m: Message) => void; update: (m: Message) => void; remove: (id: string) => void; reactions: () => void },
+  channelId: string | null = null,
 ): () => void {
   const tag = Math.random().toString(36).slice(2);
   const ch: RealtimeChannel = supabase
-    .channel(`team:${teamId}:c:general:${tag}`)
+    .channel(`team:${teamId}:c:${channelId ?? 'general'}:${tag}`)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_messages', filter: `team_id=eq.${teamId}` }, (p) => {
       const m = p.new as Message;
-      if (m.channel_id) return;
+      if ((m.channel_id ?? null) !== channelId) return;
       void profilesById([m.author ?? '']).then(() => on.insert(m));
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_messages', filter: `team_id=eq.${teamId}` }, (p) => on.update(p.new as Message))

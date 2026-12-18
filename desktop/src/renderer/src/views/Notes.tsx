@@ -1,8 +1,10 @@
-import { CircleCheck, CircleDashed, Mic, MonitorSpeaker, PenLine, Pencil } from 'lucide-react';
+import { CircleCheck, CircleDashed, Mic, MonitorSpeaker, PenLine, Pencil, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/Button';
 import { FollowUp } from '@/components/FollowUp';
+import { ShareToTeam } from '@/components/ShareToTeam';
+import type { Snapshot } from '@/lib/teams';
 import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { RecordSwitch } from '@/components/RecordSwitch';
 import { typing, useCommands } from '@/lib/commands';
@@ -45,6 +47,20 @@ const when = (ms: number) => {
 const length = (n: Note) => (n.endedAt && n.endedAt > n.startedAt ? `${Math.max(1, Math.round((n.endedAt - n.startedAt) / 60000))} min` : '');
 
 /** **bold** marks drawn as bold. */
+/** A note as a card in a team chat: the same shape the phone shares. */
+function snapshotOf(n: Note): Snapshot {
+  return {
+    id: n.id,
+    title: n.title || 'Untitled',
+    summary: n.summary,
+    kind: typeof n.kind === 'string' ? n.kind : 'meeting',
+    startedAt: n.startedAt,
+    endedAt: n.endedAt,
+    people: Array.isArray(n.people) ? (n.people as string[]) : [],
+    blocks: (n.blocks ?? []).map((b) => ({ type: b.type, text: b.text, ...(b.done ? { done: true } : {}) })),
+  };
+}
+
 function Rich({ text }: { text: string }) {
   const parts = text.split(/\*\*/);
   return <>{parts.map((p, i) => (i % 2 ? <b key={i}>{p}</b> : <span key={i}>{p}</span>))}</>;
@@ -59,6 +75,7 @@ export function Notes({ reloadKey, asked, active }: { reloadKey: number; asked?:
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
+  const [sharing, setSharing] = useState(false);
 
   /** Saves the note you wrote, in the phone's shape, so it's on your iPhone too. */
   const saveDraft = async () => {
@@ -342,7 +359,13 @@ export function Notes({ reloadKey, asked, active }: { reloadKey: number; asked?:
                 </p>
               ),
             )}
-            <FollowUp key={note.id} title={note.title} summary={note.summary} blocks={note.blocks} />
+            <div className="note-acts">
+              <button type="button" className="followup-btn" onClick={() => setSharing(true)}>
+                <Users size={14} strokeWidth={2} /> Share to team
+              </button>
+              <FollowUp key={note.id} title={note.title} summary={note.summary} blocks={note.blocks} snapshot={snapshotOf(note)} />
+            </div>
+            {sharing && <ShareToTeam what={note.title || 'Untitled'} note={snapshotOf(note)} onClose={() => setSharing(false)} />}
           </div>
         ) : (
           <div className="note-none">

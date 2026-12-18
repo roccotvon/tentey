@@ -1,10 +1,14 @@
-import { ArrowUp, Check, CornerDownRight, FileText, Hash, Link2, Loader2, PenSquare, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, CornerDownRight, FileText, Hash, Link2, Loader2, PenSquare, Plus, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PaneGrip } from '@/components/PaneGrip';
+import { TeamAgents } from '@/components/TeamAgents';
+import { TeamMembers } from '@/components/TeamMembers';
+import { TeamTile } from '@/components/TeamTile';
 import { TentIcon, TentTile } from '@/components/TentMark';
 import {
   addReaction,
+  AGENTS,
   agentName,
   callAgent,
   calledAgent,
@@ -17,6 +21,7 @@ import {
   loadMessages,
   loadReactions,
   markSeen,
+  nameAgents,
   type Message,
   type Person,
   personById,
@@ -33,7 +38,22 @@ import {
 } from '@/lib/chats';
 import type { PaneId } from '@/lib/nav';
 import { loadPrefs } from '@/lib/prefs';
-import { type Team, teamInviteLink, useTeams, whoIsIn } from '@/lib/teams';
+import {
+  type Agent,
+  type Channel,
+  channelNameProblem,
+  cleanChannelName,
+  createChannel,
+  GALLERY,
+  lastChannel,
+  loadAgents,
+  rememberChannel,
+  type Team,
+  teamInviteLink,
+  useChannels,
+  useTeams,
+  whoIsIn,
+} from '@/lib/teams';
 import { Rich } from '@/views/Ask';
 
 import './chats.css';
@@ -128,7 +148,7 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
           </div>
           {teams?.map((t) => (
             <button key={t.id} className={`chat-row ${openTeam?.id === t.id && !composing ? 'on' : ''}`} onClick={() => pickTeam(t.id)}>
-              <span className="team-mono">{t.name.trim()[0]?.toUpperCase() ?? '?'}</span>
+              <TeamTile team={t} />
               <span className="chat-row-text">
                 <span className="chat-row-top">
                   <b>{t.name}</b>
@@ -213,7 +233,7 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
             }}
           />
         ) : openTeam ? (
-          <Conversation key={openTeam.id} dm={{ id: openTeam.id, createdAt: openTeam.createdAt, partner: null, last: null }} team={openTeam} userId={userId} visible={active} onSent={refresh} />
+          <TeamChat key={openTeam.id} team={openTeam} userId={userId} visible={active} onSent={refresh} />
         ) : current ? (
           <Conversation key={current.id} dm={current} userId={userId} visible={active} onSent={refresh} />
         ) : (
@@ -321,7 +341,20 @@ function explain(res: { status: number; code?: string }, who: string): string {
   return `${who} couldn’t answer just now. Try again in a moment.`;
 }
 
-function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Team; userId: string; visible: boolean; onSent: () => void }) {
+type ConvoProps = {
+  dm: Dm;
+  team?: Team;
+  /** In a team: the channel shown (null is General), its agents, and an @name to drop into the box. */
+  channel?: string | null;
+  where?: string;
+  agents?: Agent[];
+  mention?: { slug: string; at: number } | null;
+  userId: string;
+  visible: boolean;
+  onSent: () => void;
+};
+
+function Conversation({ dm, team, channel = null, where, agents, mention, userId, visible, onSent }: ConvoProps) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [hide, setHide] = useState<{ people: Set<string>; messages: Set<string> }>({ people: new Set(), messages: new Set() });
@@ -333,11 +366,26 @@ function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Te
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const partner = dm.partner;
-  const first = team ? team.name : (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0];
+  const first = team ? (where ?? team.name) : (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0];
+  const callable = useMemo<Agent[]>(() => agents ?? GALLERY.filter((a) => AGENTS[a.slug]), [agents]);
+  const [pick, setPick] = useState(0);
+  // Typing @ at the end of the box lists the agents that start with what follows it.
+  const asking = /(?:^|\s)@([a-z0-9-]*)$/i.exec(draft);
+  const suggest = asking ? callable.filter((a) => a.slug.startsWith(asking[1]!.toLowerCase()) || a.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
+  useEffect(() => setPick(0), [asking?.[1]]);
+  const useAgent = (slug: string) => {
+    setDraft((d) => d.replace(/@([a-z0-9-]*)$/i, `@${slug} `));
+    input.current?.focus();
+  };
+  useEffect(() => {
+    if (!mention) return;
+    setDraft((d) => (new RegExp(`@${mention.slug}\\b`, 'i').test(d) ? d : `@${mention.slug} ${d}`));
+    input.current?.focus();
+  }, [mention]);
 
   useEffect(() => {
     let live = true;
-    void loadMessages(dm.id)
+    void loadMessages(dm.id, channel)
       .then((m) => live && setMessages(m))
       .catch(() => live && setMessages([]));
     void loadReactions(dm.id).then((r) => live && setReactions(r));
@@ -350,12 +398,12 @@ function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Te
       update: (m) => setMessages((all) => all?.map((x) => (x.id === m.id ? { ...x, pinned_at: m.pinned_at } : x)) ?? all),
       remove: (id) => setMessages((all) => all?.filter((x) => x.id !== id && x.reply_to !== id) ?? all),
       reactions: () => void loadReactions(dm.id).then((r) => live && setReactions(r)),
-    });
+    }, channel);
     return () => {
       live = false;
       stop();
     };
-  }, [dm.id]);
+  }, [dm.id, channel]);
 
   const shown = useMemo(() => (messages ?? []).filter((m) => !hide.messages.has(m.id) && !(m.author && hide.people.has(m.author))), [messages, hide]);
   const top = shown.filter((m) => !m.reply_to);
@@ -391,14 +439,14 @@ function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Te
   async function submit() {
     const body = draft.trim();
     if (!body) return;
-    const agent = calledAgent(body);
+    const agent = calledAgent(body, callable.map((a) => a.slug));
     const parent = replyTo;
     setDraft('');
     setReplyTo(null);
     setProblem('');
     let id: string;
     try {
-      const saved = await send(dm.id, body, parent?.id ?? null);
+      const saved = await send(dm.id, body, parent?.id ?? null, channel);
       id = saved.id;
       setMessages((all) => (all && !all.some((x) => x.id === saved.id) ? [...all, saved] : all));
       if (parent) setOpenReplies((s) => new Set(s).add(parent.id));
@@ -557,22 +605,7 @@ function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Te
 
   return (
     <div className="convo">
-      {team ? (
-        <header className="convo-head">
-          <span className="team-mono" style={{ width: 34, height: 34 }}>
-            {team.name.trim()[0]?.toUpperCase() ?? '?'}
-          </span>
-          <span>
-            <b>{team.name}</b>
-            <small>{whoIsIn(team, userId)}</small>
-          </span>
-          <span className="team-chan">
-            <Hash size={12} strokeWidth={2.2} />
-            general
-          </span>
-          <InviteButton teamId={team.id} />
-        </header>
-      ) : (
+      {team ? null : (
         <header className="convo-head">
           <Monogram text={partner?.name || partner?.username || '?'} size={34} />
           <span>
@@ -589,7 +622,9 @@ function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Te
         ) : !top.length ? (
           <p className="convo-empty">
             {team
-              ? `This is the start of ${team.name}. Invite people with the link up top, share notes from your meetings, and type @tentey or @recap to bring in an agent.`
+              ? channel
+                ? `This is the start of ${where}. Everyone in ${team.name} can see it. Type @ to bring in an agent.`
+                : `This is the start of ${team.name}. Invite people with the link up top, share notes from your meetings, and type @ to bring in an agent.`
               : 'Say hi. Tentey is here too: type @tentey to ask it anything, set up a time, or write something up for you both.'}
           </p>
         ) : (
@@ -618,6 +653,27 @@ function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Te
             </button>
           </div>
         )}
+        {suggest.length > 0 && (
+          <div className="mention-list" role="listbox" aria-label="Agents">
+            {suggest.map((a, i) => (
+              <button
+                key={a.slug}
+                role="option"
+                aria-selected={i === pick}
+                className={`mention ${i === pick ? 'on' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  useAgent(a.slug);
+                }}
+                onMouseEnter={() => setPick(i)}
+              >
+                <span className="mention-mark">{a.custom ? a.name[0]?.toUpperCase() : <TentIcon size={12} />}</span>
+                <b>@{a.slug}</b>
+                <span>{a.description || a.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="composer chat-composer">
           <button
             className="composer-tent"
@@ -636,13 +692,25 @@ function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Te
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (suggest.length) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : suggest.length - 1)) % suggest.length);
+                  return;
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  useAgent(suggest[pick]!.slug);
+                  return;
+                }
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void submit();
               }
               if (e.key === 'Escape' && replyTo) setReplyTo(null);
             }}
-            placeholder={replyTo ? 'Reply, or @tentey' : `Message ${first}, or @tentey`}
+            placeholder={replyTo ? 'Reply, or @ an agent' : `Message ${first}, or type @ for an agent`}
           />
           <button className="send" onClick={() => void submit()} disabled={!draft.trim()} aria-label="Send">
             <ArrowUp size={16} />
@@ -672,5 +740,160 @@ function InviteButton({ teamId }: { teamId: string }) {
       {state === 'copied' ? <Check size={14} /> : state === 'busy' ? <Loader2 size={14} className="spin" /> : <Link2 size={14} />}
       {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Couldn’t copy' : 'Invite people'}
     </button>
+  );
+}
+
+/* ---------- A team: its header, channels and agents, then the chat ---------- */
+
+function TeamChat({ team, userId, visible, onSent }: { team: Team; userId: string; visible: boolean; onSent: () => void }) {
+  const { channels, add: addChannel } = useChannels(team.id);
+  const [channel, setChannel] = useState<string | null>(() => lastChannel(team.id));
+  const [adding, setAdding] = useState(false);
+  const [agents, setAgents] = useState<Agent[]>(GALLERY);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [mention, setMention] = useState<{ slug: string; at: number } | null>(null);
+
+  const reloadAgents = useCallback(() => {
+    void loadAgents(team.id)
+      .then((a) => {
+        nameAgents(a);
+        setAgents(a);
+      })
+      .catch(() => {});
+  }, [team.id]);
+  useEffect(reloadAgents, [reloadAgents]);
+
+  // A channel deleted on another device takes you back to General.
+  const current: Channel | null = channel ? (channels.find((c) => c.id === channel) ?? null) : null;
+  useEffect(() => {
+    if (channel && channels.length && !current) setChannel(null);
+  }, [channel, channels, current]);
+
+  const go = (id: string | null) => {
+    setChannel(id);
+    rememberChannel(team.id, id);
+  };
+
+  return (
+    <div className="team-chat">
+      <header className="convo-head team-head">
+        <button className="team-who" onClick={() => setMembersOpen(true)} title="See who’s in the team">
+          <TeamTile team={team} size={34} />
+          <span>
+            <b>{team.name}</b>
+            <small>{whoIsIn(team, userId)}</small>
+          </span>
+        </button>
+        <div className="team-head-actions">
+          <button className="head-btn" onClick={() => setMembersOpen(true)} title="Who’s in the team">
+            <UsersRound size={14} />
+            {team.members.length}
+          </button>
+          <button className="head-btn" onClick={() => setAgentsOpen(true)} title="This team’s agents">
+            <Sparkles size={14} />
+            Agents
+          </button>
+          <InviteButton teamId={team.id} />
+        </div>
+      </header>
+      <nav className="chan-bar" aria-label="Channels">
+        <button className={`chan ${channel === null ? 'on' : ''}`} onClick={() => go(null)}>
+          <Hash size={12} strokeWidth={2.2} />
+          general
+        </button>
+        {channels.map((c) => (
+          <button key={c.id} className={`chan ${channel === c.id ? 'on' : ''}`} onClick={() => go(c.id)}>
+            <Hash size={12} strokeWidth={2.2} />
+            {c.name}
+          </button>
+        ))}
+        {adding ? (
+          <NewChannel
+            teamId={team.id}
+            existing={channels}
+            onDone={(c) => {
+              setAdding(false);
+              if (c) {
+                addChannel(c);
+                go(c.id);
+              }
+            }}
+          />
+        ) : (
+          <button className="chan add" onClick={() => setAdding(true)} title="New channel">
+            <Plus size={13} strokeWidth={2.2} />
+            Channel
+          </button>
+        )}
+      </nav>
+      <Conversation
+        key={channel ?? 'general'}
+        dm={{ id: team.id, createdAt: team.createdAt, partner: null, last: null }}
+        team={team}
+        channel={channel}
+        where={current ? `#${current.name}` : team.name}
+        agents={agents}
+        mention={mention}
+        userId={userId}
+        visible={visible}
+        onSent={onSent}
+      />
+      {membersOpen && <TeamMembers team={team} userId={userId} onClose={() => setMembersOpen(false)} />}
+      {agentsOpen && (
+        <TeamAgents
+          team={team}
+          agents={agents}
+          onClose={() => setAgentsOpen(false)}
+          onMade={reloadAgents}
+          onUse={(slug) => {
+            setAgentsOpen(false);
+            setMention({ slug, at: Date.now() });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Name a channel right in the bar: Enter makes it, Escape or clicking away cancels. */
+function NewChannel({ teamId, existing, onDone }: { teamId: string; existing: Channel[]; onDone: (c: Channel | null) => void }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const clean = cleanChannelName(name);
+  async function make() {
+    const p = channelNameProblem(clean, existing);
+    if (p) return setProblem(p);
+    setBusy(true);
+    try {
+      onDone(await createChannel(teamId, clean, existing));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Couldn’t make the channel.');
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="chan-new">
+      <Hash size={12} strokeWidth={2.2} />
+      <input
+        autoFocus
+        placeholder="new-channel"
+        value={name}
+        maxLength={44}
+        disabled={busy}
+        onChange={(e) => {
+          setName(e.target.value);
+          setProblem('');
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') void make();
+          if (e.key === 'Escape') onDone(null);
+        }}
+        onBlur={() => !name.trim() && !busy && onDone(null)}
+      />
+      {busy ? <Loader2 size={13} className="spin" /> : clean && <kbd className="kbd">Enter</kbd>}
+      {problem && <span className="chan-problem">{problem}</span>}
+    </span>
   );
 }

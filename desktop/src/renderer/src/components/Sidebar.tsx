@@ -3,6 +3,7 @@ import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { TentTile } from '@/components/TentMark';
 import { clock, useNotetaker, useTicker } from '@/lib/notetaker';
+import { TeamTile } from '@/components/TeamTile';
 import { PANES, type PaneId } from '@/lib/nav';
 import { MOD } from '@/lib/platform';
 import { useTeams } from '@/lib/teams';
@@ -97,7 +98,7 @@ export function Sidebar({ pane, onPick, onSearch, name, handle, team, onTeam, on
         <div className="side-team-list">
           {teams?.map((t) => (
             <button key={t.id} className={`side-team ${pane === 'chats' && team === t.id ? 'on' : ''}`} onClick={() => onTeam(t.id)} title={t.name}>
-              <i>{t.name.trim()[0]?.toUpperCase() ?? '?'}</i>
+              <TeamTile team={t} className="side-tile" />
               <span>{t.name}</span>
             </button>
           ))}

@@ -1,6 +1,7 @@
 import { CornerDownLeft, FileText, Keyboard, LogOut, Mic, NotebookPen, PenLine, Search, Sheet as SheetIcon, Square, UserRound, UsersRound } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
+import { TeamTile } from '@/components/TeamTile';
 import { HINT, keyText } from '@/lib/commands';
 import { docTitle, listDocs, type DocMeta } from '@/lib/docs';
 import { PANES, type PaneId } from '@/lib/nav';
@@ -85,7 +86,7 @@ export function SearchPalette({
     const places: Item[] = [
       ...PANES.map(({ id, label, icon: Icon }) => ({ id, label, words: 'go open', icon: <Icon size={15} />, section: 'Go to', hint: HINT[id], run: () => onGo(id) })),
       { id: 'account', label: 'Account', words: 'settings profile', icon: <UserRound size={15} />, section: 'Go to', run: () => onGo('account') },
-      ...(teams ?? []).map((tm) => ({ id: `team:${tm.id}`, label: tm.name, sub: 'Team', words: 'team chat group', icon: <span className="palette-team">{tm.name.trim()[0]?.toUpperCase()}</span>, section: 'Go to', run: () => onOpenTeam(tm.id) })),
+      ...(teams ?? []).map((tm) => ({ id: `team:${tm.id}`, label: tm.name, sub: 'Team', words: 'team chat group', icon: <TeamTile team={tm} className="palette-team" />, section: 'Go to', run: () => onOpenTeam(tm.id) })),
     ];
     const noteItems: Item[] = notes.map((n) => ({
       id: `note:${n.id}`,

@@ -1,8 +1,10 @@
-import { Mail } from 'lucide-react';
+import { Mail, Users } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button } from '@/components/Button';
+import { ShareToTeam } from '@/components/ShareToTeam';
 import { connectGoogle, refreshConnections, useConnections } from '@/lib/connections';
+import type { Snapshot } from '@/lib/teams';
 
 type Block = { type: string; text: string; done?: boolean };
 const plain = (s: string) => s.replace(/\*\*/g, '');
@@ -25,8 +27,9 @@ function draft(title: string, summary: string | undefined, blocks: Block[] = [])
 }
 
 /** "Email follow-up" on a note: writes the draft and sends it from your own Gmail. */
-export function FollowUp({ title, summary, blocks }: { title: string; summary?: string; blocks?: Block[] }) {
+export function FollowUp({ title, summary, blocks, snapshot }: { title: string; summary?: string; blocks?: Block[]; snapshot?: Snapshot }) {
   const [open, setOpen] = useState(false);
+  const [toTeam, setToTeam] = useState(false);
   const from = useConnections().gmail.email;
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
@@ -81,6 +84,9 @@ export function FollowUp({ title, summary, blocks }: { title: string; summary?: 
         <Button kind="quiet" onClick={() => setOpen(false)}>
           Cancel
         </Button>
+        <button type="button" className="followup-btn team" onClick={() => setToTeam(true)} title="Post this follow-up in a team’s chat, so everyone in it gets it">
+          <Users size={14} strokeWidth={2} /> Send to a team
+        </button>
         {from ? (
           <Button kind="primary" busy={busy} disabled={!to.trim()} onClick={() => void send()}>
             Send
@@ -91,6 +97,16 @@ export function FollowUp({ title, summary, blocks }: { title: string; summary?: 
           </Button>
         )}
       </div>
+      {toTeam && (
+        <ShareToTeam
+          title="Send follow-up to a team"
+          what={title || 'Untitled'}
+          note={snapshot ?? null}
+          body={body}
+          onClose={() => setToTeam(false)}
+          onShared={(t) => window.tentey.notify('Follow-up sent', `Posted in ${t.name}.`)}
+        />
+      )}
     </div>
   );
 }

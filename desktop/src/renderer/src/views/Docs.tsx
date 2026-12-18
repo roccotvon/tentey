@@ -1,6 +1,7 @@
 import './docs.css';
 
-import { Download, FileText, FileUp, Keyboard, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet as SheetIcon, Trash2 } from 'lucide-react';
+import { Download, FileText, FileUp, Keyboard, PanelLeftClose, PanelLeftOpen, Plus, Search, Sheet as SheetIcon, Trash2, Users } from 'lucide-react';
+import { ShareToTeam } from '@/components/ShareToTeam';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { DocAi } from '@/components/DocAi';
@@ -11,7 +12,7 @@ import { Shortcuts } from '@/components/Shortcuts';
 import { TentIcon } from '@/components/TentMark';
 import { typing, useCommands } from '@/lib/commands';
 import { docTitle, flushSaves, getDoc, inlineText, listDocs, newPage, newSheet, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
-import { FILE_SAVED, fileOf, type FileFormat } from '@/lib/docFiles';
+import { docSnapshot, FILE_SAVED, fileOf, type FileFormat } from '@/lib/docFiles';
 import { Presence } from '@/lib/motion';
 import { sheetsFromImport } from '@/lib/sheetFormat';
 
@@ -30,6 +31,7 @@ export function Docs({ active }: { active: boolean }) {
   const [q, setQ] = useState('');
   const [hidden, setHidden] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [note, setNote] = useState('');
   const [ai, setAi] = useState(false);
   const [keys, setKeys] = useState(false);
@@ -265,6 +267,20 @@ export function Docs({ active }: { active: boolean }) {
               </button>
               <Presence show={exporting}>
                 <div className="export-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExporting(false);
+                      flushSaves();
+                      setSharing(true);
+                    }}
+                  >
+                    <b>
+                      <Users size={13} strokeWidth={2} /> Share to a team
+                    </b>
+                    <span>Posts it in a team chat, on every device</span>
+                  </button>
                   {doc.kind === 'sheet' ? (
                     <>
                       <button type="button" role="menuitem" onClick={() => void exportAs('xlsx')}>
@@ -294,6 +310,7 @@ export function Docs({ active }: { active: boolean }) {
                   )}
                 </div>
               </Presence>
+              {sharing && <ShareToTeam what={docTitle(doc)} note={docSnapshot(doc)} onClose={() => setSharing(false)} />}
             </div>
           )}
         </div>

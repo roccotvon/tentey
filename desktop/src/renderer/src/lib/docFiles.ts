@@ -28,3 +28,27 @@ export function payloadFor(doc: Doc, format: FileFormat): unknown {
 
 /** A doc as something main can turn into a file (to save or to attach). */
 export const fileOf = (doc: Doc, format: FileFormat) => ({ format, name: docTitle(doc), payload: payloadFor(doc, format) });
+
+/** A doc as a note card for a team chat (the phone opens it like a shared note): a page keeps its headings, lists and to-dos; a sheet sends its rows. */
+export function docSnapshot(doc: Doc): import('@/lib/teams').Snapshot {
+  const text = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+  let blocks: { type: string; text: string; done?: boolean }[] = [];
+  if (doc.kind === 'sheet') {
+    const csv = String(sheetExport(doc).csv ?? '');
+    blocks = csv
+      .split(/\r?\n/)
+      .filter((l) => l.replace(/,/g, '').trim())
+      .slice(0, 200)
+      .map((l) => ({ type: 'p', text: l.split(',').map((c) => c.replace(/^"|"$/g, '').trim()).filter(Boolean).join('  ·  ') }));
+  } else {
+    for (const b of doc.blocks) {
+      if (b.type === 'divider' || b.type === 'image' || b.type === 'table') continue;
+      const t = text(b.text);
+      if (!t) continue;
+      const type = /^h[123]$/.test(b.type) ? 'h' : b.type === 'li' || b.type === 'ol' ? 'li' : b.type === 'todo' ? 'todo' : 'p';
+      blocks.push({ type, text: t, ...(b.type === 'todo' && b.done ? { done: true } : {}) });
+    }
+  }
+  const first = blocks.find((b) => b.type === 'p')?.text ?? '';
+  return { id: `doc-${doc.id}`, title: docTitle(doc), summary: first.slice(0, 280), kind: 'other', startedAt: doc.updatedAt, blocks };
+}
