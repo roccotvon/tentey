@@ -5,7 +5,7 @@
 
 export const DOWNLOADS = {
   iphone: { live: false, url: 'https://apps.apple.com/app/id6847431534', label: 'Download on the App Store' },
-  windows: { live: false, url: 'https://github.com/roccotvon/tentey/releases/latest/download/Tentey-Setup.exe', label: 'Download for Windows' },
+  windows: { live: true, url: 'https://github.com/roccotvon/tentey/releases/latest/download/Tentey-Setup.exe', label: 'Download for Windows' },
   /** No Mac build yet: Macs are pointed at the iPhone app and told the Mac app is coming. */
   mac: { live: false, url: '', label: 'Download for Mac' },
 } as const;

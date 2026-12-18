@@ -13,7 +13,7 @@
   var D = {
     iphone: { live: false, url: 'https://apps.apple.com/app/id6847431534', label: 'Download on the App Store' },
     beta: { url: 'mailto:roccos@provarion.ai?subject=Tentey%20beta', label: 'Join the iPhone beta' },
-    windows: { live: false, url: 'https://github.com/roccotvon/tentey/releases/latest/download/Tentey-Setup.exe', label: 'Download for Windows' },
+    windows: { live: true, url: 'https://github.com/roccotvon/tentey/releases/latest/download/Tentey-Setup.exe', label: 'Download for Windows' },
   };
   var ua = navigator.userAgent;
   var ipad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
