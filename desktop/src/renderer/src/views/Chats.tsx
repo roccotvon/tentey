@@ -56,6 +56,7 @@ import {
   useTeams,
   whoIsIn,
 } from '@/lib/teams';
+import { TaskCard } from '@/components/TaskCard';
 import { Rich } from '@/views/Ask';
 
 import './chats.css';
@@ -589,6 +590,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               </span>
             </div>
           )}
+          {m.card?.type === 'tasks' && <TaskCard messageId={m.id} card={m.card} me={userId} from={who} checked={Boolean(pills?.get('✅')?.some((r) => r.user_id === userId))} />}
           {pills && pills.size > 0 && (
             <div className="msg-pills">
               {[...pills].map(([emoji, rs]) => {

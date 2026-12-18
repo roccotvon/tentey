@@ -11,6 +11,8 @@ import { supabase } from '@/lib/supabase';
 export type Person = { id: string; username: string; name: string | null };
 export type SharedNote = { id?: string; title?: string; summary?: string; kind?: string; startedAt?: string };
 export type EventCard = { type: 'event'; title: string; start: string; end?: string; location?: string };
+/** Tasks an agent handed one person with their briefing, for them to accept into their to-dos. */
+export type TasksCard = { type: 'tasks'; for: string; title: string; items: { title: string; due?: string }[] };
 export type Message = {
   id: string;
   team_id: string;
@@ -22,7 +24,7 @@ export type Message = {
   pinned_at: string | null;
   reply_to: string | null;
   channel_id: string | null;
-  card: EventCard | null;
+  card: EventCard | TasksCard | null;
   /** Photos and PDFs sent with it. Missing before the attachments upgrade. */
   attachments?: Attachment[] | null;
 };
