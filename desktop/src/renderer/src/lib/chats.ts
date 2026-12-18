@@ -5,9 +5,11 @@
  */
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
+import { noPhotoColumn, profileCols } from '@/lib/account';
 import { supabase } from '@/lib/supabase';
 
-export type Person = { id: string; username: string; name: string | null };
+/** `photo` is their picture (a small JPEG data URI), or null for initials. */
+export type Person = { id: string; username: string; name: string | null; photo?: string | null };
 export type SharedNote = { id?: string; title?: string; summary?: string; kind?: string; startedAt?: string };
 export type EventCard = { type: 'event'; title: string; start: string; end?: string; location?: string };
 export type Message = {
@@ -58,22 +60,28 @@ export function calledAgent(body: string, extra: string[] = []): string | null {
 
 const people = new Map<string, Person>();
 export const personById = (id: string | null) => (id ? (people.get(id) ?? null) : null);
+/** Puts someone in the people seen so far: your own new picture, say, so chats show it at once. */
+export const knowPerson = (p: Person) => void people.set(p.id, p);
 export const displayName = (p: Person | null) => p?.name?.trim() || (p?.username ? `@${p.username}` : 'Someone');
 
 export async function profilesById(ids: string[]): Promise<void> {
   const missing = [...new Set(ids.filter((id) => id && !people.has(id)))];
   if (!missing.length) return;
-  const { data } = await supabase.from('profiles').select('id, username, name').in('id', missing);
-  for (const p of (data ?? []) as Person[]) people.set(p.id, p);
+  const query = () => supabase.from('profiles').select(profileCols()).in('id', missing);
+  let { data, error } = await query();
+  if (noPhotoColumn(error)) ({ data } = await query());
+  for (const p of (data ?? []) as unknown as Person[]) people.set(p.id, p);
 }
 
 /** People on Tentey by the start of their @username (two letters at least), never you. */
 export async function findPeople(query: string, me: string): Promise<Person[]> {
   const q = query.trim().toLowerCase().replace(/^@/, '').replace(/[%_]/g, '');
   if (q.length < 2) return [];
-  const { data, error } = await supabase.from('profiles').select('id, username, name').ilike('username', `${q}%`).limit(8);
+  const search = () => supabase.from('profiles').select(profileCols()).ilike('username', `${q}%`).limit(8);
+  let { data, error } = await search();
+  if (noPhotoColumn(error)) ({ data, error } = await search());
   if (error) throw error;
-  const found = ((data ?? []) as Person[]).filter((p) => p.id !== me);
+  const found = ((data ?? []) as unknown as Person[]).filter((p) => p.id !== me);
   for (const p of found) people.set(p.id, p);
   return found;
 }

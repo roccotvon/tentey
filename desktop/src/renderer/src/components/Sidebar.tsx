@@ -1,6 +1,7 @@
 import { Plus, Search } from 'lucide-react';
 import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 
+import { PersonMark } from '@/components/PersonMark';
 import { TentTile } from '@/components/TentMark';
 import { clock, useNotetaker, useTicker } from '@/lib/notetaker';
 import { TeamTile } from '@/components/TeamTile';
@@ -14,6 +15,8 @@ type Props = {
   onSearch: () => void;
   name: string;
   handle: string;
+  /** Your profile picture, if you've chosen one. */
+  photo?: string | null;
   /** The team whose chat is open in Chats, if any. */
   team: string | null;
   onTeam: (id: string) => void;
@@ -62,7 +65,7 @@ function Grip() {
   return <div className={`side-grip ${on ? 'on' : ''}`} role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize. Double-click to reset." onPointerDown={down} onDoubleClick={reset} />;
 }
 
-export function Sidebar({ pane, onPick, onSearch, name, handle, team, onTeam, onNewTeam }: Props) {
+export function Sidebar({ pane, onPick, onSearch, name, handle, photo, team, onTeam, onNewTeam }: Props) {
   const nt = useNotetaker();
   const { teams } = useTeams();
   const now = useTicker(nt.phase === 'recording');
@@ -136,7 +139,7 @@ export function Sidebar({ pane, onPick, onSearch, name, handle, team, onTeam, on
         </button>
       )}
       <button className={`me ${pane === 'account' ? 'on' : ''}`} onClick={() => onPick('account')} aria-label="Account">
-        <span className="avatar">{(name || handle || '?').trim()[0]?.toUpperCase()}</span>
+        <PersonMark className="avatar" photo={photo} fallback={(name || handle || '?').trim()[0]?.toUpperCase()} />
         <span className="who">
           <b>{name || handle}</b>
           <span>{handle}</span>

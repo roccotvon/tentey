@@ -227,7 +227,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <Sidebar pane={view} onPick={go} onSearch={() => setSearching(true)} name={name} handle={handle} team={team} onTeam={openTeam} onNewTeam={newTeam} />
+      <Sidebar pane={view} onPick={go} onSearch={() => setSearching(true)} name={name} handle={handle} photo={profile?.photo} team={team} onTeam={openTeam} onNewTeam={newTeam} />
       <main className="main">
         <div className="main-top drag" />
         {PANES.map(({ id }) => (
@@ -250,7 +250,7 @@ export function App() {
           </section>
         ))}
         <section className={`pane fade ${view === 'account' ? '' : 'off'}`} aria-hidden={view !== 'account'}>
-          <Account userId={userId!} name={name} handle={profile?.username ? `@${profile.username}` : ''} email={email} onSignOut={leave} />
+          <Account userId={userId!} name={name} handle={profile?.username ? `@${profile.username}` : ''} email={email} photo={profile?.photo ?? null} onProfile={setProfile} onSignOut={leave} />
         </section>
       </main>
       <SearchPalette open={searching} recording={recording} onClose={() => setSearching(false)} onGo={go} onRun={run} onOpenNote={openNote} onOpenDoc={openDoc} onOpenTeam={openTeam} onSignOut={leave} />

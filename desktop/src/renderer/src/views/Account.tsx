@@ -1,10 +1,14 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/Button';
 import { GoogleConnections } from '@/components/GoogleConnections';
 import { getWidth, READ, READ_PRESETS, setWidth } from '@/components/PaneGrip';
+import { PersonMark } from '@/components/PersonMark';
 import { ShareChoice } from '@/components/ShareChoice';
+import { setMyPhoto, type Profile } from '@/lib/account';
+import { knowPerson } from '@/lib/chats';
 import { savePrefs, usePrefs } from '@/lib/prefs';
+import { shrinkPhoto } from '@/lib/teams';
 
 /** How wide text runs in notes, pages and Ask: a few sizes here, or drag the edge of the text anywhere. */
 function TextWidth() {
@@ -27,8 +31,71 @@ function TextWidth() {
   );
 }
 
+/** Your picture: choose one (made a square 256 px JPEG, as the iPhone does) or remove it. Shows on every device. */
+function ProfilePhoto({ name, photo, onProfile }: { name: string; photo: string | null; onProfile: (p: Profile) => void }) {
+  const pick = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  async function change(next: () => Promise<string | null>) {
+    setBusy(true);
+    setProblem('');
+    try {
+      const p = await setMyPhoto(await next());
+      knowPerson(p);
+      onProfile(p);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Couldn’t change your picture.');
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="row">
+      <PersonMark className="avatar profile-photo" photo={photo} fallback={(name || '?').replace(/^@/, '').trim()[0]?.toUpperCase()} />
+      <div className="label">
+        <b>Photo</b>
+        <span className={problem ? 'error' : undefined}>{problem || 'Shows next to your name in chats and teams, here and on your iPhone.'}</span>
+      </div>
+      {photo && (
+        <Button kind="quiet" disabled={busy} onClick={() => void change(async () => null)}>
+          Remove
+        </Button>
+      )}
+      <Button kind="secondary" busy={busy} onClick={() => pick.current?.click()}>
+        {photo ? 'Change' : 'Choose a photo'}
+      </Button>
+      <input
+        ref={pick}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void change(() => shrinkPhoto(file));
+        }}
+      />
+    </div>
+  );
+}
+
 /** Who you're signed in as, the AI answer from setup, and signing out. */
-export function Account({ userId, name, handle, email, onSignOut }: { userId: string; name: string; handle: string; email: string; onSignOut: () => void }) {
+export function Account({
+  userId,
+  name,
+  handle,
+  email,
+  photo,
+  onProfile,
+  onSignOut,
+}: {
+  userId: string;
+  name: string;
+  handle: string;
+  email: string;
+  photo: string | null;
+  onProfile: (p: Profile) => void;
+  onSignOut: () => void;
+}) {
   const ai = usePrefs(userId).aiConsent === true;
   const toggle = () => savePrefs(userId, { aiConsent: !ai });
   const [nt, setNt] = useState<{ autoNotes: boolean; autoStart: boolean; openAtLogin: boolean } | null>(null);
@@ -44,6 +111,7 @@ export function Account({ userId, name, handle, email, onSignOut }: { userId: st
 
       <p className="group-label">Profile</p>
       <div className="group">
+        <ProfilePhoto name={name || handle} photo={photo} onProfile={onProfile} />
         <div className="row">
           <div className="label">
             <b>Name</b>
