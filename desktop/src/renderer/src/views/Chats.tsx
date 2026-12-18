@@ -2,6 +2,7 @@ import { ArrowUp, Bell, BellOff, CalendarDays, Check, CircleCheck, CornerDownRig
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PaneGrip } from '@/components/PaneGrip';
+import { PersonMark } from '@/components/PersonMark';
 import { TeamAgents } from '@/components/TeamAgents';
 import { TeamMembers } from '@/components/TeamMembers';
 import { TeamTile } from '@/components/TeamTile';
@@ -79,12 +80,9 @@ const initials = (s: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join('') || '?';
 
-function Monogram({ text, size = 40 }: { text: string; size?: number }) {
-  return (
-    <span className="mono" style={{ width: size, height: size, fontSize: size * 0.36 }}>
-      {initials(text)}
-    </span>
-  );
+/** A person's picture, or their initials when they have none. */
+function Monogram({ text, photo, size = 40 }: { text: string; photo?: string | null; size?: number }) {
+  return <PersonMark className="mono" photo={photo} fallback={initials(text)} style={{ width: size, height: size, fontSize: size * 0.36 }} />;
 }
 
 /** A chat's unread, at the row's end: a number for things for you, a dot for the rest. Muted chats only go bold. */
@@ -263,7 +261,7 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
             const muted = levelFor(d.id) === 'none';
             return (
               <button key={d.id} className={`chat-row ${d.id === open && !composing && !openTeam ? 'on' : ''} ${c.unread ? 'new' : ''} ${muted ? 'muted' : ''}`} onClick={() => pick(d.id)}>
-                <Monogram text={d.partner?.name || d.partner?.username || '?'} />
+                <Monogram text={d.partner?.name || d.partner?.username || '?'} photo={d.partner?.photo} />
                 <span className="chat-row-text">
                   <span className="chat-row-top">
                     <b>{name}</b>
@@ -524,7 +522,7 @@ function NewMessage({ userId, canMessage, onCancel, onOpen }: { userId: string; 
           <div className="chat-found">
             {found?.map((p) => (
               <button key={p.id} className="chat-row" onClick={() => void open(p)} disabled={!!busy}>
-                <Monogram text={p.name || p.username} />
+                <Monogram text={p.name || p.username} photo={p.photo} />
                 <span className="chat-row-text">
                   <span className="chat-row-top">
                     <b>{p.name?.trim() || `@${p.username}`}</b>
@@ -779,7 +777,8 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
 
   function bubble(m: Message, prev: Message | undefined, nested = false) {
     const mine = m.author === userId;
-    const who = m.agent ? agentName(m.agent) : mine ? 'You' : displayName(personById(m.author));
+    const author = m.agent || mine ? null : personById(m.author);
+    const who = m.agent ? agentName(m.agent) : mine ? 'You' : displayName(author);
     const gap = !prev || prev.author !== m.author || prev.agent !== m.agent || Date.parse(m.created_at) - Date.parse(prev.created_at) > 10 * 60_000;
     const pills = byMessage.get(m.id);
     const replies = nested ? [] : (repliesOf.get(m.id) ?? []);
@@ -790,6 +789,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
           {gap && (
             <div className="msg-by">
               {m.agent && <TentIcon size={13} />}
+              {!m.agent && !mine && <Monogram text={who} photo={author?.photo} size={18} />}
               <b>{who}</b>
               {m.agent && <span className="tag">agent</span>}
               <span>{clockTime(m.created_at)}</span>
@@ -907,7 +907,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
     <div className="convo">
       {team ? null : (
         <header className="convo-head">
-          <Monogram text={partner?.name || partner?.username || '?'} size={34} />
+          <Monogram text={partner?.name || partner?.username || '?'} photo={partner?.photo} size={34} />
           <span>
             <b>{displayName(partner)}</b>
             {partner?.username && <small>@{partner.username}</small>}

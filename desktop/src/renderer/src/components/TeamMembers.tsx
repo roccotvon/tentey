@@ -1,6 +1,7 @@
 import { Camera, Check, Link2, Loader2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { PersonMark } from '@/components/PersonMark';
 import { TeamSheet } from '@/components/TeamSheet';
 import { TeamTile } from '@/components/TeamTile';
 import { displayName, personById } from '@/lib/chats';
@@ -110,7 +111,7 @@ export function TeamMembers({ team, userId, onClose }: { team: Team; userId: str
           const name = displayName(p);
           return (
             <div key={id} className="member">
-              <span className="member-mark">{name.replace(/^@/, '')[0]?.toUpperCase() ?? '?'}</span>
+              <PersonMark className="member-mark" photo={p?.photo} fallback={name.replace(/^@/, '')[0]?.toUpperCase() ?? '?'} />
               <span className="member-text">
                 <b>
                   <span className="member-name">{name}</span>

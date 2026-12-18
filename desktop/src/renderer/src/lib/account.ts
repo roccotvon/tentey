@@ -5,7 +5,8 @@ import { supabase } from './supabase';
  * app (src/services/social.ts), so a username or team made here is the same one there.
  */
 
-export type Profile = { id: string; username: string; name: string | null };
+/** `photo` is a small square JPEG data URI (shrinkPhoto in lib/teams.ts), or null for the letter. */
+export type Profile = { id: string; username: string; name: string | null; photo?: string | null };
 export type InvitePreview = { id: string; name: string; members: number };
 
 export const USERNAME = /^[a-z0-9_.]{3,20}$/;
@@ -39,9 +40,22 @@ export function cachedProfile(userId: string): Profile | null {
 }
 const remember = (p: Profile | null) => p && localStorage.setItem(`tentey.profile.${p.id}`, JSON.stringify(p));
 
+// Profile pictures need the `photo` column (supabase/upgrades/20261224_profile_photos.sql). Until the
+// database has it, profiles load and save without pictures instead of failing.
+let photos = true;
+export const profileCols = (): string => (photos ? 'id, username, name, photo' : 'id, username, name');
+/** True (once) when `error` says the database has no photo column yet: ask again without it. */
+export function noPhotoColumn(error: { message?: string } | null | undefined): boolean {
+  if (!error || !photos || !/photo/i.test(error.message ?? '')) return false;
+  photos = false;
+  return true;
+}
+
 export async function myProfile(): Promise<Profile | null> {
   const id = await me();
-  const { data, error } = await supabase.from('profiles').select('id, username, name').eq('id', id).maybeSingle();
+  const query = () => supabase.from('profiles').select(profileCols()).eq('id', id).maybeSingle<Profile>();
+  let { data, error } = await query();
+  if (noPhotoColumn(error)) ({ data, error } = await query());
   if (error) fail(error, 'Couldn’t load your profile.');
   remember(data);
   return data;
@@ -69,11 +83,27 @@ export async function saveProfile(username: string, name: string): Promise<Profi
   const id = await me();
   const u = cleanUsername(username);
   if (!USERNAME.test(u)) throw new Error('Use 3 to 20 letters, numbers, dots or underscores.');
-  const { data, error } = await supabase.from('profiles').upsert({ id, username: u, name: name.trim() }).select('id, username, name').single();
+  const save = () => supabase.from('profiles').upsert({ id, username: u, name: name.trim() }).select(profileCols()).single<Profile>();
+  let { data, error } = await save();
+  if (noPhotoColumn(error)) ({ data, error } = await save());
   if (error || !data) {
     if (/duplicate|unique/i.test(error?.message ?? '')) throw new Error('That username was just taken. Try another.');
     return fail(error, 'Couldn’t save your username.');
   }
+  remember(data);
+  return data;
+}
+
+/** Your new profile picture (from shrinkPhoto), or null for the letter. Shows on every device. */
+export async function setMyPhoto(photo: string | null): Promise<Profile> {
+  const id = await me();
+  const off = new Error('Profile pictures aren’t switched on for Tentey yet.');
+  if (!photos) throw off;
+  const { data, error } = await supabase.from('profiles').update({ photo }).eq('id', id).select(profileCols()).maybeSingle<Profile>();
+  if (noPhotoColumn(error)) throw off;
+  if (error) fail(error, 'Couldn’t change your picture.');
+  // No row yet: the profile is made when you choose a username.
+  if (!data) throw new Error('Choose a username first.');
   remember(data);
   return data;
 }
