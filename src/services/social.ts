@@ -36,6 +36,9 @@ export type SharedNote = Pick<Note, 'id' | 'title' | 'summary' | 'kind' | 'start
   /** Written by Tentey from two teammates' recordings of the same meeting. */
   merged?: boolean;
   mergedFrom?: string[];
+  /** The live team doc this card opens (newer apps); older apps show the snapshot. */
+  doc?: string;
+  docKind?: 'page' | 'sheet';
 };
 export type TeamMessage = {
   id: string;
@@ -709,8 +712,8 @@ export async function deleteMessage(id: string, files?: Attachment[] | null): Pr
  * Posts to a channel (`channelId`; none is General) or, with replyTo, under a message (where it
  * takes that message's channel), and returns the new message's id.
  */
-export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null, files?: Attachment[]): Promise<string> {
-  const snapshot: SharedNote | null = note ? snapshotOf(note) : null;
+export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null, files?: Attachment[], live?: Pick<SharedNote, 'doc' | 'docKind'>): Promise<string> {
+  const snapshot: SharedNote | null = note ? { ...snapshotOf(note), ...live } : null;
   const row = {
     team_id: teamId,
     body: body.trim(),

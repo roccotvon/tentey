@@ -9,6 +9,7 @@ import { noteAsText } from '@/domain/blocks';
 import { useAuth } from '@/services/auth';
 import { confirm } from '@/lib/dialog';
 import { dmPartners, existingNoteLink, loadTeams, noteLink, postMessage, stopNoteLink, useTeams } from '@/services/social';
+import { liveDocFor } from '@/services/liveDocs';
 import { useNotes } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { toast } from '@/state/ui';
@@ -42,7 +43,7 @@ export default function ShareNote() {
   const send = async (teamId: string, name: string) => {
     setSending(teamId);
     try {
-      await postMessage(teamId, '', note);
+      await postMessage(teamId, '', note, undefined, null, undefined, await liveDocFor(teamId, note));
       toast(`Shared with ${name}`);
       router.back();
     } catch (e) {

@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { KindIcon } from '@/components/notes/KindIcon';
 import { PageHeader, PressableScale, SheetScreen, T } from '@/components/ui';
 import { postMessage } from '@/services/social';
+import { liveDocFor } from '@/services/liveDocs';
 import { useNotes } from '@/state/notes';
 import { toast, useUI } from '@/state/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -34,7 +35,7 @@ export default function PickNote() {
     if (busy || !id) return;
     setBusy(true);
     try {
-      await postMessage(id, '', n, undefined, channel || null);
+      await postMessage(id, '', n, undefined, channel || null, undefined, await liveDocFor(id, n));
       router.back();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Couldn’t share it', { tone: 'warn' });
