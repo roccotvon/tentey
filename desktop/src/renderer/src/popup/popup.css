@@ -17,9 +17,38 @@ body {
   border: 1px solid rgba(17, 17, 15, 0.1);
   border-radius: 14px;
   box-shadow: 0 10px 28px rgba(17, 17, 15, 0.16), 0 2px 6px rgba(17, 17, 15, 0.06);
-  animation: in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  overflow: hidden;
+  animation: arrive 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 @keyframes in { from { opacity: 0; transform: translateY(-6px); } }
+/* The card slides in from the screen's edge and its mark pulses, so it's noticed mid-call. */
+@keyframes arrive { from { opacity: 0; transform: translateX(28px) scale(0.98); } }
+.card .tile { animation: call 1.4s ease-out 0.3s 3; }
+@keyframes call {
+  0% { box-shadow: 0 0 0 0 rgba(17, 17, 15, 0.35); }
+  100% { box-shadow: 0 0 0 12px rgba(17, 17, 15, 0); }
+}
+/* How long it stays: a line along the bottom that runs down. */
+.timer {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: #11110f; transform-origin: left center;
+}
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px !important; font-weight: 600; letter-spacing: 0.01em;
+  color: #6b6a64 !important; font-variant-numeric: tabular-nums;
+}
+.eyebrow.now { color: #11110f !important; }
+.eyebrow.now::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: #e5484d;
+  animation: beat-dot 1.4s ease-in-out infinite;
+}
+@keyframes beat-dot { 50% { opacity: 0.35; } }
+.actions .side {
+  margin-right: auto; padding: 0 4px; background: transparent; color: #6b6a64;
+  font-size: 12.5px; font-weight: 500; text-decoration: underline; text-decoration-color: rgba(17, 17, 15, 0.2); text-underline-offset: 3px;
+}
+.actions .side:hover { color: #11110f; text-decoration-color: currentColor; }
 .tile {
   width: 36px; height: 36px; border-radius: 10px; background: #11110f;
   display: grid; place-items: center;
@@ -88,4 +117,4 @@ body.rec-mode { padding: 10px 12px 14px; }
 .pill.saved .mark svg { animation: pop 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes pop { from { transform: scale(0.4); opacity: 0; } 60% { transform: scale(1.15); } }
 .pill.failed .mark { background: #11110f; }
-@media (prefers-reduced-motion: reduce) { .bars i, .mark i, .spin, .pill.status, .pill.saved .mark svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bars i, .mark i, .spin, .pill.status, .pill.saved .mark svg, .card, .card .tile, .eyebrow.now::before { animation: none; } .timer { transition: none !important; } }

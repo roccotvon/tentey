@@ -87,30 +87,94 @@ if (q.get('mode') === 'rec') {
 }
 const app = q.get('app') || '';
 const title = q.get('title');
+const soonMode = q.get('mode') === 'soon';
 const sub = document.getElementById('s')!;
+const who = document.getElementById('w')!;
+const head = document.getElementById('t')!;
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const start = Number(q.get('start'));
+const end = Number(q.get('end'));
+const people = (q.get('people') || '').split('|').filter(Boolean);
+const withPeople = people.length ? `With ${people.length > 3 ? `${people.slice(0, 3).join(', ')} and ${people.length - 3} more` : people.join(', ')}` : '';
 const where = !app || app === 'your browser' ? 'A call in your browser' : app;
-if (title) {
-  // The meeting on your calendar now: its name, when, and who's in it.
-  const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const people = (q.get('people') || '').split('|').filter(Boolean);
-  document.getElementById('t')!.textContent = title;
-  sub.textContent = `${where} · ${clock(Number(q.get('start')))} – ${clock(Number(q.get('end')))}`;
-  const who = document.getElementById('w')!;
-  who.textContent = people.length ? `With ${people.join(', ')}. Take notes of the whole call?` : 'Take notes of the whole call?';
-  who.hidden = false;
-} else sub.textContent = `${where} is using your microphone.`;
+const card = document.querySelector('.card')!;
+const actions = document.querySelector('.actions')!;
+
+/** A small button at the card's left, away from the main two. */
+function side(id: string, label: string) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'side';
+  b.id = id;
+  b.textContent = label;
+  actions.prepend(b);
+  return b;
+}
+
+if (soonMode) {
+  // A meeting about to start, from the calendar: a live countdown, where it is, who's in it.
+  card.classList.add('soon');
+  const kind = q.get('kind') || 'video';
+  const hasLink = q.get('join') === '1';
+  const eyebrow = document.createElement('span');
+  eyebrow.className = 'eyebrow';
+  head.before(eyebrow);
+  head.textContent = title || 'Meeting';
+  sub.textContent = `${kind === 'video' ? where : kind === 'phone' ? 'Phone call' : where} · ${clock(start)} – ${clock(end)}`;
+  if (withPeople) {
+    who.textContent = withPeople;
+    who.hidden = false;
+  }
+  const tickSoon = () => {
+    const ms = start - Date.now();
+    const s = Math.round(ms / 1000);
+    eyebrow.textContent =
+      ms > 90_000 ? `Starts in ${Math.round(ms / 60_000)} min` : ms > 5000 ? `Starts in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : ms > -60_000 ? 'Starting now' : `Started ${Math.round(-ms / 60_000)} min ago`;
+    eyebrow.classList.toggle('now', ms <= 60_000);
+  };
+  tickSoon();
+  setInterval(tickSoon, 1000);
+  const yes = document.getElementById('yes')!;
+  if (hasLink) {
+    yes.textContent = 'Join and take notes';
+    side('only', 'Just take notes').addEventListener('click', () => choose('take'));
+  }
+  yes.addEventListener('click', () => choose(hasLink ? 'join' : 'take'));
+} else {
+  if (title) {
+    // The meeting on your calendar now: its name, when, and who's in it.
+    head.textContent = title;
+    sub.textContent = `${where} · ${clock(start)} – ${clock(end)}`;
+    who.textContent = withPeople ? `${withPeople}. Take notes of the whole call?` : 'Take notes of the whole call?';
+    who.hidden = false;
+  } else sub.textContent = `${where} is using your microphone.`;
+  document.getElementById('yes')!.addEventListener('click', () => choose('take'));
+  // Say yes for good: every call from now on starts notes by itself (changeable in Account).
+  side('always', 'Always take notes').addEventListener('click', () => choose('always'));
+}
+
+/* The line along the bottom runs down until the card goes by itself. */
+const until = Number(q.get('until')) || Date.now() + 60_000;
+const linger = Number(q.get('linger')) || 60_000;
+const line = document.createElement('i');
+line.className = 'timer';
+line.setAttribute('aria-hidden', 'true');
+card.append(line);
+const left = Math.max(0, until - Date.now());
+line.style.transform = `scaleX(${Math.min(1, left / linger)})`;
+line.style.transition = `transform ${left}ms linear`;
+requestAnimationFrame(() => requestAnimationFrame(() => (line.style.transform = 'scaleX(0)')));
 
 let chosen = false;
-const choose = (choice: 'take' | 'dismiss') => {
+function choose(choice: 'take' | 'join' | 'always' | 'dismiss') {
   if (chosen) return;
   chosen = true;
   window.tentey.popup.choose(choice);
-  if (choice === 'take') recording(Date.now(), app);
-};
-document.getElementById('yes')!.addEventListener('click', () => choose('take'));
+  if (choice !== 'dismiss') recording(Date.now(), soonMode ? q.get('where') || app : app);
+}
 document.getElementById('no')!.addEventListener('click', () => choose('dismiss'));
 document.getElementById('x')!.addEventListener('click', () => choose('dismiss'));
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') choose('dismiss');
-  if (e.key === 'Enter') choose('take');
+  if (e.key === 'Enter') choose(soonMode && q.get('join') === '1' ? 'join' : 'take');
 });

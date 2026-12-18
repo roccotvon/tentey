@@ -5,10 +5,11 @@ import { type Action, SearchPalette } from '@/components/SearchPalette';
 import { Shortcuts } from '@/components/Shortcuts';
 import { NewTeam } from '@/components/NewTeam';
 import { Sidebar } from '@/components/Sidebar';
+import { Toasts } from '@/components/Toasts';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
 import { setConnectHint } from '@/lib/connections';
-import { agentName, displayName as personName, personById, plainLine, profilesById, watchIncoming } from '@/lib/chats';
 import { send, typing } from '@/lib/commands';
+import { startInbox } from '@/lib/inbox';
 import { Presence } from '@/lib/motion';
 import { PANES, type PaneId } from '@/lib/nav';
 import { listen, setAccount, toggleNotes, useNotetaker } from '@/lib/notetaker';
@@ -97,7 +98,6 @@ export function App() {
   const leave = useCallback(() => void signOut(), []);
   const go = useCallback((v: View) => setView(v), []);
 
-  // A notification for each new message from someone else, unless you're already looking at Chats.
   const viewRef = useRef<View>(view);
   viewRef.current = view;
   // An invite link (tentey://join/<code>, from tentey.com/join) can arrive before you're signed in;
@@ -125,24 +125,23 @@ export function App() {
     setTeamSheet({ code: '' });
   }, []);
 
+  // Where a notification or a card in the corner leads: a screen, or one chat ("chat:team:channel:dm|team").
+  const goTo = useCallback((v: string) => {
+    if (v.startsWith('chat:')) {
+      const [, teamId, channelId, kind] = v.split(':');
+      if (!teamId) return setView('chats');
+      setSearching(false);
+      setView('chats');
+      window.dispatchEvent(new CustomEvent('tentey:open-chat', { detail: { teamId, channelId: channelId || null, dm: kind === 'dm' } }));
+    } else if (v === 'account' || PANES.some((p) => p.id === v)) setView(v as View);
+  }, []);
   useEffect(() => {
     if (!inApp || !userId) return;
-    const offNav = window.tentey.onNav((v) => {
-      if (v === 'account' || PANES.some((p) => p.id === v)) setView(v as View);
-    });
-    const offMsgs = watchIncoming(async (m) => {
-      if (m.author === userId || m.channel_id) return;
-      if (document.hasFocus() && viewRef.current === 'chats') return;
-      if (m.author) await profilesById([m.author]).catch(() => {});
-      const who = m.agent ? agentName(m.agent) : personName(personById(m.author));
-      const text = plainLine(m.body ?? '') || (m.note ? `Shared a note: ${m.note.title}` : m.card ? 'Shared an event' : 'Sent a message');
-      window.tentey.notify(who, text, 'chats');
-    });
-    return () => {
-      offNav();
-      offMsgs();
-    };
-  }, [inApp, userId]);
+    return window.tentey.onNav(goTo);
+  }, [inApp, userId, goTo]);
+  // Every new message is sorted, counted and, when it should, shown (see lib/inbox).
+  const username = profile?.username ?? '';
+  useEffect(() => (inApp && userId ? startInbox(userId, username, displayName) : undefined), [inApp, userId, username, displayName]);
 
   // The command bar's actions, and the shortcuts that do the same. A screen that owns the action
   // (Docs makes pages, Notes makes notes) is shown first, then told.
@@ -257,6 +256,7 @@ export function App() {
       <Presence show={!!teamSheet} className="team-float">
         {teamSheet && <NewTeam key={teamSheet.code} code={teamSheet.code} onClose={() => setTeamSheet(null)} onOpen={openTeam} />}
       </Presence>
+      <Toasts onGo={goTo} />
       <Presence show={keysOpen} className="keys-float">
         <Shortcuts kind="app" onClose={() => setKeysOpen(false)} />
       </Presence>

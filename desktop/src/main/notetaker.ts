@@ -1,10 +1,11 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, type BrowserWindow, desktopCapturer, Menu, nativeImage, Notification, session, systemPreferences, Tray } from 'electron';
+import { app, type BrowserWindow, desktopCapturer, Menu, nativeImage, Notification, session, shell, systemPreferences, Tray } from 'electron';
 
 import { createMeetingPopup } from './meetingPopup';
 import { gcalNow } from './gcal';
 import { type MeetingState, watchMeetings } from './meetings';
+import { type Soon, watchUpcoming } from './upcoming';
 
 /**
  * The background note-taker. Tentey stays in the tray when its window is closed, watches for a
@@ -14,9 +15,31 @@ import { type MeetingState, watchMeetings } from './meetings';
  * time, and the tray shows it's on, so recording is never silent.
  */
 
-export type NotetakerPrefs = { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean };
+/** `remind`: minutes before a calendar meeting that its card comes up (0 is off). */
+export type NotetakerPrefs = { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean; remind: number };
 // Open at login by default: the card can only ask about a call while Tentey is running.
-const DEFAULTS: NotetakerPrefs = { autoNotes: true, autoStart: false, openAtLogin: true };
+const DEFAULTS: NotetakerPrefs = { autoNotes: true, autoStart: false, openAtLogin: true, remind: 1 };
+
+/**
+ * What the note-taker did and why, kept in notes.log next to the app's settings (no audio, no
+ * words from the call), so a card that went away or notes that didn't start can be explained.
+ */
+export function noteLog(line: string) {
+  try {
+    const f = join(app.getPath('userData'), 'notes.log');
+    const size = (() => {
+      try {
+        return statSync(f).size;
+      } catch {
+        return 0;
+      }
+    })();
+    if (size > 512 * 1024) writeFileSync(f, '');
+    appendFileSync(f, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // Logging never gets in the way.
+  }
+}
 const file = () => join(app.getPath('userData'), 'notetaker.json');
 
 export function loadPrefs(): NotetakerPrefs {
@@ -134,9 +157,11 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
   };
 
   const update = (p: Partial<NotetakerPrefs>) => {
+    if (p.remind !== undefined) p = { ...p, remind: [0, 1, 5, 10].includes(Number(p.remind)) ? Number(p.remind) : 1 };
     prefs = { ...prefs, ...p };
     savePrefs(prefs);
     if (p.openAtLogin !== undefined) app.setLoginItemSettings({ openAtLogin: prefs.openAtLogin, args: ['--background'] });
+    if (p.remind !== undefined) upcoming.replan();
     refreshTray();
     send('notes:prefs', prefs);
     return prefs;
@@ -150,8 +175,23 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     refreshTray();
   };
 
+  /** The calendar meeting the card is about (when it came from the calendar), and one you said Not now to. */
+  let soon: Soon | null = null;
+  let passed: { id: string; until: number } | null = null;
+  const upcoming = watchUpcoming((m) => {
+    noteLog(`soon ${m.kind} ${m.where} in ${Math.round((m.start - Date.now()) / 1000)}s`);
+    const when = m.start - Date.now() > 50_000 ? `Starts in ${Math.round((m.start - Date.now()) / 60_000)} min` : m.start > Date.now() ? 'Starting now' : 'Started';
+    // Already taking notes of another meeting: a plain notification, so the pill stays put.
+    if (recording) return notify(`${m.title}`, `${when} · ${m.where}`, { go: 'schedule', sound: true });
+    soon = m;
+    // The card stays until a few minutes into the meeting.
+    const linger = Math.min(10 * 60_000, Math.max(60_000, m.start + 5 * 60_000 - Date.now()));
+    popup.show(m.where, { title: m.title, start: m.start, end: m.end, people: m.people }, { kind: m.kind, where: m.where, join: !!m.join }, linger);
+  }, () => prefs.remind);
+
   const stopWatching = watchMeetings((s) => {
     meeting = s;
+    noteLog(`meeting ${s.active ? 'on' : 'off'} ${s.app}${s.again ? ' again' : ''}`);
     refreshTray();
     if (s.active && !recording) void screenSource();
     // A call started. If they chose to, notes start by themselves (the pill shows they're on);
@@ -159,12 +199,24 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     if (s.active && prefs.autoStart && !recording) {
       popup.close();
       send('notes:start', { app: s.app, auto: true });
-    } else if (s.active && prefs.autoNotes && !recording && !popup.isOpen() && !(s.again && s.app === declined.app && Date.now() - declined.at < 30_000)) {
-      // With Google Calendar connected here, the card says which meeting this is, but it never
-      // waits more than a moment for that: the card comes up at once either way.
-      const brief = Promise.race([gcalNow().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 900))]);
+    } else if (
+      s.active &&
+      prefs.autoNotes &&
+      !recording &&
+      !popup.isOpen() &&
+      !(s.again && s.app === declined.app && Date.now() - declined.at < 30_000) &&
+      // Said Not now to this meeting's card a minute ago: joining it doesn't ask again.
+      !(passed && Date.now() < passed.until)
+    ) {
+      // The card says which meeting this is from the calendar already loaded, so it comes up at
+      // once. Only before the calendar has loaded does it wait, and never more than a moment.
+      const known = upcoming.now();
+      const brief = known ? Promise.resolve(known) : Promise.race([gcalNow().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 300))]);
       void brief.then((e) => {
-        if (meeting.active && !recording && !popup.isOpen()) popup.show(s.app, e ? { title: e.title, start: e.start, end: e.end, people: e.people ?? [] } : null);
+        if (!meeting.active || recording || popup.isOpen()) return;
+        soon = null;
+        popup.show(s.app, e ? { title: e.title, start: e.start, end: e.end, people: e.people ?? [] } : null);
+        noteLog(`card ${s.app}${e ? ' with calendar' : ''}`);
       });
     }
     else if (!s.active) {
@@ -212,7 +264,8 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       const was = recording;
       recording = on;
       // Something must clearly be running while Tentey records: the pill with a timer and Stop.
-      if (on && !was) popup.showRecording(info.app && info.app !== 'Tentey' ? info.app : meeting.app, Date.now());
+      noteLog(`recording ${on ? 'on' : 'off'}${info.app ? ` ${info.app}` : ''}`);
+      if (on && !was) popup.showRecording(info.app && info.app !== 'Tentey' ? info.app : meeting.app || soon?.where || 'Tentey', Date.now());
       // Stopped: the pill stays and says the notes are being written, then that they're saved.
       else if (!on && was) popup.status({ kind: 'saving' });
       else if (!on) popup.close();
@@ -234,16 +287,29 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
     },
     notesFailed(message: string) {
       failedAt = Date.now();
+      noteLog(`failed: ${message}`);
       notify('Couldn’t take notes', message);
-      // After a recording, the pill says so with a way into Tentey.
-      if (popup.isStatus()) return void popup.status({ kind: 'failed', message });
+      // After a recording, or when Take notes was just pressed, the pill says why with a way into
+      // Tentey, instead of going away.
+      if (popup.isStatus() || popup.isRec()) return void popup.status({ kind: 'failed', message });
       if (!recording) popup.close();
       // They asked for notes and something's in the way (signing in, the AI switch): show where to fix it.
       show();
     },
     /** The card's answer. */
-    popupChoice(choice: 'take' | 'dismiss' | 'stop' | 'open') {
-      const appName = meeting.app || 'Tentey';
+    popupChoice(choice: 'take' | 'join' | 'always' | 'dismiss' | 'stop' | 'open') {
+      noteLog(`choice ${choice}${soon ? ' (calendar)' : ''}`);
+      const appName = meeting.app || soon?.where || 'Tentey';
+      if (choice === 'always') {
+        // Every call from now on starts notes by itself; this one too.
+        update({ autoStart: true });
+        choice = 'take';
+      }
+      if (choice === 'join') {
+        if (soon?.join && /^https:\/\//.test(soon.join)) void shell.openExternal(soon.join);
+        choice = 'take';
+      }
+      if (choice === 'dismiss' && soon) passed = { id: soon.id, until: soon.end };
       if (choice === 'stop') return void send('notes:stop');
       if (choice === 'open') {
         popup.close();
@@ -254,14 +320,18 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       // On Take notes the card has already become the recording pill, so something answers at
       // once; the page gets the microphone and the call's sound behind it.
       if (!(choice === 'take' && !recording && popup.cardToRecording())) popup.close();
+      if (choice !== 'take') soon = null;
       if (choice === 'take' && !recording) {
         send('notes:start', { app: appName, auto: true });
         // Never fail quietly: if recording hasn't started in a few seconds (signed out, the page
         // still loading), say so and open Tentey where it can be fixed.
         setTimeout(() => {
           if (recording || Date.now() - failedAt < 10_000) return;
-          popup.close();
-          notify('Tentey isn’t taking notes', 'It couldn’t start. Open Tentey and switch on Record a meeting.');
+          noteLog('start timed out');
+          const why = 'It couldn’t start. Open Tentey and switch on Record a meeting.';
+          if (popup.isRec()) popup.status({ kind: 'failed', message: why });
+          else popup.close();
+          notify('Tentey isn’t taking notes', why);
           show();
         }, 8000);
       }
@@ -275,7 +345,12 @@ export function createNotetaker(getWindow: () => BrowserWindow | null, icon: str
       if (process.platform !== 'darwin') return true;
       return systemPreferences.askForMediaAccess('microphone');
     },
+    /** Calendar connected or disconnected, or the reminder time changed: look again. */
+    calendarChanged() {
+      void upcoming.refresh();
+    },
     dispose() {
+      upcoming.stop();
       stopWatching();
       popup.close();
       tray?.destroy();

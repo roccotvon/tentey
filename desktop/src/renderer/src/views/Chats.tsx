@@ -1,4 +1,4 @@
-import { ArrowUp, Check, CornerDownRight, FileText, Hash, Link2, Loader2, PenSquare, Plus, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowUp, Bell, BellOff, CalendarDays, Check, CircleCheck, CornerDownRight, FileText, Hash, Link2, ListChecks, Loader2, PenSquare, Plus, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PaneGrip } from '@/components/PaneGrip';
@@ -20,7 +20,6 @@ import {
   loadDms,
   loadMessages,
   loadReactions,
-  markSeen,
   nameAgents,
   type Message,
   type Person,
@@ -31,12 +30,13 @@ import {
   removeReaction,
   send,
   startDm,
-  unread,
   watchChat,
   watchList,
   when,
 } from '@/lib/chats';
+import { chatKey, countOf, type Count, expectAnswer, isForMe, type Level, levelFor, levelOf, seeChat, seenAt, setLevel, setLooking, teamCount, useInbox } from '@/lib/inbox';
 import type { PaneId } from '@/lib/nav';
+import { DONE, dueLabel, inDays, isTask, nextWeekday, postTask, type TaskCard, tasksFromList, today } from '@/lib/tasks';
 import { loadPrefs } from '@/lib/prefs';
 import {
   type Agent,
@@ -86,6 +86,30 @@ function Monogram({ text, size = 40 }: { text: string; size?: number }) {
   );
 }
 
+/** A chat's unread, at the row's end: a number for things for you, a dot for the rest. Muted chats only go bold. */
+function Unread({ count, muted = false }: { count: Count; muted?: boolean }) {
+  if (count.personal) return <span className="chat-count" aria-label={`${count.personal} for you`}>{count.personal > 99 ? '99+' : count.personal}</span>;
+  if (count.unread && !muted) return <span className="chat-dot" aria-label="Unread" />;
+  return null;
+}
+
+/** Whether the window is in front, so a chat only counts as read while you can actually see it. */
+function useWindowFront(): boolean {
+  const [front, setFront] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const on = () => setFront(document.hasFocus() && document.visibilityState === 'visible');
+    window.addEventListener('focus', on);
+    window.addEventListener('blur', on);
+    document.addEventListener('visibilitychange', on);
+    return () => {
+      window.removeEventListener('focus', on);
+      window.removeEventListener('blur', on);
+      document.removeEventListener('visibilitychange', on);
+    };
+  }, []);
+  return front;
+}
+
 let ruler: CanvasRenderingContext2D | null = null;
 /** How wide a line of text is in a given CSS font, in pixels. */
 function textWidth(text: string, font: string): number {
@@ -102,7 +126,7 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
-  const [, bump] = useState(0);
+  useInbox();
 
   // A load that fails tries once more on its own a few seconds later, then offers Try again.
   const refresh = useCallback(() => {
@@ -129,12 +153,28 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
     setComposing(false);
     setOpen(id);
     onTeam(null);
-    bump((n) => n + 1);
   }
   function pickTeam(id: string) {
     setComposing(false);
     onTeam(id);
   }
+  // A notification or card was clicked: open that exact chat (and channel).
+  const pickRef = useRef({ pick, pickTeam, refresh });
+  pickRef.current = { pick, pickTeam, refresh };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { teamId, channelId, dm } = (e as CustomEvent<{ teamId: string; channelId: string | null; dm: boolean }>).detail;
+      if (dm) {
+        pickRef.current.refresh();
+        return pickRef.current.pick(teamId);
+      }
+      rememberChannel(teamId, channelId);
+      window.dispatchEvent(new CustomEvent('tentey:open-channel', { detail: { teamId, channelId } }));
+      pickRef.current.pickTeam(teamId);
+    };
+    window.addEventListener('tentey:open-chat', on);
+    return () => window.removeEventListener('tentey:open-chat', on);
+  }, []);
 
   return (
     <div className="chats">
@@ -155,17 +195,23 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
               New team
             </button>
           </div>
-          {teams?.map((t) => (
-            <button key={t.id} className={`chat-row ${openTeam?.id === t.id && !composing ? 'on' : ''}`} onClick={() => pickTeam(t.id)}>
-              <TeamTile team={t} />
-              <span className="chat-row-text">
-                <span className="chat-row-top">
-                  <b>{t.name}</b>
+          {teams?.map((t) => {
+            const c = teamCount(t.id);
+            const muted = levelOf(t.id) === 'none';
+            return (
+              <button key={t.id} className={`chat-row ${openTeam?.id === t.id && !composing ? 'on' : ''} ${c.unread ? 'new' : ''} ${muted ? 'muted' : ''}`} onClick={() => pickTeam(t.id)}>
+                <TeamTile team={t} />
+                <span className="chat-row-text">
+                  <span className="chat-row-top">
+                    <b>{t.name}</b>
+                    {muted && <BellOff size={12} className="chat-muted" aria-label="Muted" />}
+                  </span>
+                  <span className="chat-row-sub">{whoIsIn(t, userId)}</span>
                 </span>
-                <span className="chat-row-sub">{whoIsIn(t, userId)}</span>
-              </span>
-            </button>
-          ))}
+                <Unread count={c} muted={muted} />
+              </button>
+            );
+          })}
           {teams && !teams.length && (
             <button className="chat-row team-make" onClick={onNewTeam}>
               <span className="team-mono">
@@ -212,9 +258,10 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
           )}
           {dms?.map((d) => {
             const name = displayName(d.partner);
-            const isNew = unread(d, userId) && d.id !== open;
+            const c = countOf(chatKey(d.id, null, true));
+            const muted = levelFor(d.id) === 'none';
             return (
-              <button key={d.id} className={`chat-row ${d.id === open && !composing && !openTeam ? 'on' : ''} ${isNew ? 'new' : ''}`} onClick={() => pick(d.id)}>
+              <button key={d.id} className={`chat-row ${d.id === open && !composing && !openTeam ? 'on' : ''} ${c.unread ? 'new' : ''} ${muted ? 'muted' : ''}`} onClick={() => pick(d.id)}>
                 <Monogram text={d.partner?.name || d.partner?.username || '?'} />
                 <span className="chat-row-text">
                   <span className="chat-row-top">
@@ -223,7 +270,7 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
                   </span>
                   <span className="chat-row-sub">{preview(d, userId)}</span>
                 </span>
-                {isNew && <span className="chat-dot" aria-label="Unread" />}
+                <Unread count={c} muted={muted} />
               </button>
             );
           })}
@@ -264,6 +311,147 @@ export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Pro
     </div>
   );
 }
+
+/* ---------- Tasks ---------- */
+
+/** A task in the chat: what, who, when, and a circle anyone can tick. */
+function TaskView({ card, done, doneBy, canUndo, onToggle }: { card: TaskCard; done: boolean; doneBy: string | null; canUndo: boolean; onToggle: () => void }) {
+  const who = card.assignee ? personById(card.assignee) : null;
+  const due = dueLabel(card.due);
+  const locked = done && !canUndo;
+  return (
+    <div className={`task ${done ? 'done' : ''}`}>
+      <button
+        className="task-check"
+        role="checkbox"
+        aria-checked={done}
+        aria-label={done ? 'Done' : 'Mark done'}
+        title={locked ? `Done by ${doneBy}. Only they can undo it.` : done ? 'Mark not done' : 'Mark done'}
+        onClick={() => !locked && onToggle()}
+      >
+        <Check size={12} strokeWidth={3} />
+      </button>
+      <div className="task-main">
+        <span className="task-kind">Task</span>
+        <b className="task-title">{card.title}</b>
+        <div className="task-meta">
+          {who ? (
+            <span className="task-who">
+              <i>{initials(displayName(who))}</i>
+              {displayName(who)}
+            </span>
+          ) : (
+            <span className="task-who none">Anyone</span>
+          )}
+          {due && (
+            <span className={`task-due ${!done && due.late ? 'late' : ''} ${!done && due.soon ? 'soon' : ''}`}>
+              <CalendarDays size={12} />
+              {!done && due.late ? `Overdue · ${due.text}` : due.text}
+            </span>
+          )}
+          {done && <span className="task-doneby">Done{doneBy ? ` by ${doneBy}` : ''}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Writing a task: what needs doing, who, and by when. Enter adds it, Escape closes. */
+function TaskComposer({ people, userId, onCancel, onAdd }: { people: string[]; userId: string; onCancel: () => void; onAdd: (t: { title: string; assignee: string | null; due: string | null }) => Promise<void> }) {
+  const [title, setTitle] = useState('');
+  const [assignee, setAssignee] = useState<string | null>(null);
+  const [due, setDue] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  // "Friday" only while it's this week's Friday still to come (not today, not tomorrow, not next week's).
+  const friday = nextWeekday(5);
+  const fridaySoon = (dueLabel(friday)?.text ?? '').length > 0 && Date.parse(friday) - Date.parse(today()) <= 6 * 864e5;
+  const DAYS: { v: string | null; label: string }[] = [
+    { v: null, label: 'No date' },
+    { v: today(), label: 'Today' },
+    { v: inDays(1), label: 'Tomorrow' },
+    ...(fridaySoon && friday !== inDays(1) ? [{ v: friday, label: 'Friday' }] : []),
+    { v: nextWeekday(1), label: 'Next week' },
+  ];
+  const custom = due && !DAYS.some((d) => d.v === due);
+  async function add() {
+    if (!title.trim() || busy) return setProblem(title.trim() ? '' : 'Say what needs doing.');
+    setBusy(true);
+    setProblem('');
+    try {
+      await onAdd({ title, assignee, due });
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Couldn’t add the task.');
+      setBusy(false);
+    }
+  }
+  const order = [userId, ...people.filter((p) => p !== userId)];
+  return (
+    <div className="task-new" onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onCancel())}>
+      <div className="task-new-top">
+        <CircleCheck size={16} />
+        <input
+          autoFocus
+          value={title}
+          maxLength={200}
+          placeholder="What needs doing?"
+          onChange={(e) => {
+            setTitle(e.target.value);
+            setProblem('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void add();
+            }
+          }}
+        />
+      </div>
+      <div className="task-new-row">
+        <span className="task-new-label">Who</span>
+        <select className="chip-select" value={assignee ?? ''} onChange={(e) => setAssignee(e.target.value || null)} aria-label="Who’s doing it">
+          <option value="">Anyone</option>
+          {order.map((id) => (
+            <option key={id} value={id}>
+              {id === userId ? 'Me' : displayName(personById(id))}
+            </option>
+          ))}
+        </select>
+        <span className="task-new-label">When</span>
+        <div className="task-days" role="radiogroup" aria-label="Due">
+          {DAYS.map((d) => (
+            <button key={d.label} type="button" role="radio" aria-checked={due === d.v} className={due === d.v ? 'on' : ''} onClick={() => setDue(d.v)}>
+              {d.label}
+            </button>
+          ))}
+          <label className={`task-date ${custom ? 'on' : ''}`} title="Pick a day">
+            <CalendarDays size={13} />
+            {custom ? dueLabel(due)!.text : 'Pick'}
+            <input type="date" min={today()} value={due ?? ''} onChange={(e) => setDue(e.target.value || null)} />
+          </label>
+        </div>
+      </div>
+      <div className="task-new-foot">
+        {problem ? <span className="error">{problem}</span> : <span className="task-new-hint">Anyone here can tick it off.</span>}
+        <button className="btn secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="btn primary" onClick={() => void add()} disabled={busy || !title.trim()}>
+          {busy ? <Loader2 size={14} className="spin" /> : 'Add task'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const ADDED = 'tentey.tasksAdded';
+const addedLists = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(ADDED) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+};
 
 /* ---------- New message: find someone by @username ---------- */
 
@@ -372,6 +560,8 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
   const [thinking, setThinking] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
   const [openReplies, setOpenReplies] = useState<Set<string>>(new Set());
+  const [tasking, setTasking] = useState(false);
+  const [addedFrom, setAddedFrom] = useState<string[]>(addedLists);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // The hint in the empty box is measured against the box's width, so it's always one line: the
@@ -399,13 +589,25 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
     return replyTo ? 'Reply' : `Message ${name}…`;
   }, [room, first, replyTo]);
   const callable = useMemo<Agent[]>(() => agents ?? GALLERY.filter((a) => AGENTS[a.slug]), [agents]);
+  // In a team, the people in it can be @mentioned too: they get a notification.
+  const teammates = useMemo<(Agent & { person?: boolean })[]>(
+    () =>
+      (team?.members ?? [])
+        .filter((id) => id !== userId)
+        .map((id) => personById(id))
+        .filter((p): p is Person => !!p?.username)
+        .map((p) => ({ slug: p.username, name: displayName(p), description: displayName(p), custom: false, person: true })),
+    [team, userId],
+  );
   const [pick, setPick] = useState(0);
-  // Typing @ at the end of the box lists the agents that start with what follows it.
-  const asking = /(?:^|\s)@([a-z0-9-]*)$/i.exec(draft);
-  const suggest = asking ? callable.filter((a) => a.slug.startsWith(asking[1]!.toLowerCase()) || a.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
+  // Typing @ at the end of the box lists the people and agents that start with what follows it.
+  const asking = /(?:^|\s)@([a-z0-9_.-]*)$/i.exec(draft);
+  const term = asking?.[1]?.toLowerCase() ?? '';
+  const starts = (a: Agent) => a.slug.startsWith(term) || a.name.toLowerCase().startsWith(term) || a.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(term));
+  const suggest: (Agent & { person?: boolean })[] = asking ? [...teammates.filter(starts), ...callable.filter(starts)].slice(0, 7) : [];
   useEffect(() => setPick(0), [asking?.[1]]);
   const useAgent = (slug: string) => {
-    setDraft((d) => d.replace(/@([a-z0-9-]*)$/i, `@${slug} `));
+    setDraft((d) => d.replace(/@([a-z0-9_.-]*)$/i, `@${slug} `));
     input.current?.focus();
   };
   useEffect(() => {
@@ -444,11 +646,25 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
     return by;
   }, [shown]);
 
-  // Read when it's on screen, and stay at the newest message.
+  // Read only while it's on screen with the window in front; nothing alerts for it meanwhile.
+  const key = team ? chatKey(team.id, channel, false) : chatKey(dm.id, null, true);
+  const front = useWindowFront();
+  const reading = visible && front;
   const newest = shown[shown.length - 1];
   useEffect(() => {
-    if (visible && newest) markSeen(dm.id, newest.created_at);
-  }, [visible, newest, dm.id]);
+    setLooking(key, reading);
+    return () => setLooking(key, false);
+  }, [key, reading]);
+  useEffect(() => {
+    if (reading && newest) seeChat(key, newest.created_at);
+  }, [reading, newest, key]);
+  // A "New" line above the first message you hadn't seen. It stays put while you read, and moves
+  // to what came in while you were away when you come back.
+  const [since, setSince] = useState(() => seenAt(key));
+  useEffect(() => {
+    if (!reading) setSince(seenAt(key));
+  }, [reading, key]);
+  const firstNew = top.find((m) => m.created_at > since && m.author !== userId)?.id ?? null;
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -479,6 +695,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
     try {
       const saved = await send(dm.id, body, parent?.id ?? null, channel);
       id = saved.id;
+      setSince(saved.created_at);
       setMessages((all) => (all && !all.some((x) => x.id === saved.id) ? [...all, saved] : all));
       if (parent) setOpenReplies((s) => new Set(s).add(parent.id));
     } catch {
@@ -494,11 +711,35 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
       return;
     }
     setThinking(agent);
+    expectAnswer(key, agent);
     const res = await callAgent(dm.id, id, agent);
     if (!res.ok) {
       setThinking(null);
       setProblem(explain(res, agentName(agent)));
     } else setTimeout(() => setThinking((t) => (t === agent ? null : t)), 1500);
+  }
+
+  // Who a task here can go to: the team, or the two of you.
+  const people = team ? team.members : [userId, ...(dm.partner ? [dm.partner.id] : [])];
+  async function addTask(t: { title: string; assignee: string | null; due: string | null }) {
+    const saved = await postTask(dm.id, channel, t);
+    setMessages((all) => (all && !all.some((x) => x.id === saved.id) ? [...all, saved] : all));
+    setSince(saved.created_at);
+    setTasking(false);
+    onSent();
+  }
+  /** The Tasks agent's list, posted as one task card each. */
+  async function addFromList(m: Message) {
+    const list = tasksFromList(m.body, people);
+    if (!list.length) return;
+    const next = [...addedFrom, m.id].slice(-200);
+    setAddedFrom(next);
+    localStorage.setItem(ADDED, JSON.stringify(next));
+    try {
+      for (const t of list) await addTask(t);
+    } catch {
+      setProblem('Couldn’t add all of them. Try again.');
+    }
   }
 
   async function toggle(m: Message, emoji: string, mine: boolean) {
@@ -531,7 +772,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
     const expanded = openReplies.has(m.id);
     return (
       <Fragment key={m.id}>
-        <div className={`msg ${mine ? 'mine' : ''} ${m.agent ? 'agent' : ''} ${gap ? 'gap' : ''}`}>
+        <div className={`msg ${mine ? 'mine' : ''} ${m.agent ? 'agent' : ''} ${gap ? 'gap' : ''} ${!nested && isForMe(m) ? 'forme' : ''}`}>
           {gap && (
             <div className="msg-by">
               {m.agent && <TentIcon size={13} />}
@@ -551,7 +792,15 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               </span>
             </div>
           )}
-          {m.body.trim() && (
+          {isTask(m) &&
+            (() => {
+              const ticks = pills?.get(DONE) ?? [];
+              const byMe = ticks.some((r) => r.user_id === userId);
+              const first = ticks[0];
+              const doneBy = first ? (first.user_id === userId ? 'you' : displayName(personById(first.user_id))) : null;
+              return <TaskView card={m.card} done={ticks.length > 0} doneBy={doneBy} canUndo={byMe} onToggle={() => void toggle(m, DONE, byMe)} />;
+            })()}
+          {m.body.trim() && !isTask(m) && (
             <div className="msg-body">
               {m.agent ? (
                 m.body
@@ -582,9 +831,15 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               </span>
             </div>
           )}
-          {pills && pills.size > 0 && (
+          {m.agent === 'tasks' && !nested && tasksFromList(m.body, people).length > 0 && (
+            <button className="msg-make-tasks" disabled={addedFrom.includes(m.id)} onClick={() => void addFromList(m)}>
+              <ListChecks size={14} />
+              {addedFrom.includes(m.id) ? 'Added as tasks' : `Add ${tasksFromList(m.body, people).length === 1 ? 'it as a task' : `these ${tasksFromList(m.body, people).length} as tasks`}`}
+            </button>
+          )}
+          {pills && [...pills.keys()].some((e) => !(isTask(m) && e === DONE)) && (
             <div className="msg-pills">
-              {[...pills].map(([emoji, rs]) => {
+              {[...pills].filter(([emoji]) => !(isTask(m) && emoji === DONE)).map(([emoji, rs]) => {
                 const minePill = rs.some((r) => r.user_id === userId);
                 return (
                   <button key={emoji} className={`pill ${minePill ? 'on' : ''}`} onClick={() => void toggle(m, emoji, minePill)}>
@@ -659,7 +914,16 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               : 'Say hi. Tentey is here too: type @tentey to ask it anything, set up a time, or write something up for you both.'}
           </p>
         ) : (
-          top.map((m, i) => bubble(m, top[i - 1]))
+          top.map((m, i) => (
+            <Fragment key={m.id}>
+              {m.id === firstNew && i > 0 && (
+                <div className="new-line" role="separator" aria-label="New messages">
+                  <span>New</span>
+                </div>
+              )}
+              {bubble(m, m.id === firstNew ? undefined : top[i - 1])}
+            </Fragment>
+          ))
         )}
         {thinking && (
           <div className="msg agent gap thinking">
@@ -684,11 +948,12 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             </button>
           </div>
         )}
+        {tasking && <TaskComposer people={people} userId={userId} onCancel={() => setTasking(false)} onAdd={addTask} />}
         {suggest.length > 0 && (
-          <div className="mention-list" role="listbox" aria-label="Agents">
+          <div className="mention-list" role="listbox" aria-label="People and agents">
             {suggest.map((a, i) => (
               <button
-                key={a.slug}
+                key={(a.person ? 'p:' : 'a:') + a.slug}
                 role="option"
                 aria-selected={i === pick}
                 className={`mention ${i === pick ? 'on' : ''}`}
@@ -698,9 +963,9 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
                 }}
                 onMouseEnter={() => setPick(i)}
               >
-                <span className="mention-mark">{a.custom ? a.name[0]?.toUpperCase() : <TentIcon size={12} />}</span>
+                <span className={`mention-mark ${a.person ? 'person' : ''}`}>{a.person ? initials(a.name) : a.custom ? a.name[0]?.toUpperCase() : <TentIcon size={12} />}</span>
                 <b>@{a.slug}</b>
-                <span>{a.description || a.name}</span>
+                <span>{a.person ? a.name : a.description || a.name}</span>
               </button>
             ))}
           </div>
@@ -716,6 +981,9 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             }}
           >
             <TentIcon size={16} />
+          </button>
+          <button className={`composer-tent composer-task ${tasking ? 'on' : ''}`} title="New task" aria-label="New task" aria-pressed={tasking} onClick={() => setTasking((t) => !t)}>
+            <CircleCheck size={16} />
           </button>
           <textarea
             ref={input}
@@ -787,6 +1055,16 @@ function TeamChat({ team, userId, visible, onSent }: { team: Team; userId: strin
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [mention, setMention] = useState<{ slug: string; at: number } | null>(null);
+  useInbox();
+  // A notification for one of this team's channels was clicked: show that channel.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ teamId: string; channelId: string | null }>).detail;
+      if (d.teamId === team.id) setChannel(d.channelId);
+    };
+    window.addEventListener('tentey:open-channel', on);
+    return () => window.removeEventListener('tentey:open-channel', on);
+  }, [team.id]);
 
   const reloadAgents = useCallback(() => {
     void loadAgents(team.id)
@@ -820,6 +1098,7 @@ function TeamChat({ team, userId, visible, onSent }: { team: Team; userId: strin
           </span>
         </button>
         <div className="team-head-actions">
+          <BellMenu team={team} channel={channel} channelName={current ? current.name : 'general'} />
           <button className="head-btn" onClick={() => setMembersOpen(true)} title="Who’s in the team">
             <UsersRound size={14} />
             {team.members.length}
@@ -832,16 +1111,18 @@ function TeamChat({ team, userId, visible, onSent }: { team: Team; userId: strin
         </div>
       </header>
       <nav className="chan-bar" aria-label="Channels">
-        <button className={`chan ${channel === null ? 'on' : ''}`} onClick={() => go(null)}>
-          <Hash size={12} strokeWidth={2.2} />
-          general
-        </button>
-        {channels.map((c) => (
-          <button key={c.id} className={`chan ${channel === c.id ? 'on' : ''}`} onClick={() => go(c.id)}>
-            <Hash size={12} strokeWidth={2.2} />
-            {c.name}
-          </button>
-        ))}
+        {[{ id: null as string | null, name: 'general' }, ...channels].map((c) => {
+          const k = chatKey(team.id, c.id, false);
+          const n = channel === c.id ? { unread: 0, personal: 0 } : countOf(k);
+          const muted = levelFor(k) === 'none';
+          return (
+            <button key={c.id ?? 'general'} className={`chan ${channel === c.id ? 'on' : ''} ${n.unread ? 'new' : ''} ${muted ? 'muted' : ''}`} onClick={() => go(c.id)}>
+              <Hash size={12} strokeWidth={2.2} />
+              {c.name}
+              {n.personal ? <span className="chan-count">{n.personal > 99 ? '99+' : n.personal}</span> : n.unread && !muted ? <span className="chan-dot" aria-label="Unread" /> : null}
+            </button>
+          );
+        })}
         {adding ? (
           <NewChannel
             teamId={team.id}
@@ -885,6 +1166,74 @@ function TeamChat({ team, userId, visible, onSent }: { team: Team; userId: strin
             setMention({ slug, at: Date.now() });
           }}
         />
+      )}
+    </div>
+  );
+}
+
+const LEVELS: { level: Level; label: string; hint: string }[] = [
+  { level: 'all', label: 'Every message', hint: 'A notification for each new message' },
+  { level: 'mentions', label: 'Mentions, replies and tasks', hint: 'Only what’s for you' },
+  { level: 'none', label: 'Nothing', hint: 'Muted. Still counted when you open it' },
+];
+
+/** The team's bell: what notifies you here, for the whole team and for the channel you're in. */
+function BellMenu({ team, channel, channelName }: { team: Team; channel: string | null; channelName: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useInbox();
+  const teamLevel = levelOf(team.id) ?? 'mentions';
+  const own = levelOf(team.id, channel);
+  const here = levelFor(chatKey(team.id, channel, false));
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', down);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('mousedown', down);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+  const Icon = here === 'none' ? BellOff : Bell;
+  return (
+    <div className="bell" ref={box}>
+      <button className={`head-btn bell-btn ${here === 'none' ? 'off' : ''}`} onClick={() => setOpen((o) => !o)} title="Notifications for this team" aria-haspopup="menu" aria-expanded={open}>
+        <Icon size={14} />
+        <span className="head-label">{here === 'all' ? 'All' : here === 'none' ? 'Muted' : 'Mentions'}</span>
+      </button>
+      {open && (
+        <div className="bell-menu" role="menu">
+          <p className="bell-label">Notify me in {team.name}</p>
+          {LEVELS.map((l) => (
+            <button key={l.level} role="menuitemradio" aria-checked={teamLevel === l.level} className={`bell-item ${teamLevel === l.level ? 'on' : ''}`} onClick={() => setLevel(team.id, l.level)}>
+              <i aria-hidden="true">{teamLevel === l.level && <Check size={13} strokeWidth={2.4} />}</i>
+              <span>
+                <b>{l.label}</b>
+                <small>{l.hint}</small>
+              </span>
+            </button>
+          ))}
+          <p className="bell-label">#{channelName}</p>
+          {[{ level: null as Level | null, label: 'Same as the team', hint: LEVELS.find((l) => l.level === teamLevel)!.label }, ...LEVELS].map((l) => {
+            const on = own === l.level;
+            return (
+              <button key={l.level ?? 'team'} role="menuitemradio" aria-checked={on} className={`bell-item ${on ? 'on' : ''}`} onClick={() => setLevel(team.id, l.level, channel)}>
+                <i aria-hidden="true">{on && <Check size={13} strokeWidth={2.4} />}</i>
+                <span>
+                  <b>{l.label}</b>
+                  {l.level === null && <small>{l.hint}</small>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       )}
     </div>
   );

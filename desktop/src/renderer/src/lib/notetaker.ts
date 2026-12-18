@@ -65,6 +65,13 @@ export const useNotetaker = () =>
     () => state,
   );
 
+/** The same, outside React: what it's doing now, and a call when that changes. */
+export const notetakerState = () => state;
+export function onNotetaker(l: () => void): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
 /** The time now, ticking every second while `on`, for timers. */
 export function useTicker(on: boolean) {
   const [now, setNow] = useState(Date.now());

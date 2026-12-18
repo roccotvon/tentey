@@ -6,6 +6,7 @@ import { clock, useNotetaker, useTicker } from '@/lib/notetaker';
 import { TeamTile } from '@/components/TeamTile';
 import { PANES, type PaneId } from '@/lib/nav';
 import { MOD } from '@/lib/platform';
+import { levelOf, teamCount, totals, useInbox } from '@/lib/inbox';
 import { useTeams } from '@/lib/teams';
 
 type Props = {
@@ -66,6 +67,8 @@ export function Sidebar({ pane, onPick, onSearch, name, handle, team, onTeam, on
   const nt = useNotetaker();
   const { teams } = useTeams();
   const now = useTicker(nt.phase === 'recording');
+  useInbox();
+  const waiting = totals();
   return (
     <nav className="side" aria-label="Tentey">
       <div className="side-top drag" />
@@ -84,7 +87,15 @@ export function Sidebar({ pane, onPick, onSearch, name, handle, team, onTeam, on
           <button key={id} className={`nav-item ${pane === id ? 'on' : ''}`} aria-current={pane === id ? 'page' : undefined} onClick={() => onPick(id)}>
             <Icon size={17} strokeWidth={1.85} />
             <span>{label}</span>
-            <kbd className="kbd">{i + 1}</kbd>
+            {id === 'chats' && waiting.personal > 0 ? (
+              <b className="side-count" aria-label={`${waiting.personal} for you`}>
+                {waiting.personal > 99 ? '99+' : waiting.personal}
+              </b>
+            ) : id === 'chats' && waiting.unread ? (
+              <i className="side-dot" aria-label="Unread" />
+            ) : (
+              <kbd className="kbd">{i + 1}</kbd>
+            )}
           </button>
         ))}
       </div>
@@ -96,12 +107,17 @@ export function Sidebar({ pane, onPick, onSearch, name, handle, team, onTeam, on
           </button>
         </div>
         <div className="side-team-list">
-          {teams?.map((t) => (
-            <button key={t.id} className={`side-team ${pane === 'chats' && team === t.id ? 'on' : ''}`} onClick={() => onTeam(t.id)} title={t.name}>
-              <TeamTile team={t} className="side-tile" />
-              <span>{t.name}</span>
-            </button>
-          ))}
+          {teams?.map((t) => {
+            const c = teamCount(t.id);
+            const muted = levelOf(t.id) === 'none';
+            return (
+              <button key={t.id} className={`side-team ${pane === 'chats' && team === t.id ? 'on' : ''} ${c.unread && !muted ? 'new' : ''} ${muted ? 'muted' : ''}`} onClick={() => onTeam(t.id)} title={t.name}>
+                <TeamTile team={t} className="side-tile" />
+                <span>{t.name}</span>
+                {c.personal > 0 && <b className="side-count">{c.personal > 99 ? '99+' : c.personal}</b>}
+              </button>
+            );
+          })}
           {teams && (
             <button className="side-team new" onClick={onNewTeam}>
               <i>

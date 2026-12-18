@@ -21,7 +21,8 @@ export type Message = {
   pinned_at: string | null;
   reply_to: string | null;
   channel_id: string | null;
-  card: EventCard | null;
+  /** An event, or a task (see lib/tasks). */
+  card: EventCard | { type: 'task'; title: string; assignee: string | null; due: string | null } | null;
 };
 export type Reaction = { id: string; message_id: string; user_id: string | null; agent: string | null; emoji: string };
 export type Last = { body: string; noteTitle: string | null; at: string; author: string | null; agent: string | null };
@@ -151,28 +152,6 @@ export function preview(dm: Dm, me: string): string {
   const text = plainLine(l.body);
   if (l.agent) return `${agentName(l.agent)}: ${text}`;
   return l.author === me ? `You: ${text}` : text;
-}
-
-/* ---------- Unread, kept on this computer ---------- */
-
-const SEEN = 'tentey.seen';
-const seenAll = (): Record<string, string> => {
-  try {
-    return JSON.parse(localStorage.getItem(SEEN) ?? '{}') as Record<string, string>;
-  } catch {
-    return {};
-  }
-};
-export function markSeen(teamId: string, at: string) {
-  const all = seenAll();
-  if (all[teamId] && all[teamId]! >= at) return;
-  localStorage.setItem(SEEN, JSON.stringify({ ...all, [teamId]: at }));
-}
-export function unread(dm: Dm, me: string): boolean {
-  const l = dm.last;
-  if (!l || l.author === me) return false;
-  const seen = seenAll()[dm.id];
-  return !seen || l.at > seen;
 }
 
 /* ---------- A conversation ---------- */

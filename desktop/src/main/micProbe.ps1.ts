@@ -93,6 +93,6 @@ while ($true) {
   $titles = @(Get-Process -Name chrome,msedge,firefox,brave,opera,vivaldi,arc,Zoom,ms-teams,Teams,slack,Discord,Webex -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.MainWindowTitle })
   [Console]::Out.WriteLine((@{ mic = @($mic | Select-Object -Unique); titles = $titles } | ConvertTo-Json -Compress))
   [Console]::Out.Flush()
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 600
 }
 `;

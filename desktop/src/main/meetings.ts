@@ -100,6 +100,8 @@ export function callName(titles: string[]): string | null {
   return null;
 }
 
+let registry: { at: number; users: string[] } = { at: 0, users: [] };
+
 /** Meeting apps using the microphone right now, on Windows. */
 async function windowsMicUsers(self: string): Promise<string[]> {
   startProbe();
@@ -113,8 +115,10 @@ async function windowsMicUsers(self: string): Promise<string[]> {
       users.push(name === 'your browser' ? (callName(seen.titles) ?? name) : name);
     }
   }
-  const fromRegistry = parseWindows(await run('reg', ['query', KEY, '/s', '/v', 'LastUsedTimeStop']), self);
-  return [...new Set([...users, ...fromRegistry])];
+  // The registry is the backstop for apps the helper can't name; asking it costs a process, so
+  // it's asked every couple of seconds rather than on every check.
+  if (Date.now() - registry.at > 2000) registry = { at: Date.now(), users: parseWindows(await run('reg', ['query', KEY, '/s', '/v', 'LastUsedTimeStop']), self) };
+  return [...new Set([...users, ...registry.users])];
 }
 
 /** Reads `reg query` output: the meeting apps whose microphone use hasn't stopped. */
@@ -160,7 +164,7 @@ async function macCallApps(): Promise<string[]> {
  * counts as a new call: it's reported again with `again`. (A browser call's name can change
  * with the tab in front, so a name change alone doesn't count.)
  */
-export function watchMeetings(onChange: (s: MeetingState) => void, opts = { every: 2000, startAfter: 4000, endAfter: 15_000, rejoinAfter: 4000 }): () => void {
+export function watchMeetings(onChange: (s: MeetingState) => void, opts = { every: 600, startAfter: 1200, endAfter: 15_000, rejoinAfter: 4000 }): () => void {
   let active = false;
   let app = '';
   let since = 0;
@@ -200,7 +204,7 @@ export function watchMeetings(onChange: (s: MeetingState) => void, opts = { ever
     }
     if (!stopped) timer = setTimeout(() => void tick(), opts.every);
   };
-  let timer = setTimeout(() => void tick(), 1500);
+  let timer = setTimeout(() => void tick(), 300);
   return () => {
     stopped = true;
     clearTimeout(timer);

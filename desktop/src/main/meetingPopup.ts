@@ -10,8 +10,12 @@ const W = 372;
 const H = 152;
 /** Taller when it can say which meeting this is. */
 const H_BRIEF = 176;
+/** A meeting about to start also shows its countdown above the name. */
+const H_SOON = 192;
 
 export type Brief = { title: string; start: number; end: number; people: string[] } | null;
+/** A meeting about to start, from the calendar: how you join it, and whether there's a link to open. */
+export type SoonCard = { kind: 'video' | 'room' | 'phone'; where: string; join: boolean };
 const LINGER_MS = 60_000;
 
 /** What the pill says once the recording stops, in the same window, until it goes by itself. */
@@ -69,13 +73,19 @@ export function createMeetingPopup(icon: string) {
     mode = null;
   };
 
-  const show = (meetingApp: string, brief: Brief = null) => {
+  /**
+   * The question card. For a call that just started it asks about that call; with `soon` it's a
+   * meeting about to start, from the calendar. It stays up for `linger` ms (a line along its
+   * bottom runs down meanwhile), then goes by itself.
+   */
+  const show = (meetingApp: string, brief: Brief = null, soon: SoonCard | null = null, linger = LINGER_MS) => {
     close();
     const { workArea } = screen.getPrimaryDisplay();
-    size = { width: W, height: brief ? H_BRIEF : H };
+    const h = soon ? H_SOON : brief ? H_BRIEF : H;
+    size = { width: W, height: h };
     win = new BrowserWindow({
       width: W,
-      height: brief ? H_BRIEF : H,
+      height: h,
       x: workArea.x + workArea.width - W - 8,
       y: workArea.y + 8,
       frame: false,
@@ -97,13 +107,14 @@ export function createMeetingPopup(icon: string) {
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     keepOnScreen(win, () => size);
-    const query: Record<string, string> = { app: meetingApp };
+    const query: Record<string, string> = { app: meetingApp, until: String(Date.now() + linger), linger: String(linger) };
     if (brief) Object.assign(query, { title: brief.title, start: String(brief.start), end: String(brief.end), people: brief.people.slice(0, 4).join('|') });
+    if (soon) Object.assign(query, { mode: 'soon', kind: soon.kind, where: soon.where, join: soon.join ? '1' : '' });
     if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/popup.html?${new URLSearchParams(query)}`);
     else void win.loadFile(join(__dirname, '../renderer/popup.html'), { query });
     win.once('ready-to-show', () => win?.showInactive());
     mode = 'card';
-    timer = setTimeout(close, LINGER_MS);
+    timer = setTimeout(close, linger);
   };
 
   /** The card has just turned itself into the pill (on Take notes): fit the window to it. */
@@ -183,6 +194,10 @@ export function createMeetingPopup(icon: string) {
     status,
     close,
     isOpen: () => !!win && !win.isDestroyed(),
+    /** The question card is up (not the recording pill or its status). */
+    isCard: () => mode === 'card' && !!win && !win.isDestroyed(),
+    /** The card turned into the recording pill (on Take notes) and recording hasn't started yet. */
+    isRec: () => mode === 'rec' && !!win && !win.isDestroyed(),
     /** The pill is up saying how the notes went (rather than asking, or recording). */
     isStatus: () => mode === 'status' && !!win && !win.isDestroyed(),
   };

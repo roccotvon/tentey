@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
-export type NotetakerPrefs = { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean };
+export type NotetakerPrefs = { autoNotes: boolean; autoStart: boolean; openAtLogin: boolean; remind: number };
 export type Guest = { name: string; email: string; you: boolean; organizer: boolean; reply: 'accepted' | 'declined' | 'tentative' | 'needsAction' };
 export type GEvent = {
   id: string;
@@ -52,7 +52,7 @@ const api = {
   },
   /** The card that asks whether to take notes when a call starts. */
   popup: {
-    choose: (choice: 'take' | 'dismiss' | 'stop' | 'open') => ipcRenderer.send('popup:choose', choice),
+    choose: (choice: 'take' | 'join' | 'always' | 'dismiss' | 'stop' | 'open') => ipcRenderer.send('popup:choose', choice),
     /** How the notes are going after Stop: writing, saved, nothing heard, or a problem. */
     onStatus: (fn: (s: { kind: 'saving' | 'saved' | 'nothing' | 'failed'; title?: string; message?: string }) => void) => {
       const h = (_e: IpcRendererEvent, s: { kind: 'saving' | 'saved' | 'nothing' | 'failed'; title?: string; message?: string }) => fn(s);

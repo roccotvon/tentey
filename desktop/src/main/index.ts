@@ -244,7 +244,9 @@ ipcMain.on('notes:recording', (_e, on: boolean, info?: { app?: string }) => note
 ipcMain.on('notes:ready', (_e, title: string) => notetaker?.notesReady(title));
 ipcMain.on('notes:failed', (_e, message: string) => notetaker?.notesFailed(message));
 ipcMain.on('notes:nothing', () => notetaker?.notesNothing());
-ipcMain.on('popup:choose', (_e, choice: string) => notetaker?.popupChoice(choice === 'take' || choice === 'stop' || choice === 'open' ? choice : 'dismiss'));
+ipcMain.on('popup:choose', (_e, choice: string) =>
+  notetaker?.popupChoice(choice === 'take' || choice === 'join' || choice === 'always' || choice === 'stop' || choice === 'open' ? choice : 'dismiss'),
+);
 const aiCall = async <T>(work: () => Promise<T>) => {
   try {
     return { ok: true as const, value: await work() };
@@ -265,8 +267,10 @@ const gcalCall = async <T>(work: () => Promise<T>) => {
   }
 };
 ipcMain.handle('gcal:status', () => gcalStatus());
-ipcMain.handle('gcal:connect', (_e, hint?: string) => gcalCall(() => gcalConnect(typeof hint === 'string' ? hint : undefined)));
-ipcMain.handle('gcal:disconnect', () => gcalCall(() => gcalDisconnect()));
+ipcMain.handle('gcal:connect', (_e, hint?: string) =>
+  gcalCall(() => gcalConnect(typeof hint === 'string' ? hint : undefined)).finally(() => notetaker?.calendarChanged()),
+);
+ipcMain.handle('gcal:disconnect', () => gcalCall(() => gcalDisconnect()).finally(() => notetaker?.calendarChanged()));
 ipcMain.handle('gcal:events', (_e, from: number, to: number) => gcalCall(() => gcalEvents(Number(from), Number(to))));
 ipcMain.handle('gmail:status', () => gmailStatus());
 ipcMain.handle('gmail:connect', (_e, hint?: string) => gcalCall(() => gmailConnect(typeof hint === 'string' ? hint : undefined)));
