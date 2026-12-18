@@ -195,20 +195,32 @@
   position: fixed;
   inset: 0;
   z-index: 60;
+  /* Over the title bar a click should close the sheet, not grab the window. */
+  -webkit-app-region: no-drag;
 }
+/* The sheet sits the same distance from the top and the bottom of the window (--sheet-gap), so a
+   tall one never runs off the edge; it scrolls inside instead. */
 .team-scrim {
+  --sheet-gap: max(48px, 12vh);
   position: absolute;
   inset: 0;
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 14vh;
+  padding: var(--sheet-gap) 24px;
   background: rgba(17, 17, 15, 0.16);
   animation: team-fade 0.18s var(--ease);
 }
 .team-float.leaving .team-scrim {
   opacity: 0;
   transition: opacity 0.13s;
+}
+.team-float.leaving .team-sheet {
+  opacity: 0;
+  scale: 0.98;
+  transition:
+    opacity 0.13s,
+    scale 0.13s var(--ease);
 }
 @keyframes team-fade {
   from {
@@ -217,11 +229,18 @@
 }
 .team-sheet {
   position: relative;
-  width: min(440px, calc(100vw - 48px));
+  width: min(440px, 100%);
+  max-height: calc(100vh - 2 * var(--sheet-gap));
+  overflow-y: auto;
   padding: 28px 28px 22px;
   border-radius: 20px;
   background: var(--paper);
   box-shadow: var(--shadow-pop);
+  outline: none;
+  transform-origin: top center;
+  @starting-style {
+    scale: 0.98;
+  }
 }
 .team-x {
   position: absolute;
@@ -657,9 +676,7 @@
 .agents-sheet,
 .members-sheet,
 .share-sheet {
-  width: 480px;
-  max-height: calc(100vh - 18vh - 40px);
-  overflow-y: auto;
+  width: min(480px, 100%);
 }
 .agent-list,
 .member-list {
@@ -729,118 +746,280 @@
   min-height: 110px;
   line-height: 1.5;
 }
+/* Members: one grid. 24 px edge; the 56 px picture is as tall as the name (32) + 4 + the line under
+   it (20); rows are 48 px with their marks on the picture's left edge and their badges on the
+   button's right edge; 16 px between the parts. Only the list scrolls, so the name and the invite
+   button always stay in view. */
+.members-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 24px;
+}
+.members-sheet .team-x {
+  top: 26px;
+  right: 18px;
+}
 .members-top {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding-right: 24px;
+  min-width: 0;
+  padding-right: 32px;
+}
+.members-id {
+  min-width: 0;
 }
 .members-top h2 {
   margin: 0;
+  font-size: 28px;
+  line-height: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.members-top .team-lede {
+.members-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
   margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.members-meta .link {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+}
+/* A dot between the count and each action, centred in the 12 px gap. */
+.members-meta > * + *::before {
+  content: '';
+  position: absolute;
+  left: -7.5px;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.members-meta .link:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-strong);
+}
+.members-meta .link:disabled {
+  color: var(--text-3);
+  cursor: default;
 }
 .members-photo {
   position: relative;
   flex: none;
+  width: 56px;
+  height: 56px;
   padding: 0;
   border: 0;
-  border-radius: 18px;
+  border-radius: 16px;
   background: none;
   cursor: pointer;
-  transition: transform 0.18s var(--ease);
+  transition: scale 0.18s var(--ease);
 }
 .members-photo:disabled {
   cursor: default;
 }
 .members-photo:hover:not(:disabled) {
-  transform: scale(1.03);
+  scale: 1.03;
+}
+.members-photo:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
 }
 .members-photo .team-mono {
-  border-radius: 18px;
+  border-radius: 16px;
+}
+.members-photo .team-mono img {
+  border-radius: inherit;
 }
 .members-cam {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
+  right: -5px;
+  bottom: -5px;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--text);
   color: #fff;
-  box-shadow: 0 0 0 2.5px var(--paper);
+  box-shadow: 0 0 0 2px var(--paper);
 }
-.members-photo-acts {
-  display: flex;
-  gap: 14px;
-  margin-top: 6px;
+.members-sheet .team-problem {
+  margin: 12px 0 0;
 }
-.members-photo-acts .link {
+.members-sheet .member-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 0;
+  margin: 16px -8px 0;
   padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--border-strong);
+}
+/* A long list in a sheet fades out at whichever edge has more to scroll to, instead of cutting a
+   row in half. The fade follows the scroll position, so it's gone at the top and the bottom, and a
+   list that fits never fades at all. */
+@property --fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+.scroll-fade {
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+  animation: list-fade linear both;
+}
+/* Its own rule, after the one above: the build folds a timeline in the same rule into the
+   `animation` shorthand, which browsers reject. */
+.team-sheet .scroll-fade {
+  animation-timeline: scroll(self);
+}
+/* The agents list: the heading and the New agent button stay put and only the list scrolls. */
+.agents-sheet.pinned {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.agents-sheet.pinned > .sheet-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.agents-sheet.pinned .agent-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-block: 0;
+}
+@keyframes list-fade {
+  0% {
+    --fade-top: 0px;
+    --fade-bottom: 24px;
+  }
+  6%,
+  94% {
+    --fade-top: 24px;
+    --fade-bottom: 24px;
+  }
+  100% {
+    --fade-top: 24px;
+    --fade-bottom: 0px;
+  }
 }
 .member {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px;
+  min-height: 48px;
+  padding: 6px 8px;
   border-radius: 12px;
+}
+.member + .member {
+  margin-top: 2px;
 }
 .member-mark {
   flex: none;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
   border-radius: 50%;
   background: var(--surface-2);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
+  color: var(--text);
+}
+.member-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .member-text {
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  justify-content: center;
   flex: 1;
+  min-width: 0;
 }
 .member-text b {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
   font-size: 13.5px;
+  line-height: 18px;
   font-weight: 550;
 }
+.member-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .member-text b i {
+  flex: none;
   font-style: normal;
   font-weight: 400;
   color: var(--text-3);
 }
-.member-text span {
+.member-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12.5px;
+  line-height: 18px;
   color: var(--text-2);
 }
 .member-role {
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
   font-size: 11.5px;
   font-weight: 500;
+  line-height: 22px;
   color: var(--text-2);
-  padding: 2px 8px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--border);
+}
+.members-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 .members-hint {
-  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 18px;
   color: var(--text-3);
-  max-width: 200px;
-  line-height: 1.4;
+}
+.members-copy {
+  flex: none;
+  min-width: 164px;
+  gap: 7px;
 }
 .share-teams {
   display: flex;

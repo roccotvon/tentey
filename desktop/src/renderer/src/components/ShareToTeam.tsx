@@ -1,6 +1,7 @@
-import { Check, Hash, Loader2, Users, X } from 'lucide-react';
+import { Check, Hash, Loader2, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { TeamSheet } from '@/components/TeamSheet';
 import { TeamTile } from '@/components/TeamTile';
 import { type Channel, loadChannels, shareToTeam, type Snapshot, type Team, useTeams } from '@/lib/teams';
 
@@ -32,6 +33,7 @@ export function ShareToTeam({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Team | null>(null);
   const [problem, setProblem] = useState('');
+  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
     if (!team && teams?.length) setTeam(teams[0]!.id);
@@ -41,11 +43,6 @@ export function ShareToTeam({
     setChannels([]);
     if (team) void loadChannels(team).then(setChannels).catch(() => {});
   }, [team]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), onClose());
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   async function share() {
     const t = teams?.find((x) => x.id === team);
@@ -56,7 +53,7 @@ export function ShareToTeam({
       await shareToTeam(t.id, channel, note, body);
       setDone(t);
       onShared?.(t);
-      setTimeout(onClose, 900);
+      setTimeout(() => setClosing(true), 900);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'Couldn’t share it.');
       setBusy(false);
@@ -64,11 +61,7 @@ export function ShareToTeam({
   }
 
   return (
-    <div className="team-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="team-sheet share-sheet" role="dialog" aria-label={title}>
-        <button className="team-x" onClick={onClose} aria-label="Close">
-          <X size={16} />
-        </button>
+    <TeamSheet label={title} className="share-sheet" onClose={onClose} closing={closing}>
         <span className={`team-tile big ${done ? 'done' : ''}`}>{done ? <Check size={20} /> : <Users size={19} />}</span>
         <h2>{done ? `Shared with ${done.name}` : title}</h2>
         <p className="team-lede">{done ? 'Everyone in the team can open it now.' : `“${what}” goes into the team’s chat as a card anyone can open.`}</p>
@@ -117,7 +110,6 @@ export function ShareToTeam({
               </div>
             </>
           ))}
-      </div>
-    </div>
+    </TeamSheet>
   );
 }

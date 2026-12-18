@@ -1,6 +1,7 @@
-import { Loader2, Plus, Sparkles, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Loader2, Plus, Sparkles } from 'lucide-react';
+import { useState } from 'react';
 
+import { TeamSheet } from '@/components/TeamSheet';
 import { TentIcon } from '@/components/TentMark';
 import { type Agent, createAgent, slugFor, type Team } from '@/lib/teams';
 
@@ -15,12 +16,6 @@ export function TeamAgents({ team, agents, onClose, onMade, onUse }: { team: Tea
   const [instructions, setInstructions] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), onClose());
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   async function make() {
     setBusy(true);
@@ -37,11 +32,7 @@ export function TeamAgents({ team, agents, onClose, onMade, onUse }: { team: Tea
 
   const slug = slugFor(name);
   return (
-    <div className="team-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="team-sheet agents-sheet" role="dialog" aria-label={`${team.name} agents`}>
-        <button className="team-x" onClick={onClose} aria-label="Close">
-          <X size={16} />
-        </button>
+    <TeamSheet label={`${team.name} agents`} className={`agents-sheet ${making ? '' : 'pinned'}`} onClose={onClose}>
         {making ? (
           <form
             onSubmit={(e) => {
@@ -88,10 +79,10 @@ export function TeamAgents({ team, agents, onClose, onMade, onUse }: { team: Tea
             </div>
           </form>
         ) : (
-          <div>
+          <div className="sheet-body">
             <h2>Agents</h2>
             <p className="team-lede">Type @ in {team.name}’s chat to call one in. Pick one here to start a message to it.</p>
-            <div className="agent-list">
+            <div className="agent-list scroll-fade">
               {agents.map((a) => (
                 <button key={a.slug} className="agent-row" onClick={() => onUse(a.slug)}>
                   <span className={`agent-mark ${a.custom ? 'own' : ''}`}>{a.custom ? a.name[0]?.toUpperCase() : <TentIcon size={14} />}</span>
@@ -113,7 +104,6 @@ export function TeamAgents({ team, agents, onClose, onMade, onUse }: { team: Tea
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </TeamSheet>
   );
 }

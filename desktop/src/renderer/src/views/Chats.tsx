@@ -86,6 +86,15 @@ function Monogram({ text, size = 40 }: { text: string; size?: number }) {
   );
 }
 
+let ruler: CanvasRenderingContext2D | null = null;
+/** How wide a line of text is in a given CSS font, in pixels. */
+function textWidth(text: string, font: string): number {
+  ruler ??= document.createElement('canvas').getContext('2d');
+  if (!ruler) return text.length * 7.5;
+  ruler.font = font;
+  return ruler.measureText(text).width;
+}
+
 /** Chats: Tentey, your teams, then your direct messages, newest first; the one you picked on the right. */
 export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Props) {
   const { teams } = useTeams();
@@ -365,18 +374,30 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
   const [openReplies, setOpenReplies] = useState<Set<string>>(new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  // In a narrow window the hint after the name would wrap the box to two lines, so it drops off.
-  const [roomy, setRoomy] = useState(true);
+  // The hint in the empty box is measured against the box's width, so it's always one line: the
+  // whole hint when it fits, then just "Message <name>", then the name cut short with an ellipsis.
+  const [room, setRoom] = useState(0);
   useEffect(() => {
-    const el = box.current;
+    const el = input.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setRoomy((e?.contentRect.width ?? 999) > 520));
+    const ro = new ResizeObserver(([e]) => setRoom(e?.contentRect.width ?? 0));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   const partner = dm.partner;
-  const first = team ? (where ?? team.name) : (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0];
+  const first = team ? (where ?? team.name) : (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0]!;
+  const hint = useMemo(() => {
+    const el = input.current;
+    const font = el ? getComputedStyle(el).font : '';
+    const options = replyTo ? ['Reply, or @ an agent', 'Reply'] : [`Message ${first}, or type @ for an agent`, `Message ${first}`];
+    if (!room || !font) return options[0]!;
+    const fits = (t: string) => textWidth(t, font) <= room - 2;
+    const whole = options.find(fits);
+    if (whole) return whole;
+    let name = first;
+    while (name.length > 1 && !fits(`Message ${name}…`)) name = name.slice(0, -1).trimEnd();
+    return replyTo ? 'Reply' : `Message ${name}…`;
+  }, [room, first, replyTo]);
   const callable = useMemo<Agent[]>(() => agents ?? GALLERY.filter((a) => AGENTS[a.slug]), [agents]);
   const [pick, setPick] = useState(0);
   // Typing @ at the end of the box lists the agents that start with what follows it.
@@ -684,7 +705,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             ))}
           </div>
         )}
-        <div className="composer chat-composer" ref={box}>
+        <div className="composer chat-composer">
           <button
             className="composer-tent"
             title="Mention Tentey"
@@ -720,7 +741,7 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
               }
               if (e.key === 'Escape' && replyTo) setReplyTo(null);
             }}
-            placeholder={replyTo ? (roomy ? 'Reply, or @ an agent' : 'Reply') : roomy ? `Message ${first}, or type @ for an agent` : `Message ${first}`}
+            placeholder={hint}
           />
           <button className="send" onClick={() => void submit()} disabled={!draft.trim()} aria-label="Send">
             <ArrowUp size={16} />
