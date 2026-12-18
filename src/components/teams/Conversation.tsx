@@ -45,8 +45,13 @@ import { AgentMark } from './AgentMark';
 import { LongText } from './LongText';
 import { appear, dimIn, dimOut, rise } from './motion';
 import { TeamEvent } from './TeamEvent';
+import { AddTasksButton, NewTaskButton, TaskCard } from './TaskCard';
+import { DONE, isTaskCard, tasksFromList } from '@/lib/tasks';
+import { postTasks } from '@/services/tasks';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** Lines of a Tasks agent's list this phone has posted (message id | title), so they aren't offered again. */
+const addedHere = new Set<string>();
 
 type MessageProps = {
   m: TeamMessage;
@@ -58,6 +63,10 @@ type MessageProps = {
   onReact?: (m: TeamMessage, emoji: string) => void;
   onActions?: (m: TeamMessage) => void;
   onOpenReplies?: (m: TeamMessage) => void;
+  /** Everyone in the chat: who a task is for, and who ticked it. */
+  members?: Profile[];
+  /** Under the Tasks agent's list: how many lines aren't tasks yet, and posting them. */
+  addTasks?: { count: number; other: boolean; busy: boolean; onPress: () => void };
 };
 
 /** Reaction pills under a message: one per emoji with its count; yours are filled. Tap to toggle. */
@@ -105,6 +114,8 @@ function Message(props: MessageProps) {
   const { m, mine, replies, reactions, me, onReact, onActions, onOpenReplies } = props;
   const { colors } = useTheme();
   const align = m.agent ? 'flex-start' : mine ? 'flex-end' : 'flex-start';
+  // A task's ✓ is its tick, not a reaction pill.
+  const pills = isTaskCard(m.card) ? reactions?.filter((r) => r.emoji !== DONE) : reactions;
   const lastTap = useRef(0);
   // Double-tap a message to heart it, the way people expect from texting.
   const tap = () => {
@@ -133,7 +144,7 @@ function Message(props: MessageProps) {
         </View>
       ) : null}
       <MessageBody {...props} />
-      {reactions?.length ? <Reactions m={m} list={reactions} me={me} align={align} onReact={onReact} /> : null}
+      {pills?.length ? <Reactions m={m} list={pills} me={me} align={align} onReact={onReact} /> : null}
       {replies && onOpenReplies ? (
         <PressableScale haptic="tick" onPress={() => onOpenReplies(m)} style={[styles.repliesChip, { alignSelf: align, backgroundColor: colors.surface }]} accessibilityLabel={`${replies} replies`}>
           <MessageSquareText size={13} color={colors.text} strokeWidth={1.8} />
@@ -146,13 +157,28 @@ function Message(props: MessageProps) {
   );
 }
 
-function MessageBody({ m, mine, showAuthor }: MessageProps) {
+function MessageBody({ m, mine, showAuthor, reactions, me, onReact, members, addTasks }: MessageProps) {
   const { colors } = useTheme();
   const author = people((s) => (m.author ? s.byId[m.author] : undefined));
   const view = useUI((s) => s.view);
   const seen = useSeenSkill(m.agent ?? 'tentey', m.team_id);
   const agent = m.agent ? { slug: m.agent, name: seen.name } : undefined;
   const who = agent ? agent.name : mine ? 'You' : author?.name || (author ? `@${author.username}` : 'Someone');
+  if (isTaskCard(m.card)) {
+    return (
+      <TaskCard
+        card={m.card}
+        author={who}
+        mine={mine && !agent}
+        showAuthor={showAuthor}
+        createdAt={m.created_at}
+        ticks={reactions?.filter((r) => r.emoji === DONE && r.user_id) ?? []}
+        me={me}
+        members={members}
+        onToggle={onReact ? () => onReact(m, DONE) : undefined}
+      />
+    );
+  }
   if (agent) {
     return (
       <View style={{ alignItems: 'flex-start', gap: 6 }}>
@@ -209,6 +235,7 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
             </T>
           </PressableScale>
         ) : null}
+        {addTasks ? <AddTasksButton {...addTasks} /> : null}
       </View>
     );
   }
@@ -327,10 +354,54 @@ export function Conversation({
   const list = useRef<FlatList<TeamMessage>>(null);
   const where = replyTo ? 'thread' : 'channel';
 
+  // ---------- tasks ----------
+  // The titles already posted as tasks here, so the Tasks agent's list isn't added twice.
+  const taskTitles = useMemo(() => new Set(shown.flatMap((m) => (isTaskCard(m.card) ? [m.card.title.toLowerCase()] : []))), [shown]);
+  const [adding, setAdding] = useState<Set<string>>(new Set());
+  const addTasksFor = (m: TeamMessage): MessageProps['addTasks'] => {
+    if (m.agent !== 'tasks' || !members.length) return undefined;
+    const lines = tasksFromList(m.body, members);
+    if (!lines.length) return undefined;
+    const left = lines.filter((t) => !taskTitles.has(t.title.toLowerCase()) && !addedHere.has(`${m.id}|${t.title.toLowerCase()}`));
+    return {
+      count: left.length,
+      other: left.length < lines.length,
+      busy: adding.has(m.id),
+      onPress: () => {
+        haptics.tick();
+        setAdding((s) => new Set(s).add(m.id));
+        const done = new Set(taskTitles);
+        // Tasks go where the list is: its channel (a reply's channel is its parent's).
+        void postTasks(teamId, m.channel_id ?? null, left, members, done)
+          .then(({ added }) => {
+            if (added) haptics.success();
+            if (added && replyTo) toast(`Added ${added} ${added === 1 ? 'task' : 'tasks'} to the chat`);
+          })
+          .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t add the tasks', { tone: 'warn' }))
+          .finally(() => {
+            // The ones that went up (postTasks adds each to `done`) aren't offered again, even if a later one failed.
+            for (const t of left) if (done.has(t.title.toLowerCase())) addedHere.add(`${m.id}|${t.title.toLowerCase()}`);
+            setAdding((s) => {
+              const next = new Set(s);
+              next.delete(m.id);
+              return next;
+            });
+          });
+      },
+    };
+  };
+  const newTask = () => router.push({ pathname: '/team/task', params: { id: teamId, ...(channelId ? { channel: channelId } : {}) } });
+
   // Stay at the newest message once the list has laid it out; opening the chat jumps straight there.
   const settled = useRef(false);
+  // A new message, or anything while you're at the bottom, moves the list; ticking a task or
+  // reacting further up (which changes its height too) leaves you where you are.
+  const followed = useRef(0);
+  const atEnd = useRef(true);
   const follow = () => {
     if (!items.length) return;
+    if (settled.current && items.length === followed.current && !atEnd.current) return;
+    followed.current = items.length;
     list.current?.scrollToEnd({ animated: settled.current });
     settled.current = true;
   };
@@ -477,6 +548,11 @@ export function Conversation({
           data={shown}
           keyExtractor={(m) => m.id}
           onContentSizeChange={follow}
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120;
+          }}
+          scrollEventThrottle={64}
           contentContainerStyle={{ padding: space.gutter, gap: 12, flexGrow: 1 }}
           ListHeaderComponent={header}
           renderItem={({ item, index }) => {
@@ -493,6 +569,8 @@ export function Conversation({
                 onReact={onReact ? react : undefined}
                 onActions={actions}
                 onOpenReplies={replyTo ? undefined : openReplies}
+                members={members}
+                addTasks={addTasksFor(item)}
               />
             );
           }}
@@ -623,6 +701,7 @@ export function Conversation({
         >
           <TentTile size={34} live={Boolean(working)} soft />
         </PressableScale>
+        {replyTo || draft ? null : <NewTaskButton onPress={newTask} />}
         <View style={[styles.field, { backgroundColor: colors.surface }]}>
           <TextInput
             ref={input}
