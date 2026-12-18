@@ -8,7 +8,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
 export type Person = { id: string; username: string; name: string | null };
-export type SharedNote = { id?: string; title?: string; summary?: string; kind?: string; startedAt?: string };
+export type SharedNote = { id?: string; title?: string; summary?: string; kind?: string; startedAt?: string; doc?: string; docKind?: 'page' | 'sheet' };
 export type EventCard = { type: 'event'; title: string; start: string; end?: string; location?: string };
 export type Message = {
   id: string;

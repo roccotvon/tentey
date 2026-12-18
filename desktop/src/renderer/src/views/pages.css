@@ -447,3 +447,52 @@ body.pe-dragging * {
   cursor: default;
   user-select: none;
 }
+
+/* ----- Teammates in a live page: a coloured caret with their name, and their selection ----- */
+.pe-peers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.pe-peer-sel {
+  position: absolute;
+  border-radius: 2px;
+}
+.pe-peer-caret {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--peer);
+  pointer-events: auto;
+}
+.pe-peer-caret::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--peer);
+}
+.pe-peer-flag {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + 2px);
+  padding: 3px 6px 3px;
+  border-radius: 5px 5px 5px 1px;
+  background: var(--peer);
+  color: #fff;
+  font: 600 10.5px/1.1 var(--font);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.pe-peer-caret.quiet .pe-peer-flag {
+  opacity: 0;
+}
+.pe-peer-caret.quiet:hover .pe-peer-flag {
+  opacity: 1;
+}

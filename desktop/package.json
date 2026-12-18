@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "description": "Tentey for Windows and Mac: every meeting, under one tent.",
   "license": "MIT",
-  "author": { "name": "Tentey", "url": "https://tentey.com" },
+  "author": {
+    "name": "Tentey",
+    "url": "https://tentey.com"
+  },
   "homepage": "https://tentey.com",
   "private": true,
   "main": "out/main/index.js",
@@ -21,9 +24,6 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource/instrument-serif": "^5.2.8",
     "@supabase/supabase-js": "^2.120.0",
-    "lucide-react": "^1.91.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -31,8 +31,12 @@
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "yjs": "^13.6.33"
   },
   "allowScripts": {
     "electron@45.7.0": true
@@ -41,11 +45,28 @@
   "build": {
     "appId": "com.tentey.desktop",
     "productName": "Tentey",
-    "protocols": [{ "name": "Tentey", "schemes": ["tentey"] }],
+    "protocols": [
+      {
+        "name": "Tentey",
+        "schemes": [
+          "tentey"
+        ]
+      }
+    ],
     "copyright": "Copyright © 2026 Tentey",
-    "directories": { "output": "release" },
-    "files": ["out/**", "package.json"],
-    "win": { "target": ["nsis"], "icon": "build/icon.ico" },
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
@@ -67,7 +88,10 @@
       "include": "build/installer.nsh"
     },
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
       "hardenedRuntime": true,
@@ -76,6 +100,15 @@
         "NSAudioCaptureUsageDescription": "Tentey hears the other people in your meeting so your notes include what they said."
       }
     },
-    "extraResources": [{ "from": "build", "to": ".", "filter": ["icon.png", "icon.ico"] }]
+    "extraResources": [
+      {
+        "from": "build",
+        "to": ".",
+        "filter": [
+          "icon.png",
+          "icon.ico"
+        ]
+      }
+    ]
   }
 }

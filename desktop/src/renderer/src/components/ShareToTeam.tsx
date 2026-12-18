@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 
 import { TeamSheet } from '@/components/TeamSheet';
 import { TeamTile } from '@/components/TeamTile';
+import type { LiveContent } from '@/lib/live/model';
+import { shareLive } from '@/lib/liveDocs';
 import { type Channel, loadChannels, shareToTeam, type Snapshot, type Team, useTeams } from '@/lib/teams';
 
 /**
@@ -14,6 +16,7 @@ export function ShareToTeam({
   note,
   body: initial = '',
   title = 'Share to a team',
+  live,
   onClose,
   onShared,
 }: {
@@ -22,8 +25,11 @@ export function ShareToTeam({
   note: Snapshot | null;
   body?: string;
   title?: string;
+  /** A page, sheet or note to share as a live team doc everyone edits together. */
+  live?: { content: LiveContent; localId: string };
   onClose: () => void;
-  onShared?: (team: Team) => void;
+  /** `doc` is the live team doc it became, when there is one. */
+  onShared?: (team: Team, doc: string | null) => void;
 }) {
   const { teams } = useTeams();
   const [team, setTeam] = useState<string | null>(null);
@@ -50,9 +56,9 @@ export function ShareToTeam({
     setBusy(true);
     setProblem('');
     try {
-      await shareToTeam(t.id, channel, note, body);
+      const doc = live ? await shareLive(t, channel, live.content, live.localId, body, note) : (await shareToTeam(t.id, channel, note, body), null);
       setDone(t);
-      onShared?.(t);
+      onShared?.(t, doc);
       setTimeout(() => setClosing(true), 900);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'Couldn’t share it.');
@@ -64,7 +70,7 @@ export function ShareToTeam({
     <TeamSheet label={title} className="share-sheet" onClose={onClose} closing={closing}>
         <span className={`team-tile big ${done ? 'done' : ''}`}>{done ? <Check size={20} /> : <Users size={19} />}</span>
         <h2>{done ? `Shared with ${done.name}` : title}</h2>
-        <p className="team-lede">{done ? 'Everyone in the team can open it now.' : `“${what}” goes into the team’s chat as a card anyone can open.`}</p>
+        <p className="team-lede">{done ? (live ? 'Everyone in the team can open it and edit it with you.' : 'Everyone in the team can open it now.') : live ? `“${what}” goes into the team’s chat, and everyone in the team can edit it with you, live.` : `“${what}” goes into the team’s chat as a card anyone can open.`}</p>
         {!done &&
           (teams && !teams.length ? (
             <p className="team-found">You’re not in a team yet. Make one from Teams in the sidebar.</p>

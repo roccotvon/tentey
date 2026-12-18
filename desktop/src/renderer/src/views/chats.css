@@ -608,3 +608,12 @@
   width: 80%;
   height: 10px;
 }
+.msg-note.live {
+  cursor: pointer;
+  transition: box-shadow 0.15s;
+}
+.msg-note.live:hover,
+.msg-note.live:focus-visible {
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
