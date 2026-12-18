@@ -137,6 +137,8 @@ const api = {
   files: {
     /** How many pages a PDF has, or null when it can't tell. */
     pages: (data: Uint8Array): Promise<number | null> => ipcRenderer.invoke('files:pages', data),
+    /** A JPEG of a PDF's first page for its card, or null when it can't be drawn. */
+    thumb: (data: Uint8Array): Promise<Uint8Array | null> => ipcRenderer.invoke('files:thumb', data),
     /** A note or doc page (its HTML) printed to a PDF. */
     makePdf: (title: string, html: string): Promise<{ data: Uint8Array; pages: number | null } | null> => ipcRenderer.invoke('files:make-pdf', title, html),
     /** Opens a PDF in the app's reader window. */

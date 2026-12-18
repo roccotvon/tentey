@@ -21,6 +21,8 @@ export type Attachment = {
   height?: number;
   /** A PDF's page count, when it could be read. */
   pages?: number;
+  /** A picture of a PDF's first page (a JPEG in the same folder), for its card. */
+  thumb?: string;
 };
 
 /** A file picked, pasted or dropped, ready to go with the next message. */
@@ -35,6 +37,8 @@ export type Pending = {
   pages?: number;
   /** A local link for the tray's thumbnail. */
   preview?: string;
+  /** A PDF's first page as a JPEG, being drawn while the message is written. */
+  thumb?: Promise<Blob | null>;
 };
 
 export const BUCKET = 'chat-files';
@@ -66,6 +70,14 @@ export function attachmentLine(list: Attachment[] | null | undefined): string {
 }
 
 const uid = () => crypto.randomUUID().replace(/-/g, '');
+
+/** Starts drawing a PDF's first page; never fails (no picture is fine). */
+function drawThumb(data: Uint8Array): Promise<Blob | null> {
+  return window.tentey.files
+    .thumb(data)
+    .then((jpg) => (jpg?.byteLength ? new Blob([new Uint8Array(jpg)], { type: 'image/jpeg' }) : null))
+    .catch(() => null);
+}
 
 /** Reads a photo's size, and makes a big one smaller (a JPEG, or a PNG for screenshots that stay small). */
 async function preparePhoto(file: Blob, name: string): Promise<Pending> {
@@ -105,7 +117,7 @@ export async function prepare(file: File): Promise<Pending> {
     const data = new Uint8Array(await file.arrayBuffer());
     const pages = await window.tentey.files.pages(data).catch(() => null);
     if (pages === null && !new TextDecoder('latin1').decode(data.subarray(0, 1024)).includes('%PDF-')) throw new Error(`“${name}” isn’t a PDF.`);
-    return { id: uid(), kind: 'pdf', name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, mime: 'application/pdf', data: file, ...(pages ? { pages } : {}) };
+    return { id: uid(), kind: 'pdf', name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, mime: 'application/pdf', data: file, thumb: drawThumb(data), ...(pages ? { pages } : {}) };
   }
   if (/^image\//.test(file.type)) return preparePhoto(file, name);
   throw new Error(`“${name}” can’t be sent. Chats take photos and PDFs.`);
@@ -114,7 +126,7 @@ export async function prepare(file: File): Promise<Pending> {
 /** A PDF made on this computer (from a note or a doc), ready to send. */
 export function pendingPdf(name: string, made: { data: Uint8Array; pages: number | null }): Pending {
   const bytes = new Uint8Array(made.data);
-  return { id: uid(), kind: 'pdf', name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, mime: 'application/pdf', data: new Blob([bytes], { type: 'application/pdf' }), ...(made.pages ? { pages: made.pages } : {}) };
+  return { id: uid(), kind: 'pdf', name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, mime: 'application/pdf', data: new Blob([bytes], { type: 'application/pdf' }), thumb: drawThumb(bytes), ...(made.pages ? { pages: made.pages } : {}) };
 }
 
 /** Puts one file in the chat's folder and says how the message lists it. */
@@ -128,6 +140,14 @@ export async function upload(teamId: string, p: Pending): Promise<Attachment> {
     if (/size|too large|413/i.test(error.message)) throw new Error(`“${p.name}” is too big to send.`);
     throw new Error(`Couldn’t send “${p.name}”. Try again.`);
   }
+  // A PDF's first page goes next to it; if that doesn't work the card shows a drawn page instead.
+  let thumb: string | undefined;
+  const jpg = p.kind === 'pdf' && p.thumb ? await p.thumb : null;
+  if (jpg) {
+    const at = `${teamId}/${uid()}.jpg`;
+    const up = await supabase.storage.from(BUCKET).upload(at, jpg, { contentType: 'image/jpeg', upsert: false, cacheControl: '31536000' });
+    if (!up.error) thumb = at;
+  }
   return {
     kind: p.kind,
     path,
@@ -136,12 +156,13 @@ export async function upload(teamId: string, p: Pending): Promise<Attachment> {
     size: p.data.size,
     ...(p.width ? { width: p.width, height: p.height } : {}),
     ...(p.pages ? { pages: p.pages } : {}),
+    ...(thumb ? { thumb } : {}),
   };
 }
 
 /** Takes files off the server, for a message you deleted (or one that never posted). */
 export async function removeFiles(list: Attachment[] | null | undefined): Promise<void> {
-  const paths = (list ?? []).map((a) => a.path);
+  const paths = (list ?? []).flatMap((a) => (a.thumb ? [a.path, a.thumb] : [a.path]));
   if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
 }
 

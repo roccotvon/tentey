@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { app, BrowserWindow, dialog, shell } from 'electron';
 
@@ -114,4 +115,89 @@ export async function openPdf(parent: BrowserWindow | null, name: string, data: 
     writeFileSync(path, Buffer.from(data));
     return (await shell.openPath(path)) === '';
   }
+}
+
+/* ---------- Page previews ---------- */
+
+/** Where the page sits in a capture of the reader: the widest white run across a row, from its top. */
+function pageBox(img: Electron.NativeImage): Electron.Rectangle | null {
+  const { width: W, height: H } = img.getSize();
+  if (!W || !H) return null;
+  const b = img.toBitmap();
+  const white = (x: number, y: number) => {
+    const i = (y * W + x) * 4;
+    return b[i]! > 232 && b[i + 1]! > 232 && b[i + 2]! > 232;
+  };
+  let best: [number, number] = [0, -1];
+  for (const f of [0.08, 0.2, 0.35]) {
+    const y = Math.floor(H * f);
+    let s = -1;
+    for (let x = 0; x <= W; x++) {
+      const w = x < W && white(x, y);
+      if (w && s < 0) s = x;
+      if (!w && s >= 0) {
+        if (x - s > best[1] - best[0]) best = [s, x];
+        s = -1;
+      }
+    }
+  }
+  const [x0, x1] = best;
+  const width = x1 - x0;
+  if (width < W * 0.2) return null;
+  const mid = Math.floor((x0 + x1) / 2);
+  let y = 0;
+  while (y < H && !white(mid, y) && !white(x0 + 2, y)) y++;
+  // The top of the page, cut to a portrait card at most.
+  const height = Math.min(H - y - 2, Math.round(width * 1.3));
+  return height < 50 ? null : { x: x0, y, width, height };
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * A picture of a PDF's first page (a JPEG about 480 wide) for the card in the chat, or null when the
+ * page can't be drawn in a few seconds. The PDF is drawn in a hidden window by the same sandboxed
+ * reader that opens them, one at a time.
+ */
+export function pdfThumb(data: Uint8Array): Promise<Uint8Array | null> {
+  const run = async (): Promise<Uint8Array | null> => {
+    if (!(data instanceof Uint8Array) || !data.byteLength || data.byteLength > MAX * 2) return null;
+    const dir = join(app.getPath('temp'), 'tentey-files', `t${Math.random().toString(36).slice(2, 10)}`);
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, 'page.pdf');
+    writeFileSync(path, Buffer.from(data));
+    const win = new BrowserWindow({
+      show: false,
+      width: 1300,
+      height: 1000,
+      paintWhenInitiallyHidden: true,
+      backgroundColor: '#282828',
+      webPreferences: { sandbox: true, contextIsolation: true, javascript: true, plugins: true },
+    });
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    try {
+      await win.loadURL(`${pathToFileURL(path).href}#toolbar=0&navpanes=0&scrollbar=0&view=Fit`);
+      for (let i = 0; i < 24; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        if (win.isDestroyed()) return null;
+        if (!pageBox(await win.webContents.capturePage())) continue;
+        // Drawn: give the rest of the page a moment, then take it.
+        await new Promise((r) => setTimeout(r, 400));
+        const img = await win.webContents.capturePage();
+        const box = pageBox(img);
+        if (!box) return null;
+        return new Uint8Array(img.crop(box).resize({ width: 480, quality: 'best' }).toJPEG(80));
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      if (!win.isDestroyed()) win.destroy();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const next = queue.then(run, run);
+  queue = next.catch(() => null);
+  return next;
 }

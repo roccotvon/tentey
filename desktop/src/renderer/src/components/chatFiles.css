@@ -18,10 +18,7 @@
   grid-template-columns: repeat(2, 150px);
 }
 .msg.mine .msg-photos.many {
-  direction: rtl;
-}
-.msg.mine .msg-photos.many > * {
-  direction: ltr;
+  justify-content: end;
 }
 .msg-photo {
   position: relative;
@@ -68,43 +65,132 @@
 }
 
 .msg-pdf {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  width: 300px;
+  position: relative;
+  width: 248px;
   max-width: 100%;
   margin-bottom: 4px;
-  padding: 4px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--paper);
   box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 .msg-pdf-open {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
+  display: block;
+  width: 100%;
+  padding: 0;
   border: 0;
-  border-radius: 10px;
   background: none;
   font: inherit;
+  color: inherit;
   text-align: left;
   cursor: pointer;
 }
-.msg-pdf-open:hover {
-  background: var(--surface);
+/* The page sits on a soft grey desk, cut off at the bottom like a sheet half out of a folder. */
+.msg-pdf-cover {
+  position: relative;
+  display: block;
+  height: 150px;
+  padding: 14px 22px 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+}
+.msg-pdf-page {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 6px 6px 0 0;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 6px 18px rgba(0, 0, 0, 0.08);
+  transition: transform 0.25s var(--ease);
+}
+.msg-pdf-open:hover .msg-pdf-page {
+  transform: translateY(-3px);
+}
+.msg-pdf-page.shot {
+  overflow: hidden;
+}
+.msg-pdf-page.shot img {
+  display: block;
+  width: 100%;
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+}
+.msg-pdf-page.shot.in img {
+  opacity: 1;
+}
+.msg-pdf-page.shot:not(.in)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(0, 0, 0, 0.04) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+/* The drawn page: a title in ink, then grey lines of text with paragraph breaks. */
+.msg-pdf-page.drawn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 18px 0;
+}
+.msg-pdf-page.drawn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 0 6px 0 6px;
+  background: linear-gradient(225deg, var(--surface) 50%, #e7e7e7 50%);
+}
+.drawn-title {
+  display: -webkit-box;
+  margin-bottom: 4px;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: #111;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.drawn-line {
+  flex: none;
+  height: 4px;
+  border-radius: 2px;
+  background: #e4e4e4;
+}
+.drawn-gap {
+  flex: none;
+  height: 2px;
+}
+.msg-pdf-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--text);
+}
+.msg-pdf-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 44px 11px 12px;
+  border-top: 1px solid var(--border);
 }
 .msg-pdf-mark {
   flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 40px;
-  border-radius: 7px;
-  background: var(--surface-2);
-  color: var(--text);
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 .msg-pdf-text {
   display: flex;
@@ -122,8 +208,13 @@
   font-size: 12px;
   color: var(--text-3);
 }
+.msg-pdf-text small.bad {
+  color: var(--text);
+}
 .msg-pdf-save {
-  flex: none;
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
   display: grid;
   place-items: center;
   width: 30px;
@@ -195,8 +286,8 @@
   }
 }
 .lightbox-img {
-  max-width: 100%;
-  max-height: 100%;
+  max-width: calc(100vw - 144px);
+  max-height: calc(100vh - 104px - var(--titlebar));
   border-radius: 10px;
   object-fit: contain;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4);
@@ -322,6 +413,15 @@
   border-radius: 12px;
   background: var(--paper);
   box-shadow: var(--shadow-card);
+}
+.file-chip-page {
+  flex: none;
+  width: 38px;
+  height: 48px;
+  border-radius: 4px;
+  object-fit: cover;
+  object-position: top;
+  box-shadow: 0 0 0 1px var(--border);
 }
 .file-chip-pdf > span {
   display: flex;

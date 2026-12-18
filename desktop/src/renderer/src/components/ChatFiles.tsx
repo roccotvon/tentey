@@ -95,16 +95,57 @@ function PdfCard({ a }: { a: Attachment }) {
   return (
     <div className="msg-pdf">
       <button type="button" className="msg-pdf-open" onClick={() => void go('open')} title={`Open ${a.name}`}>
-        <span className="msg-pdf-mark">{busy === 'open' ? <Loader2 size={16} className="spin" /> : <FileText size={17} strokeWidth={1.8} />}</span>
-        <span className="msg-pdf-text">
-          <b>{a.name}</b>
-          <small>{problem || `PDF · ${pdfLine(a)}`}</small>
+        <span className="msg-pdf-cover">
+          {a.thumb ? <PageShot path={a.thumb} name={a.name} /> : <DrawnPage name={a.name} />}
+          {busy === 'open' && (
+            <span className="msg-pdf-busy">
+              <Loader2 size={18} className="spin" />
+            </span>
+          )}
+        </span>
+        <span className="msg-pdf-foot">
+          <span className="msg-pdf-mark">PDF</span>
+          <span className="msg-pdf-text">
+            <b>{a.name.replace(/\.pdf$/i, '')}</b>
+            <small className={problem ? 'bad' : ''}>{problem || pdfLine(a)}</small>
+          </span>
         </span>
       </button>
       <button type="button" className="msg-pdf-save" onClick={() => void go('save')} title="Save a copy" aria-label={`Save ${a.name}`}>
         {busy === 'save' ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
       </button>
     </div>
+  );
+}
+
+/** The PDF's own first page, top-aligned on the card. */
+function PageShot({ path, name }: { path: string; name: string }) {
+  const { url, failed } = useFileUrl(path);
+  const [loaded, setLoaded] = useState(false);
+  if (failed) return <DrawnPage name={name} />;
+  return (
+    <span className={`msg-pdf-page shot ${loaded ? 'in' : ''}`}>
+      {url && <img src={url} alt="" draggable={false} onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} />}
+    </span>
+  );
+}
+
+/**
+ * A page drawn for a PDF with no picture of its own: its title set at the top, then lines of
+ * "text" whose lengths come from the name, so each file looks a little different.
+ */
+export function DrawnPage({ name }: { name: string }) {
+  let h = 7;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const widths = Array.from({ length: 9 }, (_, i) => {
+    h = (h * 1103515245 + 12345) >>> 0;
+    return i === 3 || i === 7 ? 0 : 52 + (h % 46);
+  });
+  return (
+    <span className="msg-pdf-page drawn" aria-hidden>
+      <span className="drawn-title">{name.replace(/\.pdf$/i, '')}</span>
+      {widths.map((w, i) => (w ? <span key={i} className="drawn-line" style={{ width: `${w}%` }} /> : <span key={i} className="drawn-gap" />))}
+    </span>
   );
 }
 
@@ -195,6 +236,12 @@ export function useChatFiles() {
       try {
         const p = await prepare(f);
         setPending((cur) => [...cur, p]);
+        // A PDF's first page shows in the tray once it's drawn.
+        void p.thumb?.then((jpg) => {
+          if (!jpg) return;
+          const preview = URL.createObjectURL(jpg);
+          setPending((cur) => (cur.some((x) => x.id === p.id) ? cur.map((x) => (x.id === p.id ? { ...x, preview } : x)) : (URL.revokeObjectURL(preview), cur)));
+        });
       } catch (e) {
         setProblem(e instanceof Error ? e.message : 'Couldn’t add that file.');
       }
@@ -297,7 +344,7 @@ export function FileTray({ pending, sending, onRemove }: { pending: Pending[]; s
             <img src={p.preview} alt="" />
           ) : (
             <span className="file-chip-pdf">
-              <FileText size={16} strokeWidth={1.8} />
+              {p.preview ? <img className="file-chip-page" src={p.preview} alt="" /> : <FileText size={16} strokeWidth={1.8} />}
               <span>
                 <b>{p.name}</b>
                 <small>{pdfLine({ pages: p.pages, size: p.data.size })}</small>

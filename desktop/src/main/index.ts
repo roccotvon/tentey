@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
 
 import { AiError, ask, chatCall, transcribe, writeNotes } from './ai';
-import { makePdf, openPdf, pdfPages, saveChatFile } from './chatFiles';
+import { makePdf, openPdf, pdfPages, pdfThumb, saveChatFile } from './chatFiles';
 import { deleteDoc, exportFile, getDoc, listDocs, saveDoc } from './docs';
 import { gcalConnect, gcalDisconnect, gcalEvents, gcalStatus } from './gcal';
 import { fileName, makeFile, writeAll } from './docFiles';
@@ -291,6 +291,7 @@ ipcMain.on('system:notify', (_e, title: unknown, body: unknown, go: unknown) =>
 // Files in chats: a PDF's page count, a note or doc made into a PDF, and opening or saving what was sent.
 const bytes = (v: unknown) => (v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array());
 ipcMain.handle('files:pages', (_e, data: unknown) => pdfPages(bytes(data)));
+ipcMain.handle('files:thumb', (_e, data: unknown) => pdfThumb(bytes(data)));
 ipcMain.handle('files:make-pdf', (_e, title: unknown, html: unknown) => makePdf(String(title ?? 'Untitled'), String(html ?? '')));
 ipcMain.handle('files:open-pdf', (e, name: unknown, data: unknown) => openPdf(BrowserWindow.fromWebContents(e.sender), String(name ?? 'Document.pdf'), bytes(data)));
 ipcMain.handle('files:save', (e, name: unknown, data: unknown) => saveChatFile(BrowserWindow.fromWebContents(e.sender), String(name ?? 'File'), bytes(data)));
