@@ -47,6 +47,7 @@ import { FileTray, MessageFiles } from './ChatFiles';
 import { LongText } from './LongText';
 import { appear, dimIn, dimOut, rise } from './motion';
 import { TeamEvent } from './TeamEvent';
+import { TeamTasks } from './TeamTasks';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -148,7 +149,7 @@ function Message(props: MessageProps) {
   );
 }
 
-function MessageBody({ m, mine, showAuthor }: MessageProps) {
+function MessageBody({ m, mine, showAuthor, me, reactions, onReact }: MessageProps) {
   const { colors } = useTheme();
   const author = people((s) => (m.author ? s.byId[m.author] : undefined));
   const view = useUI((s) => s.view);
@@ -197,6 +198,18 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
           </View>
         ) : null}
         {m.card?.type === 'event' ? <TeamEvent messageId={m.id} e={m.card} /> : null}
+        {m.card?.type === 'tasks' ? (
+          <TeamTasks
+            messageId={m.id}
+            card={m.card}
+            me={me}
+            from={agent.name}
+            // The team sees it was taken on: a check from them on the message (once).
+            onAccepted={() => {
+              if (!reactions?.some((r) => r.user_id === me && r.emoji === '✅')) onReact?.(m, '✅');
+            }}
+          />
+        ) : null}
         {m.agent === 'draft' || /^subject:/i.test(m.body) ? (
           <PressableScale
             haptic="tick"

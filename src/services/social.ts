@@ -44,7 +44,7 @@ export type TeamMessage = {
   body: string;
   note: SharedNote | null;
   /** Set by an agent: an event for the team's calendars. Missing before the skills upgrade. */
-  card?: EventCard | null;
+  card?: EventCard | TasksCard | null;
   created_at: string;
   /** Pinned to the top of the chat, and by whom. */
   pinned_at: string | null;
@@ -75,6 +75,9 @@ export const agentName = (id: AgentId, teamId?: string | null) => skillName(id, 
 
 /** A card an agent attaches to its message: an event the team can add to their calendars. */
 export type EventCard = { type: 'event'; title: string; start: string; end: string; location?: string };
+
+/** Tasks an agent handed one person (with their briefing), for them to accept into their to-dos. */
+export type TasksCard = { type: 'tasks'; for: string; title: string; items: { title: string; due?: string }[] };
 
 /**
  * Posts `body` as your message (in `channelId`, or under `replyTo`) and calls `agent` to answer it.
