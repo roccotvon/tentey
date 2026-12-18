@@ -42,6 +42,7 @@ import { inputType, space } from '@/theme/tokens';
 import { calledSkill, useSeenSkill, useSkills } from '@/features/skills/skills';
 
 import { AgentMark } from './AgentMark';
+import { PersonAvatar } from './PersonAvatar';
 import { LongText } from './LongText';
 import { appear, dimIn, dimOut, rise } from './motion';
 import { TeamEvent } from './TeamEvent';
@@ -214,10 +215,17 @@ function MessageBody({ m, mine, showAuthor }: MessageProps) {
   }
   return (
     <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
-      {showAuthor ? (
+      {showAuthor && mine ? (
         <T variant="caption" tone="tertiary" style={{ paddingHorizontal: 4 }}>
           {who}  ·  {clock(m.created_at)}
         </T>
+      ) : showAuthor ? (
+        <View style={styles.agentHead}>
+          <PersonAvatar person={author} name={who} size={20} />
+          <T variant="caption" tone="tertiary">
+            {who}  ·  {clock(m.created_at)}
+          </T>
+        </View>
       ) : null}
       {m.note ? (
         <PressableScale

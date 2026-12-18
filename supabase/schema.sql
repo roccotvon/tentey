@@ -23,6 +23,8 @@ create table public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   username citext not null unique check (username ~ '^[a-z0-9_.]{3,20}$'),
   name text not null default '' check (char_length(name) <= 80),
+  -- A small square JPEG as a data URI (the app shrinks it to 256 px first).
+  photo text check (photo is null or (photo like 'data:image/jpeg;base64,%' and char_length(photo) <= 120000)),
   created_at timestamptz not null default now()
 );
 alter table public.profiles enable row level security;

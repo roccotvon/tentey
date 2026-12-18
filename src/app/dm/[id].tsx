@@ -5,7 +5,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Conversation } from '@/components/teams/Conversation';
-import { Monogram } from '@/components/teams/Monogram';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { RequestBar } from '@/components/teams/RequestBar';
 import { IconButton, T } from '@/components/ui';
 import { CalendarClock, ChevronLeft } from '@/components/ui/icons';
@@ -47,7 +47,7 @@ export default function DirectMessage() {
       <View style={[styles.top, { paddingTop: insets.top + 6, borderBottomColor: colors.border }]}>
         <IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />
         <View style={styles.who}>
-          <Monogram text={title.replace('@', '')} size={34} />
+          <PersonAvatar person={them} name={title.replace('@', '')} size={34} />
           <View style={{ flexShrink: 1 }}>
             <T variant="headline" numberOfLines={1}>
               {title}
@@ -79,7 +79,7 @@ export default function DirectMessage() {
         footer={team?.pending ? <RequestBar team={team} /> : undefined}
         empty={
           <View style={styles.empty}>
-            <Monogram text={title.replace('@', '')} size={64} />
+            <PersonAvatar person={them} name={title.replace('@', '')} size={64} />
             <T variant="headline">{title}</T>
             <T variant="footnote" tone="secondary" align="center" style={{ maxWidth: 260 }}>
               Say hi. Tentey is here too: type @tentey to ask it anything, set up a time, or write something up for you both.

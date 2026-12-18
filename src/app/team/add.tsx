@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Monogram } from '@/components/teams/Monogram';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { PageHeader, PressableScale, SheetScreen, T, TextField } from '@/components/ui';
 import { AtSign, Plus } from '@/components/ui/icons';
 import { addMembers, findPeople, type Profile } from '@/services/social';
@@ -40,7 +40,7 @@ export default function AddPeople() {
       <TextField autoFocus value={query} onChangeText={setQuery} placeholder="username" autoCapitalize="none" autoCorrect={false} left={<AtSign size={17} color={colors.textTertiary} strokeWidth={1.8} />} />
       {found.map((p) => (
         <PressableScale key={p.id} haptic="tick" onPress={() => void add(p)} style={styles.person}>
-          <Monogram text={p.name || p.username} size={36} />
+          <PersonAvatar person={p} size={36} />
           <View style={{ flex: 1 }}>
             <T variant="callout" weight="500">
               {p.name || p.username}

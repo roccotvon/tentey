@@ -4,7 +4,7 @@ import { RefreshControl, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { TentTile } from '@/components/brand/TentMark';
-import { Monogram } from '@/components/teams/Monogram';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { Button, IconButton, PageHeader, PressableScale, T, TabScreen } from '@/components/ui';
 import { PenLine } from '@/components/ui/icons';
 import { plain } from '@/domain/blocks';
@@ -135,7 +135,7 @@ export default function Chats() {
             <ChatRow
               key={t.id}
               index={i + 1}
-              avatar={<Monogram text={p?.name || p?.username || '?'} size={48} />}
+              avatar={<PersonAvatar person={p} size={48} />}
               name={name}
               line={`Message request · ${preview(activity[t.id], t.id)}`}
               at={activity[t.id]?.last?.at}
@@ -151,7 +151,7 @@ export default function Chats() {
             <ChatRow
               key={t.id}
               index={i + 1 + requests.length}
-              avatar={<Monogram text={p?.name || p?.username || '?'} size={48} />}
+              avatar={<PersonAvatar person={p} size={48} />}
               name={name}
               line={preview(activity[t.id], t.id)}
               at={activity[t.id]?.last?.at}

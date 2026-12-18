@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
-import { Monogram } from '@/components/teams/Monogram';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { PageHeader, PressableScale, SheetScreen, T } from '@/components/ui';
 import { AtSign } from '@/components/ui/icons';
 import { findPeople, startDm, type Profile } from '@/services/social';
@@ -57,7 +57,7 @@ export default function NewMessage() {
           {found.map((p, i) => (
             <Animated.View key={p.id} entering={FadeIn.duration(160).delay(i * 20)}>
               <PressableScale scaleTo={0.99} disabled={Boolean(opening)} onPress={() => void open(p)} style={[styles.row, opening && opening !== p.id && { opacity: 0.4 }]}>
-                <Monogram text={p.name || p.username} size={42} />
+                <PersonAvatar person={p} size={42} />
                 <View style={{ flex: 1 }}>
                   <T variant="body" weight="600" numberOfLines={1}>
                     {p.name || `@${p.username}`}

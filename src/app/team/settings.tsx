@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { shareInvite } from '@/components/teams/invite';
-import { Monogram } from '@/components/teams/Monogram';
+import { PersonAvatar } from '@/components/teams/PersonAvatar';
 import { TeamAvatar } from '@/components/teams/TeamAvatar';
 import { Button, Group, PageHeader, PressableScale, Row, SheetScreen, T, TextField } from '@/components/ui';
 import { ImagePlus, Link, LogOut, Sparkles, Trash2, UserPlus } from '@/components/ui/icons';
@@ -131,7 +131,7 @@ export default function TeamSettings() {
             onPress={() => manage(m)}
             style={[styles.person, { borderBottomColor: colors.border }, (i < (members?.length ?? 0) - 1 || owner) && styles.divider]}
           >
-            <Monogram text={m.name || m.username} size={34} />
+            <PersonAvatar person={m} size={34} />
             <View style={{ flex: 1 }}>
               <T variant="body" numberOfLines={1}>
                 {m.name || `@${m.username}`}
