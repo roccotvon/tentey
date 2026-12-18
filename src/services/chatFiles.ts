@@ -90,7 +90,7 @@ async function preparePhoto(asset: ImagePicker.ImagePickerAsset): Promise<Pendin
   const long = Math.max(asset.width, asset.height);
   const size = asset.fileSize ?? new File(asset.uri).size;
   const base = (asset.fileName ?? 'Photo').replace(/\.[a-z0-9]+$/i, '');
-  const keep = mime === 'image/gif' || (EXT[mime] && long <= MAX_SIDE && size <= 4 * 1024 * 1024);
+  const keep = mime === 'image/gif' || (EXT[mime] && long <= MAX_SIDE && size <= 3.5 * 1024 * 1024);
   if (keep) {
     if (size > MAX_BYTES) throw new Error(`“${asset.fileName ?? 'That photo'}” is over ${fileSize(MAX_BYTES)}.`);
     return { id: uid(), kind: 'image', name: `${base}.${EXT[mime]}`, mime, uri: asset.uri, size, width: asset.width, height: asset.height };
