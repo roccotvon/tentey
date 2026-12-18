@@ -133,6 +133,17 @@ const api = {
     disconnect: (): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:disconnect'),
     send: (mail: { to: string[]; cc?: string[]; subject: string; body: string; attach?: { format: 'xlsx' | 'csv' | 'md' | 'pdf' | 'docx'; name: string; payload: unknown }[] }): Promise<GcalResult<void>> => ipcRenderer.invoke('gmail:send', mail),
   },
+  /** Photos and PDFs in chats: the page moves the bytes; the app counts, makes, opens and saves. */
+  files: {
+    /** How many pages a PDF has, or null when it can't tell. */
+    pages: (data: Uint8Array): Promise<number | null> => ipcRenderer.invoke('files:pages', data),
+    /** A note or doc page (its HTML) printed to a PDF. */
+    makePdf: (title: string, html: string): Promise<{ data: Uint8Array; pages: number | null } | null> => ipcRenderer.invoke('files:make-pdf', title, html),
+    /** Opens a PDF in the app's reader window. */
+    openPdf: (name: string, data: Uint8Array): Promise<boolean> => ipcRenderer.invoke('files:open-pdf', name, data),
+    /** Asks where to save a file, then writes it. False if they cancelled. */
+    save: (name: string, data: Uint8Array): Promise<boolean> => ipcRenderer.invoke('files:save', name, data),
+  },
   chat: {
     /** Calls an agent into a chat: its reply arrives as a new message. */
     agent: (body: unknown, token: string): Promise<AiResult<unknown>> => ipcRenderer.invoke('chat:call', 'agent', body, token),

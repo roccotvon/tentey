@@ -11,7 +11,8 @@ import { SheetEditor } from '@/components/SheetEditor';
 import { Shortcuts } from '@/components/Shortcuts';
 import { TentIcon } from '@/components/TentMark';
 import { typing, useCommands } from '@/lib/commands';
-import { docTitle, flushSaves, getDoc, inlineText, listDocs, newPage, newSheet, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
+import { pendingPdf } from '@/lib/chatFiles';
+import { docTitle, flushSaves, getDoc, inlineText, listDocs, newPage, newSheet, pageHtml, removeDoc, saveSoon, type Doc, type DocMeta } from '@/lib/docs';
 import { docSnapshot, FILE_SAVED, fileOf, type FileFormat } from '@/lib/docFiles';
 import { Presence } from '@/lib/motion';
 import { sheetsFromImport } from '@/lib/sheetFormat';
@@ -31,7 +32,7 @@ export function Docs({ active }: { active: boolean }) {
   const [q, setQ] = useState('');
   const [hidden, setHidden] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [sharing, setSharing] = useState(false);
+  const [sharing, setSharing] = useState<false | 'card' | 'pdf'>(false);
   const [note, setNote] = useState('');
   const [ai, setAi] = useState(false);
   const [keys, setKeys] = useState(false);
@@ -273,7 +274,7 @@ export function Docs({ active }: { active: boolean }) {
                     onClick={() => {
                       setExporting(false);
                       flushSaves();
-                      setSharing(true);
+                      setSharing('card');
                     }}
                   >
                     <b>
@@ -298,6 +299,10 @@ export function Docs({ active }: { active: boolean }) {
                         <b>PDF</b>
                         <span>Ready to print or send</span>
                       </button>
+                      <button type="button" role="menuitem" onClick={() => (setExporting(false), flushSaves(), setSharing('pdf'))}>
+                        <b>PDF to a team chat</b>
+                        <span>Sends the PDF to a team, ready to open</span>
+                      </button>
                       <button type="button" role="menuitem" onClick={() => void exportAs('docx')}>
                         <b>Word (.docx)</b>
                         <span>Opens in Word and Google Docs</span>
@@ -310,7 +315,23 @@ export function Docs({ active }: { active: boolean }) {
                   )}
                 </div>
               </Presence>
-              {sharing && <ShareToTeam what={docTitle(doc)} note={docSnapshot(doc)} onClose={() => setSharing(false)} />}
+              {sharing && (
+                <ShareToTeam
+                  what={docTitle(doc)}
+                  note={docSnapshot(doc)}
+                  startAs={sharing}
+                  pdf={
+                    doc.kind === 'page'
+                      ? async () => {
+                          const made = await window.tentey.files.makePdf(docTitle(doc), pageHtml(doc));
+                          if (!made) throw new Error('Couldn’t make the PDF.');
+                          return pendingPdf(docTitle(doc), made);
+                        }
+                      : undefined
+                  }
+                  onClose={() => setSharing(false)}
+                />
+              )}
             </div>
           )}
         </div>

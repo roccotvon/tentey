@@ -5,6 +5,7 @@
  */
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
+import { type Attachment, attachmentLine, removeFiles } from '@/lib/chatFiles';
 import { supabase } from '@/lib/supabase';
 
 export type Person = { id: string; username: string; name: string | null };
@@ -22,9 +23,11 @@ export type Message = {
   reply_to: string | null;
   channel_id: string | null;
   card: EventCard | null;
+  /** Photos and PDFs sent with it. Missing before the attachments upgrade. */
+  attachments?: Attachment[] | null;
 };
 export type Reaction = { id: string; message_id: string; user_id: string | null; agent: string | null; emoji: string };
-export type Last = { body: string; noteTitle: string | null; at: string; author: string | null; agent: string | null };
+export type Last = { body: string; noteTitle: string | null; at: string; author: string | null; agent: string | null; files?: Attachment[] | null };
 export type Dm = { id: string; createdAt: string; partner: Person | null; last: Last | null };
 
 /** The agents every chat has (the phone's gallery), by @name. */
@@ -119,19 +122,19 @@ async function latest(ids: string[]): Promise<Map<string, Last>> {
   const out = new Map<string, Last>();
   const { data, error } = await supabase.rpc('latest_messages', { ids });
   if (!error && Array.isArray(data)) {
-    for (const r of data as { team_id: string; body: string; note_title: string | null; created_at: string; author: string | null; agent: string | null }[])
-      out.set(r.team_id, { body: r.body ?? '', noteTitle: r.note_title, at: r.created_at, author: r.author, agent: r.agent });
+    for (const r of data as { team_id: string; body: string; note_title: string | null; created_at: string; author: string | null; agent: string | null; attachments?: Attachment[] | null }[])
+      out.set(r.team_id, { body: r.body ?? '', noteTitle: r.note_title, at: r.created_at, author: r.author, agent: r.agent, files: r.attachments ?? null });
     return out;
   }
   const { data: rows } = await supabase
     .from('team_messages')
-    .select('team_id, body, note, created_at, author, agent, reply_to')
+    .select('*')
     .in('team_id', ids)
     .order('created_at', { ascending: false })
     .limit(300);
   for (const r of (rows ?? []) as (Message & { note: SharedNote | null })[]) {
     if (r.reply_to || out.has(r.team_id)) continue;
-    out.set(r.team_id, { body: r.body ?? '', noteTitle: r.note?.title ?? null, at: r.created_at, author: r.author, agent: r.agent });
+    out.set(r.team_id, { body: r.body ?? '', noteTitle: r.note?.title ?? null, at: r.created_at, author: r.author, agent: r.agent, files: r.attachments ?? null });
   }
   return out;
 }
@@ -148,7 +151,7 @@ export function preview(dm: Dm, me: string): string {
   const l = dm.last;
   if (!l) return 'Say hi';
   if (l.noteTitle && !l.body.trim()) return `Shared “${l.noteTitle}”`;
-  const text = plainLine(l.body);
+  const text = plainLine(l.body) || attachmentLine(l.files);
   if (l.agent) return `${agentName(l.agent)}: ${text}`;
   return l.author === me ? `You: ${text}` : text;
 }
@@ -203,12 +206,17 @@ export async function hidden(): Promise<{ people: Set<string>; messages: Set<str
 
 const token = () => supabase.auth.getSession().then((r) => r.data.session?.access_token ?? '');
 
-/** Sends a message, then lets the others' phones know. Returns the message as saved. */
-export async function send(teamId: string, body: string, replyTo: string | null = null, channelId: string | null = null): Promise<Message> {
+/** Sends a message (with any photos and PDFs already uploaded), then lets the others' phones know. Returns the message as saved. */
+export async function send(teamId: string, body: string, replyTo: string | null = null, channelId: string | null = null, files: Attachment[] = []): Promise<Message> {
   // A reply takes its parent's channel (the database sets it); a new message goes where you're looking.
-  const row = { team_id: teamId, body: body.trim(), reply_to: replyTo, ...(channelId && !replyTo ? { channel_id: channelId } : {}) };
+  const row = { team_id: teamId, body: body.trim(), reply_to: replyTo, ...(channelId && !replyTo ? { channel_id: channelId } : {}), ...(files.length ? { attachments: files } : {}) };
   const { data, error } = await supabase.from('team_messages').insert(row).select('*').single();
-  if (error || !data) throw new Error('Couldn’t send');
+  if (error || !data) {
+    // The files went up but the message didn't: take them back down.
+    if (files.length) void removeFiles(files).catch(() => {});
+    if (files.length && /attachments/i.test(error?.message ?? '')) throw new Error('Photos and PDFs aren’t switched on for chats yet.');
+    throw new Error('Couldn’t send');
+  }
   const m = data as Message;
   void token().then((t) => window.tentey.chat?.notify({ teamId, messageId: m.id }, t));
   return m;
@@ -219,9 +227,11 @@ export async function callAgent(teamId: string, messageId: string, agent: string
   return window.tentey.chat.agent({ teamId, messageId, agent, client: 'desktop', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }, await token());
 }
 
-export async function removeMessage(id: string) {
+/** Deletes your message for everyone, and the photos and PDFs it carried. */
+export async function removeMessage(id: string, files?: Attachment[] | null) {
   const { error } = await supabase.from('team_messages').delete().eq('id', id);
   if (error) throw error;
+  if (files?.length) void removeFiles(files).catch(() => {});
 }
 
 export async function loadReactions(teamId: string): Promise<Reaction[]> {

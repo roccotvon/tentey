@@ -7,6 +7,7 @@ import { NewTeam } from '@/components/NewTeam';
 import { Sidebar } from '@/components/Sidebar';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
 import { setConnectHint } from '@/lib/connections';
+import { attachmentLine } from '@/lib/chatFiles';
 import { agentName, displayName as personName, personById, plainLine, profilesById, watchIncoming } from '@/lib/chats';
 import { send, typing } from '@/lib/commands';
 import { Presence } from '@/lib/motion';
@@ -135,7 +136,7 @@ export function App() {
       if (document.hasFocus() && viewRef.current === 'chats') return;
       if (m.author) await profilesById([m.author]).catch(() => {});
       const who = m.agent ? agentName(m.agent) : personName(personById(m.author));
-      const text = plainLine(m.body ?? '') || (m.note ? `Shared a note: ${m.note.title}` : m.card ? 'Shared an event' : 'Sent a message');
+      const text = plainLine(m.body ?? '') || attachmentLine(m.attachments) || (m.note ? `Shared a note: ${m.note.title}` : m.card ? 'Shared an event' : 'Sent a message');
       window.tentey.notify(who, text, 'chats');
     });
     return () => {
