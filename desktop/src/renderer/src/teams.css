@@ -1767,7 +1767,7 @@ textarea.input {
   flex-wrap: wrap;
   gap: 4px;
 }
-.task-days button,
+.task-days > button,
 .task-date {
   position: relative;
   display: inline-flex;
@@ -1789,29 +1789,23 @@ textarea.input {
     color 0.15s,
     box-shadow 0.15s;
 }
-.task-days button:hover,
+.task-days > button:hover,
 .task-date:hover {
   color: var(--text);
   background: var(--surface);
 }
-.task-days button.on,
+.task-days > button.on,
 .task-date.on {
   background: var(--text);
   color: #fff;
   box-shadow: none;
 }
-.task-date input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
+.task-date.open:not(.on) {
+  background: var(--surface);
+  color: var(--text);
 }
-.task-date input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  height: auto;
-  cursor: pointer;
+.task-date-wrap {
+  position: relative;
 }
 .task-new-foot {
   display: flex;
@@ -1867,4 +1861,115 @@ textarea.input {
 }
 .msg:has(> .task) + .msg:has(> .task) {
   margin-top: 6px;
+}
+
+/* ---------- Picking a day ---------- */
+.daypicker {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  width: 260px;
+  padding: 12px 12px 10px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+  animation: dp-in 0.16s var(--ease);
+  transform-origin: bottom right;
+}
+@keyframes dp-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+.dp-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 8px 6px;
+}
+.dp-head b {
+  flex: 1;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+}
+.dp-head button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.dp-head button:hover:not(:disabled) {
+  background: var(--surface);
+}
+.dp-head button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.dp-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.dp-week {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.dp-day {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+.dp-day.out {
+  color: var(--text-3);
+}
+.dp-day.focus:not(:disabled),
+.dp-day:hover:not(:disabled) {
+  background: var(--surface);
+}
+.dp-day.today {
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.dp-day.on,
+.dp-day.on:hover {
+  background: var(--text);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: none;
+}
+.dp-day:disabled {
+  color: var(--text-3);
+  opacity: 0.35;
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .daypicker {
+    animation: none;
+  }
 }

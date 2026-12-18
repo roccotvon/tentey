@@ -36,6 +36,7 @@ import {
 } from '@/lib/chats';
 import { chatKey, countOf, type Count, expectAnswer, isForMe, type Level, levelFor, levelOf, seeChat, seenAt, setLevel, setLooking, teamCount, useInbox } from '@/lib/inbox';
 import type { PaneId } from '@/lib/nav';
+import { DayPicker } from '@/components/DayPicker';
 import { DONE, dueLabel, inDays, isTask, nextWeekday, postTask, type TaskCard, tasksFromList, today } from '@/lib/tasks';
 import { loadPrefs } from '@/lib/prefs';
 import {
@@ -363,6 +364,7 @@ function TaskComposer({ people, userId, onCancel, onAdd }: { people: string[]; u
   const [due, setDue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [picking, setPicking] = useState(false);
   // "Friday" only while it's this week's Friday still to come (not today, not tomorrow, not next week's).
   const friday = nextWeekday(5);
   const fridaySoon = (dueLabel(friday)?.text ?? '').length > 0 && Date.parse(friday) - Date.parse(today()) <= 6 * 864e5;
@@ -424,11 +426,23 @@ function TaskComposer({ people, userId, onCancel, onAdd }: { people: string[]; u
               {d.label}
             </button>
           ))}
-          <label className={`task-date ${custom ? 'on' : ''}`} title="Pick a day">
-            <CalendarDays size={13} />
-            {custom ? dueLabel(due)!.text : 'Pick'}
-            <input type="date" min={today()} value={due ?? ''} onChange={(e) => setDue(e.target.value || null)} />
-          </label>
+          <span className="task-date-wrap">
+            <button type="button" className={`task-date ${custom ? 'on' : ''} ${picking ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+              <CalendarDays size={13} />
+              {custom ? dueLabel(due)!.text : 'Pick a day'}
+            </button>
+            {picking && (
+              <DayPicker
+                value={due}
+                min={today()}
+                onClose={() => setPicking(false)}
+                onPick={(d) => {
+                  setDue(d);
+                  setPicking(false);
+                }}
+              />
+            )}
+          </span>
         </div>
       </div>
       <div className="task-new-foot">
