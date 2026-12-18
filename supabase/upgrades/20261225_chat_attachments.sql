@@ -3,7 +3,8 @@
 -- A message can carry up to 10 files. The files live in a private storage bucket, `chat-files`,
 -- one folder per chat (`<team id>/<random>.<ext>`), and only the people in that chat can read
 -- them: the apps ask for a short-lived signed link to show one. The message keeps a small list
--- describing them (kind, where, name, size, and a photo's size or a PDF's page count), so a chat
+-- describing them (kind, where, name, size, and a photo's size or a PDF's page count and a
+-- picture of its first page), so a chat
 -- can lay out its thumbnails before they load and the chat list can say "Sent a photo".
 
 -- ---------- the message ----------
@@ -27,8 +28,20 @@ alter table public.team_messages drop constraint if exists team_messages_has_con
 alter table public.team_messages add constraint team_messages_has_content
   check (char_length(body) > 0 or note is not null or attachments is not null);
 
+-- A file in the bucket that the person sending the message put there themselves (an agent posting
+-- through the server has no signed-in person, and its uploads have no owner).
+create or replace function public.chat_file_ours(object_name text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from storage.objects o
+    where o.bucket_id = 'chat-files' and o.name = object_name
+      and ((select auth.uid()) is null or o.owner_id = (select auth.uid())::text)
+  );
+$$;
+revoke all on function public.chat_file_ours(text) from public, anon, authenticated;
+
 -- Each file must be one the sender's chat holds: the right shape, in this chat's folder, already
--- uploaded. People can't point a message at another chat's files (they couldn't read them anyway).
+-- uploaded by them. People can't point a message at another chat's files, or at someone else's.
 create or replace function public.message_attachments_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare a jsonb;
@@ -44,7 +57,13 @@ begin
        or ((a ->> 'kind') = 'pdf') <> ((a ->> 'path') like '%.pdf')
        or char_length(coalesce(a ->> 'name', '')) not between 1 and 200
        or coalesce(a ->> 'size', '') !~ '^[0-9]{1,9}$'
-       or not exists (select 1 from storage.objects o where o.bucket_id = 'chat-files' and o.name = a ->> 'path')
+       or exists (select 1 from jsonb_each(a) f where f.key in ('width', 'height', 'pages') and f.value::text !~ '^[0-9]{1,6}$')
+       or not public.chat_file_ours(a ->> 'path')
+       -- A PDF can bring a picture of its first page, a JPEG next to it in the same folder.
+       or (a ? 'thumb' and (
+            (a ->> 'kind') <> 'pdf'
+            or coalesce(a ->> 'thumb', '') !~ ('^' || new.team_id::text || '/[A-Za-z0-9_-]{8,64}\.jpg$')
+            or not public.chat_file_ours(a ->> 'thumb')))
     then
       raise exception 'That file isn’t one Tentey can send.' using errcode = '22023';
     end if;
