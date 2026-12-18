@@ -1,4 +1,4 @@
-import { ArrowUp, CornerDownRight, FileText, Loader2, PenSquare, Search, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, CornerDownRight, FileText, Hash, Link2, Loader2, PenSquare, Plus, Search, Trash2, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PaneGrip } from '@/components/PaneGrip';
@@ -33,11 +33,21 @@ import {
 } from '@/lib/chats';
 import type { PaneId } from '@/lib/nav';
 import { loadPrefs } from '@/lib/prefs';
+import { type Team, teamInviteLink, useTeams, whoIsIn } from '@/lib/teams';
 import { Rich } from '@/views/Ask';
 
 import './chats.css';
 
-type Props = { userId: string; me: string; active: boolean; onGo: (p: PaneId) => void };
+type Props = {
+  userId: string;
+  me: string;
+  active: boolean;
+  onGo: (p: PaneId) => void;
+  /** The team picked in the sidebar, whose General chat shows here. */
+  team: string | null;
+  onTeam: (id: string | null) => void;
+  onNewTeam: () => void;
+};
 
 const initials = (s: string) =>
   s
@@ -56,8 +66,9 @@ function Monogram({ text, size = 40 }: { text: string; size?: number }) {
   );
 }
 
-/** Chats: Tentey, then your direct messages, newest first; the one you picked on the right. */
-export function Chats({ userId, me, active, onGo }: Props) {
+/** Chats: Tentey, your teams, then your direct messages, newest first; the one you picked on the right. */
+export function Chats({ userId, me, active, onGo, team, onTeam, onNewTeam }: Props) {
+  const { teams } = useTeams();
   const [dms, setDms] = useState<Dm[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -83,11 +94,17 @@ export function Chats({ userId, me, active, onGo }: Props) {
   useEffect(() => watchList(userId, refresh), [userId, refresh]);
 
   const current = dms?.find((d) => d.id === open) ?? null;
+  const openTeam = team ? (teams?.find((t) => t.id === team) ?? null) : null;
 
   function pick(id: string) {
     setComposing(false);
     setOpen(id);
+    onTeam(null);
     bump((n) => n + 1);
+  }
+  function pickTeam(id: string) {
+    setComposing(false);
+    onTeam(id);
   }
 
   return (
@@ -100,8 +117,42 @@ export function Chats({ userId, me, active, onGo }: Props) {
             <PenSquare size={16} />
           </button>
         </div>
-        <p className="sub">Message anyone on Tentey by their @username. Tentey joins in when you mention it.</p>
+        <p className="sub">Your teams and direct messages. Mention @tentey in any chat to bring it in.</p>
         <div className="chat-rows">
+          <div className="chat-group">
+            <span>Teams</span>
+            <button className="link" onClick={onNewTeam}>
+              <Plus size={13} strokeWidth={2.2} />
+              New team
+            </button>
+          </div>
+          {teams?.map((t) => (
+            <button key={t.id} className={`chat-row ${openTeam?.id === t.id && !composing ? 'on' : ''}`} onClick={() => pickTeam(t.id)}>
+              <span className="team-mono">{t.name.trim()[0]?.toUpperCase() ?? '?'}</span>
+              <span className="chat-row-text">
+                <span className="chat-row-top">
+                  <b>{t.name}</b>
+                </span>
+                <span className="chat-row-sub">{whoIsIn(t, userId)}</span>
+              </span>
+            </button>
+          ))}
+          {teams && !teams.length && (
+            <button className="chat-row team-make" onClick={onNewTeam}>
+              <span className="team-mono">
+                <Plus size={16} strokeWidth={2} />
+              </span>
+              <span className="chat-row-text">
+                <span className="chat-row-top">
+                  <b>Make your first team</b>
+                </span>
+                <span className="chat-row-sub">A group chat for the people you work with</span>
+              </span>
+            </button>
+          )}
+          <div className="chat-group">
+            <span>Direct messages</span>
+          </div>
           <button className="chat-row" onClick={() => onGo('ask')}>
             <TentTile size={40} />
             <span className="chat-row-text">
@@ -134,7 +185,7 @@ export function Chats({ userId, me, active, onGo }: Props) {
             const name = displayName(d.partner);
             const isNew = unread(d, userId) && d.id !== open;
             return (
-              <button key={d.id} className={`chat-row ${d.id === open && !composing ? 'on' : ''} ${isNew ? 'new' : ''}`} onClick={() => pick(d.id)}>
+              <button key={d.id} className={`chat-row ${d.id === open && !composing && !openTeam ? 'on' : ''} ${isNew ? 'new' : ''}`} onClick={() => pick(d.id)}>
                 <Monogram text={d.partner?.name || d.partner?.username || '?'} />
                 <span className="chat-row-text">
                   <span className="chat-row-top">
@@ -150,7 +201,7 @@ export function Chats({ userId, me, active, onGo }: Props) {
         </div>
       </div>
       <div className="chat-main">
-        <div className="chat-swap" key={composing ? 'new' : (current?.id ?? 'blank')}>
+        <div className="chat-swap" key={composing ? 'new' : (openTeam?.id ?? current?.id ?? 'blank')}>
         {composing ? (
           <NewMessage
             userId={userId}
@@ -161,6 +212,8 @@ export function Chats({ userId, me, active, onGo }: Props) {
               pick(id);
             }}
           />
+        ) : openTeam ? (
+          <Conversation key={openTeam.id} dm={{ id: openTeam.id, createdAt: openTeam.createdAt, partner: null, last: null }} team={openTeam} userId={userId} visible={active} onSent={refresh} />
         ) : current ? (
           <Conversation key={current.id} dm={current} userId={userId} visible={active} onSent={refresh} />
         ) : (
@@ -268,7 +321,7 @@ function explain(res: { status: number; code?: string }, who: string): string {
   return `${who} couldn’t answer just now. Try again in a moment.`;
 }
 
-function Conversation({ dm, userId, visible, onSent }: { dm: Dm; userId: string; visible: boolean; onSent: () => void }) {
+function Conversation({ dm, team, userId, visible, onSent }: { dm: Dm; team?: Team; userId: string; visible: boolean; onSent: () => void }) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [hide, setHide] = useState<{ people: Set<string>; messages: Set<string> }>({ people: new Set(), messages: new Set() });
@@ -280,7 +333,7 @@ function Conversation({ dm, userId, visible, onSent }: { dm: Dm; userId: string;
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const partner = dm.partner;
-  const first = (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0];
+  const first = team ? team.name : (partner?.name?.trim() || partner?.username || 'them').split(/\s+/)[0];
 
   useEffect(() => {
     let live = true;
@@ -504,20 +557,41 @@ function Conversation({ dm, userId, visible, onSent }: { dm: Dm; userId: string;
 
   return (
     <div className="convo">
-      <header className="convo-head">
-        <Monogram text={partner?.name || partner?.username || '?'} size={34} />
-        <span>
-          <b>{displayName(partner)}</b>
-          {partner?.username && <small>@{partner.username}</small>}
-        </span>
-      </header>
+      {team ? (
+        <header className="convo-head">
+          <span className="team-mono" style={{ width: 34, height: 34 }}>
+            {team.name.trim()[0]?.toUpperCase() ?? '?'}
+          </span>
+          <span>
+            <b>{team.name}</b>
+            <small>{whoIsIn(team, userId)}</small>
+          </span>
+          <span className="team-chan">
+            <Hash size={12} strokeWidth={2.2} />
+            general
+          </span>
+          <InviteButton teamId={team.id} />
+        </header>
+      ) : (
+        <header className="convo-head">
+          <Monogram text={partner?.name || partner?.username || '?'} size={34} />
+          <span>
+            <b>{displayName(partner)}</b>
+            {partner?.username && <small>@{partner.username}</small>}
+          </span>
+        </header>
+      )}
       <div className="convo-scroll" ref={scroller}>
         {messages === null ? (
           <div className="chat-wait">
             <Loader2 size={16} className="spin" />
           </div>
         ) : !top.length ? (
-          <p className="convo-empty">Say hi. Tentey is here too: type @tentey to ask it anything, set up a time, or write something up for you both.</p>
+          <p className="convo-empty">
+            {team
+              ? `This is the start of ${team.name}. Invite people with the link up top, share notes from your meetings, and type @tentey or @recap to bring in an agent.`
+              : 'Say hi. Tentey is here too: type @tentey to ask it anything, set up a time, or write something up for you both.'}
+          </p>
         ) : (
           top.map((m, i) => bubble(m, top[i - 1]))
         )}
@@ -579,3 +653,24 @@ function Conversation({ dm, userId, visible, onSent }: { dm: Dm; userId: string;
   );
 }
 
+
+/** Copies the team's invite link, made the first time anyone asks. */
+function InviteButton({ teamId }: { teamId: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'copied' | 'failed'>('idle');
+  async function copy() {
+    setState('busy');
+    try {
+      await window.tentey.clipboard.write(await teamInviteLink(teamId));
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+    setTimeout(() => setState('idle'), 1800);
+  }
+  return (
+    <button className="btn secondary team-invite" onClick={() => void copy()} disabled={state === 'busy'} title="Copy a link anyone can use to join">
+      {state === 'copied' ? <Check size={14} /> : state === 'busy' ? <Loader2 size={14} className="spin" /> : <Link2 size={14} />}
+      {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Couldn’t copy' : 'Invite people'}
+    </button>
+  );
+}

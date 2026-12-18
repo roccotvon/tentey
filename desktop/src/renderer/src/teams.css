@@ -1,0 +1,365 @@
+/* Teams: the sidebar list (drawn like tentey.com's), the New team sheet, and a team's chat. */
+
+/* Sidebar */
+.side-teams {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 1 auto;
+  margin-top: 14px;
+}
+.side-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.side-add {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.side-add:hover {
+  background: rgba(17, 17, 15, 0.06);
+  color: var(--text);
+}
+.side-team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+.side-team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 31px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  flex: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.side-team span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-team i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text);
+  flex: none;
+}
+.side-team:hover {
+  background: rgba(17, 17, 15, 0.045);
+  color: var(--text);
+}
+.side-team.on {
+  color: var(--text);
+  font-weight: 500;
+}
+.side-team.on i {
+  background: var(--text);
+  color: #fff;
+}
+.side-team.new {
+  color: var(--text-3);
+}
+.side-team.new i {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-3);
+}
+.side-team.new:hover,
+.side-team.new:hover i {
+  color: var(--text);
+}
+
+/* Chats: the Teams group */
+.chat-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  min-height: 24px;
+  padding: 14px 8px 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.chat-group:first-child {
+  padding-top: 2px;
+}
+.chat-group .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.team-mono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--surface-3);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.team-make .team-mono {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-2);
+}
+.convo-head .team-mono {
+  border-radius: 10px;
+  font-size: 13px;
+}
+.team-chan {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.team-invite {
+  margin-left: auto;
+  height: 32px;
+  gap: 7px;
+  font-size: 13px;
+}
+
+/* New team sheet */
+.team-float {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.team-scrim {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 14vh;
+  background: rgba(17, 17, 15, 0.16);
+  animation: team-fade 0.18s var(--ease);
+}
+.team-float.leaving .team-scrim {
+  opacity: 0;
+  transition: opacity 0.13s;
+}
+@keyframes team-fade {
+  from {
+    opacity: 0;
+  }
+}
+.team-sheet {
+  position: relative;
+  width: min(440px, calc(100vw - 48px));
+  padding: 28px 28px 22px;
+  border-radius: 20px;
+  background: var(--paper);
+  box-shadow: var(--shadow-pop);
+}
+.team-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.team-x:hover {
+  background: rgba(17, 17, 15, 0.06);
+  color: var(--text);
+}
+.team-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  flex: none;
+}
+.team-tile.big {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 18px;
+  margin-bottom: 16px;
+  transition: background 0.2s var(--ease);
+}
+.team-tile.done {
+  background: var(--text);
+  color: #fff;
+}
+.team-sheet h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+.team-lede {
+  margin: 8px 0 20px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.team-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.team-sheet .input {
+  width: 100%;
+}
+.team-found {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.team-found b {
+  color: var(--text);
+  font-weight: 600;
+}
+.team-problem {
+  margin: 10px 0 0;
+}
+.team-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.team-link span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  user-select: all;
+}
+.team-link .btn {
+  height: 32px;
+  gap: 6px;
+  font-size: 13px;
+  flex: none;
+}
+.team-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 22px;
+}
+.team-actions .btn {
+  gap: 7px;
+}
+.team-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.team-switch:hover {
+  color: var(--text);
+}
+
+/* Command bar */
+.palette-team {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.chat-group .link,
+.team-switch {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.chat-group .link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.chat-list .sub {
+  text-wrap: pretty;
+}
+.convo-head .team-mono {
+  line-height: 1;
+}

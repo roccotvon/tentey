@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { type Action, SearchPalette } from '@/components/SearchPalette';
 import { Shortcuts } from '@/components/Shortcuts';
+import { NewTeam } from '@/components/NewTeam';
 import { Sidebar } from '@/components/Sidebar';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
 import { setConnectHint } from '@/lib/connections';
@@ -37,6 +38,10 @@ export function App() {
   const [view, setView] = useState<View>('home');
   const [searching, setSearching] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  /** The team open in Chats (picked in the sidebar), and the New team sheet: closed, open, or joining by an invite code. */
+  const [team, setTeam] = useState<string | null>(null);
+  const [teamSheet, setTeamSheet] = useState<{ code: string } | null>(null);
+  const [joinCode, setJoinCode] = useState<string | null>(null);
   const recording = useNotetaker().phase === 'recording';
   const [notesKey, setNotesKey] = useState(0);
   /** A note asked for from Home or Ask, for Notes to open. */
@@ -95,6 +100,31 @@ export function App() {
   // A notification for each new message from someone else, unless you're already looking at Chats.
   const viewRef = useRef<View>(view);
   viewRef.current = view;
+  // An invite link (tentey://join/<code>, from tentey.com/join) can arrive before you're signed in;
+  // it waits, and opens Join a team once you're in.
+  useEffect(
+    () =>
+      window.tentey.onNav((v) => {
+        if (v.startsWith('join:')) setJoinCode(v.slice(5));
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!inApp || !joinCode) return;
+    setSearching(false);
+    setTeamSheet({ code: joinCode });
+    setJoinCode(null);
+  }, [inApp, joinCode]);
+  const openTeam = useCallback((id: string) => {
+    setTeamSheet(null);
+    setTeam(id);
+    setView('chats');
+  }, []);
+  const newTeam = useCallback(() => {
+    setSearching(false);
+    setTeamSheet({ code: '' });
+  }, []);
+
   useEffect(() => {
     if (!inApp || !userId) return;
     const offNav = window.tentey.onNav((v) => {
@@ -119,6 +149,7 @@ export function App() {
   const run = useCallback((a: Action) => {
     setSearching(false);
     if (a === 'record') return toggleNotes();
+    if (a === 'new-team') return setTeamSheet({ code: '' });
     if (a === 'shortcuts') {
       if (viewRef.current === 'docs') send('docs-keys');
       else setKeysOpen(true);
@@ -196,7 +227,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <Sidebar pane={view} onPick={go} onSearch={() => setSearching(true)} name={name} handle={handle} />
+      <Sidebar pane={view} onPick={go} onSearch={() => setSearching(true)} name={name} handle={handle} team={team} onTeam={openTeam} onNewTeam={newTeam} />
       <main className="main">
         <div className="main-top drag" />
         {PANES.map(({ id }) => (
@@ -208,7 +239,7 @@ export function App() {
             ) : id === 'home' ? (
               <Home userId={userId!} first={name.split(/\s+/)[0] ?? ''} onGo={go} reloadKey={notesKey + (view === 'home' ? 1 : 0)} onOpenNote={openNote} />
             ) : id === 'chats' ? (
-              <Chats userId={userId!} me={profile?.username ?? ''} active={view === 'chats'} onGo={go} />
+              <Chats userId={userId!} me={profile?.username ?? ''} active={view === 'chats'} onGo={go} team={team} onTeam={setTeam} onNewTeam={newTeam} />
             ) : id === 'docs' ? (
               <Docs active={view === 'docs'} />
             ) : id === 'ask' ? (
@@ -222,7 +253,10 @@ export function App() {
           <Account userId={userId!} name={name} handle={profile?.username ? `@${profile.username}` : ''} email={email} onSignOut={leave} />
         </section>
       </main>
-      <SearchPalette open={searching} recording={recording} onClose={() => setSearching(false)} onGo={go} onRun={run} onOpenNote={openNote} onOpenDoc={openDoc} onSignOut={leave} />
+      <SearchPalette open={searching} recording={recording} onClose={() => setSearching(false)} onGo={go} onRun={run} onOpenNote={openNote} onOpenDoc={openDoc} onOpenTeam={openTeam} onSignOut={leave} />
+      <Presence show={!!teamSheet} className="team-float">
+        {teamSheet && <NewTeam key={teamSheet.code} code={teamSheet.code} onClose={() => setTeamSheet(null)} onOpen={openTeam} />}
+      </Presence>
       <Presence show={keysOpen} className="keys-float">
         <Shortcuts kind="app" onClose={() => setKeysOpen(false)} />
       </Presence>

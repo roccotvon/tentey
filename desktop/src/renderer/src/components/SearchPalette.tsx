@@ -1,13 +1,14 @@
-import { CornerDownLeft, FileText, Keyboard, LogOut, Mic, NotebookPen, PenLine, Search, Sheet as SheetIcon, Square, UserRound } from 'lucide-react';
+import { CornerDownLeft, FileText, Keyboard, LogOut, Mic, NotebookPen, PenLine, Search, Sheet as SheetIcon, Square, UserRound, UsersRound } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { HINT, keyText } from '@/lib/commands';
 import { docTitle, listDocs, type DocMeta } from '@/lib/docs';
 import { PANES, type PaneId } from '@/lib/nav';
 import { supabase } from '@/lib/supabase';
+import { useTeams } from '@/lib/teams';
 
 /** What the command bar can do besides go somewhere. */
-export type Action = 'new-note' | 'new-page' | 'new-sheet' | 'record' | 'docs-ai' | 'shortcuts';
+export type Action = 'new-note' | 'new-page' | 'new-sheet' | 'new-team' | 'record' | 'docs-ai' | 'shortcuts';
 
 type Item = { id: string; label: string; sub?: string; words?: string; icon: ReactNode; section: string; hint?: string; run: () => void };
 type NoteRow = { id: string; title: string | null; started_at: string | null };
@@ -27,6 +28,7 @@ export function SearchPalette({
   onRun,
   onOpenNote,
   onOpenDoc,
+  onOpenTeam,
   onSignOut,
 }: {
   open: boolean;
@@ -36,8 +38,10 @@ export function SearchPalette({
   onRun: (a: Action) => void;
   onOpenNote: (id: string) => void;
   onOpenDoc: (id: string) => void;
+  onOpenTeam: (id: string) => void;
   onSignOut: () => void;
 }) {
+  const { teams } = useTeams();
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const [notes, setNotes] = useState<NoteRow[]>([]);
@@ -71,6 +75,7 @@ export function SearchPalette({
       { id: 'new-note', label: 'Write a note', words: 'new create', icon: <NotebookPen size={15} />, section: 'Do', hint: HINT['new-note'], run: () => onRun('new-note') },
       { id: 'new-page', label: 'New page', words: 'doc create write', icon: <FileText size={15} />, section: 'Do', run: () => onRun('new-page') },
       { id: 'new-sheet', label: 'New sheet', words: 'spreadsheet excel create', icon: <SheetIcon size={15} />, section: 'Do', hint: HINT['new-sheet'], run: () => onRun('new-sheet') },
+      { id: 'new-team', label: 'New team', words: 'create group invite join link people', icon: <UsersRound size={15} />, section: 'Do', run: () => onRun('new-team') },
       recording
         ? { id: 'record', label: 'Stop taking notes', words: 'record end meeting', icon: <Square size={14} />, section: 'Do', hint: HINT.record, run: () => onRun('record') }
         : { id: 'record', label: 'Start taking notes', words: 'record meeting mic listen', icon: <Mic size={15} />, section: 'Do', hint: HINT.record, run: () => onRun('record') },
@@ -80,6 +85,7 @@ export function SearchPalette({
     const places: Item[] = [
       ...PANES.map(({ id, label, icon: Icon }) => ({ id, label, words: 'go open', icon: <Icon size={15} />, section: 'Go to', hint: HINT[id], run: () => onGo(id) })),
       { id: 'account', label: 'Account', words: 'settings profile', icon: <UserRound size={15} />, section: 'Go to', run: () => onGo('account') },
+      ...(teams ?? []).map((tm) => ({ id: `team:${tm.id}`, label: tm.name, sub: 'Team', words: 'team chat group', icon: <span className="palette-team">{tm.name.trim()[0]?.toUpperCase()}</span>, section: 'Go to', run: () => onOpenTeam(tm.id) })),
     ];
     const noteItems: Item[] = notes.map((n) => ({
       id: `note:${n.id}`,
@@ -100,7 +106,7 @@ export function SearchPalette({
     const more: Item[] = [{ id: 'signout', label: 'Sign out', words: 'log out leave', icon: <LogOut size={15} />, section: 'Account', run: onSignOut }];
     const cap = t ? 8 : 4;
     return [...actions.filter(hit), ...places.filter(hit), ...noteItems.filter(hit).slice(0, cap), ...docItems.filter(hit).slice(0, cap), ...(t ? more.filter(hit) : [])];
-  }, [q, notes, docs, recording, onGo, onRun, onOpenNote, onOpenDoc, onSignOut]);
+  }, [q, notes, docs, teams, recording, onGo, onRun, onOpenNote, onOpenDoc, onOpenTeam, onSignOut]);
 
   useEffect(() => setAt(0), [q]);
   // The chosen row stays in view as the arrow keys move past the edge.

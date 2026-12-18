@@ -1,10 +1,11 @@
-import { Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { TentTile } from '@/components/TentMark';
 import { clock, useNotetaker, useTicker } from '@/lib/notetaker';
 import { PANES, type PaneId } from '@/lib/nav';
 import { MOD } from '@/lib/platform';
+import { useTeams } from '@/lib/teams';
 
 type Props = {
   pane: PaneId | 'account';
@@ -12,6 +13,10 @@ type Props = {
   onSearch: () => void;
   name: string;
   handle: string;
+  /** The team whose chat is open in Chats, if any. */
+  team: string | null;
+  onTeam: (id: string) => void;
+  onNewTeam: () => void;
 };
 
 /** Sidebar width: dragged by its right edge, kept between launches. */
@@ -56,8 +61,9 @@ function Grip() {
   return <div className={`side-grip ${on ? 'on' : ''}`} role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize. Double-click to reset." onPointerDown={down} onDoubleClick={reset} />;
 }
 
-export function Sidebar({ pane, onPick, onSearch, name, handle }: Props) {
+export function Sidebar({ pane, onPick, onSearch, name, handle, team, onTeam, onNewTeam }: Props) {
   const nt = useNotetaker();
+  const { teams } = useTeams();
   const now = useTicker(nt.phase === 'recording');
   return (
     <nav className="side" aria-label="Tentey">
@@ -80,6 +86,30 @@ export function Sidebar({ pane, onPick, onSearch, name, handle }: Props) {
             <kbd className="kbd">{i + 1}</kbd>
           </button>
         ))}
+      </div>
+      <div className="side-teams">
+        <div className="side-label">
+          <span>Teams</span>
+          <button className="side-add" onClick={onNewTeam} title="New team" aria-label="New team">
+            <Plus size={14} strokeWidth={2} />
+          </button>
+        </div>
+        <div className="side-team-list">
+          {teams?.map((t) => (
+            <button key={t.id} className={`side-team ${pane === 'chats' && team === t.id ? 'on' : ''}`} onClick={() => onTeam(t.id)} title={t.name}>
+              <i>{t.name.trim()[0]?.toUpperCase() ?? '?'}</i>
+              <span>{t.name}</span>
+            </button>
+          ))}
+          {teams && (
+            <button className="side-team new" onClick={onNewTeam}>
+              <i>
+                <Plus size={12} strokeWidth={2.2} />
+              </i>
+              <span>New team</span>
+            </button>
+          )}
+        </div>
       </div>
       {nt.phase !== 'idle' && (
         <button className={`side-rec ${nt.phase}`} onClick={() => onPick('notes')} title="Open the live note">

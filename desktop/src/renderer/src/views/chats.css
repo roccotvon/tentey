@@ -248,7 +248,7 @@
   padding: 12px 28px 14px;
   border-bottom: 1px solid var(--border);
 }
-.convo-head > span:not(.mono) {
+.convo-head > span:not(.mono):not(.team-mono):not(.team-chan) {
   display: flex;
   flex-direction: column;
   line-height: 1.25;

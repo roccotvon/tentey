@@ -56,6 +56,17 @@ function openLink(link: string | undefined) {
   if (link && handleGoogleLink(link)) return bringForward();
   if (!link?.startsWith('tentey://')) return;
   const url = new URL(link);
+  // An invite: tentey.com/join/<code> offers "Open in Tentey", which is tentey://join/<code>.
+  if (url.host === 'join') {
+    const code = url.pathname.replace(/^\/+/, '').split('/')[0] ?? '';
+    if (!/^[A-Za-z0-9]{4,40}$/.test(code)) return bringForward();
+    if (!main) {
+      pendingLink = link;
+      return;
+    }
+    main.webContents.send('nav:go', `join:${code}`);
+    return bringForward();
+  }
   if (url.host !== 'auth-callback') return;
   const code = url.searchParams.get('code') ?? undefined;
   const error = url.searchParams.get('error_description') ?? url.searchParams.get('error') ?? undefined;
@@ -337,7 +348,7 @@ void app.whenReady().then(() => {
   // `--try-popup` shows the call card without a call, to check it.
   if (process.argv.includes('--try-popup')) setTimeout(() => notetaker?.showPopup('Discord'), 1500);
   if (process.argv.includes('--try-pill')) setTimeout(() => notetaker?.setRecording(true, { app: 'Google Meet' }), 1500);
-  // Opened by a sign-in link while Tentey wasn't running: hand it over once the page is listening.
+  // Opened by a sign-in or invite link while Tentey wasn't running: hand it over once the page is listening.
   pendingLink ??= linkIn(process.argv) ?? null;
   if (pendingLink && main) {
     const link = pendingLink;
