@@ -22,7 +22,7 @@ if (clocks.length) {
   }, 1000);
 }
 
-// The loading screen: gone once the page and its picture are in, and never longer than 2.4s.
+// The loading screen: gone once the page and its picture are in, and never longer than 1.5s.
 (() => {
   const root = document.documentElement;
   if (root.classList.contains('no-loader')) return root.classList.add('loaded');
@@ -36,7 +36,7 @@ if (clocks.length) {
   const check = () => root.classList.contains('head-ready') && document.readyState === 'complete' && finish();
   addEventListener('load', check);
   new MutationObserver(check).observe(root, { attributes: true, attributeFilter: ['class'] });
-  setTimeout(finish, 2400);
+  setTimeout(finish, 1500);
   check();
 })();
 
@@ -53,46 +53,6 @@ fetch('https://api.github.com/repos/roccotvon/tentey')
     starEls.forEach((el) => ((el.textContent = text), el.classList.remove('sk')));
   })
   .catch(noStars);
-
-// Smooth scrolling for mouse wheels and trackpads. Touch, keyboard and the
-// scrollbar keep the browser's own scrolling.
-(() => {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduce || !matchMedia('(pointer: fine)').matches) return;
-  const root = document.documentElement;
-  root.style.scrollBehavior = 'auto';
-  let target = scrollY, current = scrollY, raf = 0;
-  const max = () => root.scrollHeight - innerHeight;
-  const go = () => {
-    current += (target - current) * 0.1;
-    if (Math.abs(target - current) < 0.4) current = target;
-    scrollTo(0, current);
-    raf = current === target ? 0 : requestAnimationFrame(go);
-  };
-  const to = (y) => {
-    target = Math.max(0, Math.min(max(), y));
-    if (!raf) { current = scrollY; raf = requestAnimationFrame(go); }
-  };
-  addEventListener('wheel', (e) => {
-    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    const d = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
-    if (!raf) target = scrollY;
-    to(target + d);
-  }, { passive: false });
-  // Anything else that scrolls the page (keys, scrollbar) resets the target.
-  addEventListener('scroll', () => { if (!raf) target = current = scrollY; }, { passive: true });
-  document.querySelectorAll('a[href^="#"]').forEach((a) => {
-    a.addEventListener('click', (e) => {
-      const id = a.getAttribute('href');
-      const el = id.length > 1 && document.querySelector(id);
-      if (!el) return;
-      e.preventDefault();
-      to(el.getBoundingClientRect().top + scrollY - 80);
-      history.replaceState(null, '', id);
-    });
-  });
-})();
 
 // The headline's word flips: meeting, note, conversation, team.
 (() => {
