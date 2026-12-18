@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LiveDocScreen } from '@/components/live/LiveDocScreen';
 import { Button, IconButton, T } from '@/components/ui';
 import { ChevronLeft } from '@/components/ui/icons';
 import { block } from '@/domain/blocks';
@@ -17,6 +18,8 @@ export default function SharedNoteScreen() {
   const viewing = useUI((s) => s.viewing);
   if (!viewing) return null;
   const { note, from } = viewing;
+  // A note shared as a live team doc opens for everyone in the team to edit together.
+  if (note.doc) return <LiveDocScreen id={note.doc} />;
 
   const keep = () => {
     const id = useNotes.getState().create();

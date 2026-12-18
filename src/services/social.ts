@@ -34,6 +34,9 @@ export type SharedNote = Pick<Note, 'id' | 'title' | 'summary' | 'kind' | 'start
   /** Written by Tentey from two teammates' recordings of the same meeting. */
   merged?: boolean;
   mergedFrom?: string[];
+  /** The live team doc this card opens (newer apps); older apps show the snapshot. */
+  doc?: string;
+  docKind?: 'page' | 'sheet';
 };
 export type TeamMessage = {
   id: string;
@@ -657,8 +660,8 @@ export async function deleteMessage(id: string): Promise<void> {
  * Posts to a channel (`channelId`; none is General) or, with replyTo, under a message (where it
  * takes that message's channel), and returns the new message's id.
  */
-export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null): Promise<string> {
-  const snapshot: SharedNote | null = note ? snapshotOf(note) : null;
+export async function postMessage(teamId: string, body: string, note?: Note, replyTo?: string, channelId?: string | null, live?: Pick<SharedNote, 'doc' | 'docKind'>): Promise<string> {
+  const snapshot: SharedNote | null = note ? { ...snapshotOf(note), ...live } : null;
   const row = { team_id: teamId, body: body.trim(), note: snapshot, reply_to: replyTo ?? null, ...(channelId && !replyTo ? { channel_id: channelId } : {}) };
   const { data, error } = await supabase.from('team_messages').insert(row).select('id').single();
   if (error || !data) return fail(error, 'Couldn’t send that.');
