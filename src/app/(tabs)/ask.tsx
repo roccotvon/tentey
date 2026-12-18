@@ -11,6 +11,7 @@ import { plain } from '@/domain/blocks';
 import { skillName } from '@/features/skills/skills';
 import { supabase, useAuth } from '@/services/auth';
 import { dmPartners, loadTeams, seen, teamActivity, unread, useTeams, type TeamActivity } from '@/services/social';
+import { attachmentLine } from '@/services/chatFiles';
 import { useChat } from '@/state/notes';
 import { useSettings } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -107,7 +108,7 @@ export default function Chats() {
   const preview = (a: TeamActivity | undefined, teamId: string) => {
     const l = a?.last;
     if (!l) return 'Say hi';
-    const text = l.noteTitle ? `Shared “${l.noteTitle}”` : plain(l.body).replace(/\s+/g, ' ');
+    const text = l.noteTitle ? `Shared “${l.noteTitle}”` : plain(l.body).replace(/\s+/g, ' ') || attachmentLine(l.files);
     if (l.agent) return `${skillName(l.agent, teamId)}: ${text}`;
     return l.author === user?.id ? `You: ${text}` : text;
   };

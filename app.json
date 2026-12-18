@@ -193,8 +193,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Tentey uses the photos you choose as banners on your notes and as your team's picture.",
-          "cameraPermission": false,
+          "photosPermission": "Tentey uses the photos you choose as banners on your notes, as your team's picture, and to send in your team chats.",
+          "cameraPermission": "Tentey uses the camera when you take a photo to send in a team chat.",
           "microphonePermission": false
         }
       ],
