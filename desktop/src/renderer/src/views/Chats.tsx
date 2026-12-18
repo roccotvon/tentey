@@ -1,5 +1,5 @@
 import { ArrowUp, Bell, BellOff, CalendarDays, Check, CircleCheck, CornerDownRight, FileText, Hash, Link2, ListChecks, Loader2, PenSquare, Plus, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AttachButton, FileTray, MessageFiles, NotePdfTool, useChatFiles } from '@/components/ChatFiles';
 import { PaneGrip } from '@/components/PaneGrip';
@@ -37,6 +37,7 @@ import {
   when,
 } from '@/lib/chats';
 import { chatKey, countOf, type Count, expectAnswer, isForMe, type Level, levelFor, levelOf, seeChat, seenAt, setLevel, setLooking, teamCount, useInbox } from '@/lib/inbox';
+import { send as sendCommand } from '@/lib/commands';
 import type { PaneId } from '@/lib/nav';
 import { DayPicker } from '@/components/DayPicker';
 import { DONE, dueLabel, inDays, isTask, nextWeekday, postTask, type TaskCard, tasksFromList, today } from '@/lib/tasks';
@@ -804,10 +805,13 @@ function Conversation({ dm, team, channel = null, where, agents, mention, userId
             </div>
           )}
           {m.note && (
-            <div className="msg-note">
+            <div
+              className={`msg-note ${m.note.doc ? 'live' : ''}`}
+              {...(m.note.doc ? { role: 'button', tabIndex: 0, title: 'Open and edit with your team', onClick: () => sendCommand('open-live-doc', m.note!.doc), onKeyDown: (e: ReactKeyboardEvent) => e.key === 'Enter' && sendCommand('open-live-doc', m.note!.doc) } : {})}
+            >
               <FileText size={15} />
               <span>
-                <small>{m.agent ? 'Note' : 'Shared note'}</small>
+                <small>{m.note.doc ? (m.note.docKind === 'sheet' ? 'Live sheet' : 'Live page') : m.agent ? 'Note' : 'Shared note'}</small>
                 <b>{m.note.title || 'Untitled'}</b>
                 {m.note.summary && <span>{m.note.summary.replace(/\*\*/g, '')}</span>}
               </span>

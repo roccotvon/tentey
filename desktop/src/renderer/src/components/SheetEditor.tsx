@@ -147,7 +147,12 @@ function callAt(text: string): { name: string; arg: number } | null {
 /** Where a cell reference can go in a formula being typed: right after =, an operator, ( or a comma. */
 const pointable = (text: string, caret: number) => text.startsWith('=') && /[=(,;+\-*/^&<>:]\s*$/.test(text.slice(0, caret));
 
-export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChange: (s: Sheet) => void; active: boolean }) {
+/** A teammate's selected cells in a live sheet. */
+export type SheetPeer = { key: string; name: string; color: string; r: number; c: number; r2: number; c2: number; moved: number };
+/** A live sheet (shared with a team): others' selections, telling them yours, and undo of your own edits only. */
+export type SheetLive = { peers: SheetPeer[]; onSelect: (s: { r: number; c: number; r2: number; c2: number } | null) => void; onUndo: (redo: boolean) => void };
+
+export function SheetEditor({ sheet, onChange, active, live }: { sheet: Sheet; onChange: (s: Sheet) => void; active: boolean; live?: SheetLive }) {
   const [sel, setSel] = useState<Pos>({ r: 0, c: 0 });
   const [anchor, setAnchor] = useState<Pos>({ r: 0, c: 0 });
   const [edit, setEdit] = useState<{ value: string; fresh: boolean; inBar?: boolean } | null>(null);
@@ -158,7 +163,7 @@ export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChang
   const [fxQ, setFxQ] = useState('');
   const [find, setFind] = useState<{ q: string; rep: string; replace: boolean; i: number } | null>(null);
   const [fillTo, setFillTo] = useState<Range | null>(null);
-  const [boxes, setBoxes] = useState<{ sel?: CSSProperties; refs: CSSProperties[]; clip?: CSSProperties; fill?: CSSProperties }>({ refs: [] });
+  const [boxes, setBoxes] = useState<{ sel?: CSSProperties; refs: CSSProperties[]; clip?: CSSProperties; fill?: CSSProperties; peers: { key: string; name: string; quiet: boolean; style: CSSProperties }[] }>({ refs: [], peers: [] });
   const [clipOn, setClipOn] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
@@ -174,6 +179,8 @@ export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChang
   const cancelled = useRef(false);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
+  const liveRef = useRef(live);
+  liveRef.current = live;
   void active;
 
   const raw = useCallback((r: number, c: number) => rawOf(sheet.cells[cellRef(r, c)]), [sheet.cells]);
@@ -209,6 +216,8 @@ export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChang
     [onChange],
   );
   const restore = (from: Snap[], to: Snap[]) => {
+    // Shared: undo takes back your own edits only, never a teammate's.
+    if (liveRef.current) return liveRef.current.onUndo(from === redo.current);
     const snap = from.pop();
     if (!snap) return;
     const s = sheetRef.current;
@@ -254,6 +263,19 @@ export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChang
     if (!extend) setAnchor(q);
     grow(q);
   };
+
+  // Tell teammates which cells are selected (a live sheet).
+  useEffect(() => {
+    liveRef.current?.onSelect({ r: sel.r, c: sel.c, r2: anchor.r, c2: anchor.c });
+  }, [sel, anchor]);
+  // A teammate's name fades a few seconds after they stop moving.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const next = Math.min(...(live?.peers ?? []).map((p) => p.moved + 3600 - Date.now()).filter((n) => n > 0));
+    if (!Number.isFinite(next)) return;
+    const t = setTimeout(() => setTick((n) => n + 1), next);
+    return () => clearTimeout(t);
+  }, [live?.peers]);
 
   // Keep the active cell in view.
   useEffect(() => {
@@ -879,6 +901,10 @@ export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChang
         .filter((s): s is CSSProperties => !!s),
       clip: clipOn && cl ? box({ r0: cl.origin.r, c0: cl.origin.c, r1: cl.origin.r + cl.cells.length - 1, c1: cl.origin.c + (cl.cells[0]?.length ?? 1) - 1 }) : undefined,
       fill: fillTo ? box(fillTo) : undefined,
+      peers: (live?.peers ?? []).flatMap((p) => {
+        const b = box({ r0: Math.min(p.r, p.r2), c0: Math.min(p.c, p.c2), r1: Math.min(Math.max(p.r, p.r2), rows - 1), c1: Math.min(Math.max(p.c, p.c2), cols - 1) });
+        return b ? [{ key: p.key, name: p.name, quiet: Date.now() - p.moved > 3500, style: { ...b, ['--peer' as string]: p.color } as CSSProperties }] : [];
+      }),
     };
     setBoxes((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
   });
@@ -1405,6 +1431,11 @@ export function SheetEditor({ sheet, onChange, active }: { sheet: Sheet; onChang
             <div key={i} className="sh-ref-box" style={s} />
           ))}
           {boxes.clip && <div className="sh-clip-box" style={boxes.clip} />}
+          {boxes.peers.map((p) => (
+            <div key={p.key} className={`sh-peer-box ${p.quiet ? 'quiet' : ''}`} style={p.style}>
+              <span className="sh-peer-flag">{p.name}</span>
+            </div>
+          ))}
           {boxes.fill && <div className="sh-fill-box" style={boxes.fill} />}
           {boxes.sel && !edit && (
             <div className={`sh-sel-box ${single ? 'one' : ''}`} style={boxes.sel}>

@@ -70,8 +70,14 @@ import {
   type Page,
   type Run,
 } from '@/lib/docs';
+import { mapOffset } from '@/lib/live/model';
 
 import { TentIcon } from './TentMark';
+
+/** A teammate's cursor in a live page, worked out against what's on screen. */
+export type PagePeer = { key: string; name: string; color: string; block: string; from: number; to: number; cell?: [number, number]; moved: number };
+/** A live page (shared with a team): others' cursors, telling them where yours is, and undo of your own edits only. */
+export type PageLive = { peers: PagePeer[]; onCaret: (c: { block: string; from: number; to: number; cell?: [number, number] } | null) => void; onUndo: (redo: boolean) => void };
 
 /**
  * A page you write like Notion: one block per line. Markdown shortcuts as you type ("# " for a
@@ -217,6 +223,28 @@ function onEdgeLine(el: HTMLElement, top: boolean): boolean {
   return top ? rect.top - box.top < line * 0.75 : box.bottom - rect.bottom < line * 0.75;
 }
 
+/** Where a caret at `offset` sits in a textarea, measured with an invisible copy of it. */
+function titleCaretRect(t: HTMLTextAreaElement, offset: number): DOMRect {
+  const cs = getComputedStyle(t);
+  const m = document.createElement('div');
+  for (const k of ['font', 'letterSpacing', 'lineHeight', 'padding', 'border', 'boxSizing', 'whiteSpace', 'wordBreak', 'overflowWrap', 'textIndent'] as const) m.style[k] = cs[k];
+  m.style.position = 'fixed';
+  m.style.visibility = 'hidden';
+  m.style.whiteSpace = 'pre-wrap';
+  m.style.width = `${t.clientWidth}px`;
+  const r = t.getBoundingClientRect();
+  m.style.left = `${r.left}px`;
+  m.style.top = `${r.top}px`;
+  m.textContent = t.value.slice(0, offset);
+  const mark = document.createElement('span');
+  mark.textContent = '\u200b';
+  m.appendChild(mark);
+  document.body.appendChild(m);
+  const out = mark.getBoundingClientRect();
+  m.remove();
+  return new DOMRect(out.left, out.top, 0, parseFloat(cs.lineHeight) || out.height);
+}
+
 /** Reads styled text out of the DOM (a block, or pasted HTML), keeping only the styles a page allows. */
 function domRuns(node: Node, base: Omit<Run, 't'> = {}, out: Run[] = []): Run[] {
   for (const n of Array.from(node.childNodes)) {
@@ -340,7 +368,7 @@ function convertText(from: BlockType, to: BlockType, text: string): string {
 }
 const copyBlock = (b: Block): Block => ({ ...b, id: newBlock().id, ...(b.rows ? { rows: b.rows.map((r) => [...r]) } : {}) });
 
-export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onChange: (p: Page) => void; onAsk?: (blockId: string) => void }) {
+export function PageEditor({ page: given, onChange, onAsk, live }: { page: Page; onChange: (p: Page) => void; onAsk?: (blockId: string) => void; live?: PageLive }) {
   // Pages from before inline styles are plain text; read them as HTML from here on.
   const page = useMemo(() => migratePage(given), [given]);
   useEffect(() => {
@@ -356,6 +384,14 @@ export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onCha
   const pending = useRef<Caret | null>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const peersEl = useRef<HTMLDivElement>(null);
+  // The title box is React's: when someone else changes it, put the caret back where it was.
+  const titleWas = useRef<{ value: string; start: number; end: number } | null>(null);
+  if (title.current && document.activeElement === title.current && title.current.value !== page.title) {
+    titleWas.current = { value: title.current.value, start: title.current.selectionStart ?? 0, end: title.current.selectionEnd ?? 0 };
+  }
   const hist = useRef<{ past: Snap[]; future: Snap[] }>({ past: [], future: [] });
   const lastType = useRef<{ key: string; at: number } | null>(null);
   const lastCaret = useRef<Caret | null>(null);
@@ -444,6 +480,9 @@ export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onCha
   useLayoutEffect(() => {
     const t = title.current;
     if (!t) return;
+    const was = titleWas.current;
+    titleWas.current = null;
+    if (was && document.activeElement === t) t.setSelectionRange(mapOffset(was.start, was.value, t.value), mapOffset(was.end, was.value, t.value));
     t.style.height = '0px';
     t.style.height = `${t.scrollHeight}px`;
   }, [page.title]);
@@ -477,6 +516,11 @@ export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onCha
     setCmenu(null);
   };
   const travel = (back: boolean) => {
+    // Shared: undo takes back your own edits only, never a teammate's.
+    if (liveRef.current) {
+      closeAll();
+      return liveRef.current.onUndo(!back);
+    }
     const h = hist.current;
     const s = (back ? h.past : h.future).pop();
     if (!s) return;
@@ -1232,12 +1276,116 @@ export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onCha
     };
   }, [bmenu, cmenu]);
 
+  /* ----- Teammates' cursors (a live page) ----- */
+
+  /** Tells the others where this caret or selection is. */
+  const reportCaret = () => {
+    const lv = liveRef.current;
+    if (!lv) return;
+    const t = title.current;
+    if (t && document.activeElement === t) return lv.onCaret({ block: TITLE, from: t.selectionStart ?? 0, to: t.selectionEnd ?? 0 });
+    const c = caretNow();
+    if (!c || c.figure) return lv.onCaret(c ? { block: c.id, from: 0, to: 0 } : null);
+    const el = c.cell ? cells.current.get(`${c.id}|${c.cell[0]}|${c.cell[1]}`) : els.current.get(c.id);
+    const len = el ? lenOf(el) : 0;
+    const from = c.at === 'end' ? len : c.at;
+    lv.onCaret({ block: c.id, from, to: c.to ?? from, ...(c.cell ? { cell: c.cell } : {}) });
+  };
+  const reportRef = useRef(reportCaret);
+  reportRef.current = reportCaret;
+
+  // Others' carets and selections, drawn over the page after every change (and when it resizes).
+  const drawPeers = () => {
+    const layer = peersEl.current;
+    const box = root.current?.getBoundingClientRect();
+    if (!layer || !box) return;
+    layer.replaceChildren();
+    const now = Date.now();
+    let soonest = Infinity;
+    for (const p of liveRef.current?.peers ?? []) {
+      let rects: DOMRect[] = [];
+      let caret: DOMRect | null = null;
+      if (p.block === TITLE) {
+        const t = title.current;
+        if (!t) continue;
+        caret = titleCaretRect(t, p.to);
+      } else {
+        const el = p.cell ? cells.current.get(`${p.block}|${p.cell[0]}|${p.cell[1]}`) : els.current.get(p.block);
+        if (!el) {
+          const fig = figs.current.get(p.block) ?? root.current?.querySelector<HTMLElement>(`[data-bid="${CSS.escape(p.block)}"]`);
+          if (fig) {
+            const r = fig.getBoundingClientRect();
+            caret = new DOMRect(r.left, r.top, 0, Math.min(r.height, 24));
+          }
+        } else {
+          const len = lenOf(el);
+          const range = document.createRange();
+          const [a, ao] = pointAt(el, Math.min(p.from, len));
+          const [z, zo] = pointAt(el, Math.min(p.to, len));
+          try {
+            if (p.to > p.from) {
+              range.setStart(a, ao);
+              range.setEnd(z, zo);
+              rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.5);
+            }
+            range.setStart(z, zo);
+            range.collapse(true);
+            caret = range.getClientRects()[0] ?? null;
+          } catch {
+            caret = null;
+          }
+          if (!caret || (!caret.height && !caret.width && !caret.left)) {
+            const r = el.getBoundingClientRect();
+            const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
+            caret = new DOMRect(r.left + (len ? r.width : 0), r.top, 0, line);
+          }
+        }
+      }
+      for (const r of rects) {
+        const d = document.createElement('div');
+        d.className = 'pe-peer-sel';
+        d.style.cssText = `left:${r.left - box.left}px;top:${r.top - box.top}px;width:${r.width}px;height:${r.height}px;background:${p.color}2e`;
+        layer.appendChild(d);
+      }
+      if (!caret) continue;
+      const c = document.createElement('div');
+      const quiet = now - p.moved > 3500;
+      if (!quiet) soonest = Math.min(soonest, p.moved + 3500 - now);
+      c.className = `pe-peer-caret${quiet ? ' quiet' : ''}`;
+      c.style.cssText = `left:${caret.left - box.left - 1}px;top:${caret.top - box.top}px;height:${Math.max(16, caret.height)}px;--peer:${p.color}`;
+      const flag = document.createElement('span');
+      flag.className = 'pe-peer-flag';
+      flag.textContent = p.name;
+      c.appendChild(flag);
+      layer.appendChild(c);
+    }
+    if (soonest < Infinity) {
+      clearTimeout(quietTimer.current);
+      quietTimer.current = setTimeout(() => drawRef.current(), soonest + 20);
+    }
+  };
+  const quietTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const drawRef = useRef(drawPeers);
+  drawRef.current = drawPeers;
+  useLayoutEffect(() => drawRef.current());
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !live) return;
+    const ro = new ResizeObserver(() => drawRef.current());
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      clearTimeout(quietTimer.current);
+    };
+  }, [!!live]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ----- The toolbar over selected text ----- */
 
   useEffect(() => {
     let down = false;
     const check = () => {
       lastCaret.current = caretNow() ?? lastCaret.current;
+      reportRef.current();
       if (down) return;
       const s = window.getSelection();
       const t = activeText();
@@ -1339,6 +1487,9 @@ export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onCha
         placeholder="Untitled"
         value={page.title}
         onChange={(e) => commit(pageRef.current.blocks, 'type', TITLE, { title: e.target.value.replace(/\n/g, '') })}
+        onSelect={() => reportRef.current()}
+        onKeyUp={() => reportRef.current()}
+        onBlur={() => liveRef.current?.onCaret(null)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || (e.key === 'ArrowDown' && (e.currentTarget.selectionStart ?? 0) >= page.title.length)) {
             e.preventDefault();
@@ -1519,6 +1670,7 @@ export function PageEditor({ page: given, onChange, onAsk }: { page: Page; onCha
         );
       })}
 
+      {live && <div className="pe-peers" ref={peersEl} contentEditable={false} aria-hidden />}
       <div className="pe-foot" contentEditable={false}>
         {words === 1 ? '1 word' : `${words.toLocaleString()} words`}
         {words > 0 && ` · ${Math.max(1, Math.round(words / 230))} min read`}
@@ -1774,12 +1926,24 @@ function BlockText({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Changed from outside (undo, a split, or a teammate typing): if the caret is here, keep it in place.
+    const sel = document.activeElement === el ? getSel(el) : null;
+    let was = '';
     if (!rich) {
-      if (el.textContent !== block.text) el.textContent = block.text;
-      return;
+      if (el.textContent === block.text) return;
+      was = el.textContent ?? '';
+      el.textContent = block.text;
+    } else {
+      const want = runsToHtml(parseInline(block.text));
+      const have = domRuns(el);
+      if (runsToHtml(have) === want) return;
+      was = runsText(have);
+      el.innerHTML = want;
     }
-    const want = runsToHtml(parseInline(block.text));
-    if (runsToHtml(domRuns(el)) !== want) el.innerHTML = want;
+    if (sel) {
+      const now = rich ? runsText(parseInline(block.text)) : block.text;
+      setSel(el, mapOffset(sel[0], was, now), mapOffset(sel[1], was, now));
+    }
   }, [block.text, rich]);
   useEffect(() => () => register(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -1823,7 +1987,12 @@ function Cell({
   const ref = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && (el.textContent ?? '').replace(/\n$/, '') !== value) el.textContent = value;
+    if (!el) return;
+    const was = (el.textContent ?? '').replace(/\n$/, '');
+    if (was === value) return;
+    const sel = document.activeElement === el ? getSel(el) : null;
+    el.textContent = value;
+    if (sel) setSel(el, mapOffset(sel[0], was, value), mapOffset(sel[1], was, value));
   }, [value]);
   return (
     <div

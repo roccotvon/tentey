@@ -287,6 +287,9 @@ export type Snapshot = {
   endedAt?: number | string;
   people?: string[];
   blocks?: { type: string; text: string; done?: boolean }[];
+  /** The live team doc this card opens (newer apps); older apps show the snapshot. */
+  doc?: string;
+  docKind?: 'page' | 'sheet';
 };
 
 /** Posts a note (or a doc, as a note card or as uploaded `files`) and optional words into a team channel, then tells the others' phones. */

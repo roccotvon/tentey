@@ -7,7 +7,7 @@ import { isMac } from '@/lib/platform';
  * App runs them, switching screens when it has to; the screen that owns one (Docs makes pages,
  * Notes makes notes) hears it here.
  */
-export type Command = 'new-page' | 'new-sheet' | 'new-note' | 'docs-ai' | 'docs-keys' | 'open-doc';
+export type Command = 'new-page' | 'new-sheet' | 'new-note' | 'docs-ai' | 'docs-keys' | 'open-doc' | 'open-live-doc';
 
 const EVENT = 'tentey:command';
 

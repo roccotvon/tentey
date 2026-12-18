@@ -8,7 +8,7 @@ import { Sidebar } from '@/components/Sidebar';
 import { Toasts } from '@/components/Toasts';
 import { cachedProfile, myProfile, type Profile } from '@/lib/account';
 import { setConnectHint } from '@/lib/connections';
-import { send, typing } from '@/lib/commands';
+import { send, typing, useCommands } from '@/lib/commands';
 import { startInbox } from '@/lib/inbox';
 import { Presence } from '@/lib/motion';
 import { PANES, type PaneId } from '@/lib/nav';
@@ -161,6 +161,10 @@ export function App() {
     setView('docs');
     send(a);
   }, []);
+  // A live team doc's card in a chat opens it in Docs (Docs, always mounted, opens the doc itself).
+  useCommands((c) => {
+    if (c === 'open-live-doc') setView('docs');
+  });
   const openDoc = useCallback((id: string) => {
     setView('docs');
     send('open-doc', id);

@@ -697,3 +697,103 @@
 .sheet-hint {
   color: var(--text-3);
 }
+
+/* ---------- Live team docs ---------- */
+
+.docs-group {
+  display: block;
+  margin: 14px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+.doc-item.live .doc-ic {
+  position: relative;
+}
+.doc-live-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--sidebar);
+}
+.live-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+  animation: settle 0.3s var(--ease) backwards;
+}
+.live-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text);
+}
+.live-state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.live-bar.live .live-state i {
+  animation: live-pulse 2.4s var(--ease) infinite;
+}
+.live-bar.offline .live-state i,
+.live-bar.opening .live-state i {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+.live-bar.offline .live-state,
+.live-bar.gone .live-state,
+.live-bar.error .live-state {
+  color: var(--text-2);
+}
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.live-team {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-faces {
+  display: inline-flex;
+  padding-left: 4px;
+}
+.live-face {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
+  border-radius: 50%;
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--paper);
+  animation: settle 0.3s var(--ease) backwards;
+}
+.live-face.more {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-bar.live .live-state i {
+    animation: none;
+  }
+}

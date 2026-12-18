@@ -11,7 +11,7 @@ import { supabase } from '@/lib/supabase';
 
 /** `photo` is their picture (a small JPEG data URI), or null for initials. */
 export type Person = { id: string; username: string; name: string | null; photo?: string | null };
-export type SharedNote = { id?: string; title?: string; summary?: string; kind?: string; startedAt?: string };
+export type SharedNote = { id?: string; title?: string; summary?: string; kind?: string; startedAt?: string; doc?: string; docKind?: 'page' | 'sheet' };
 export type EventCard = { type: 'event'; title: string; start: string; end?: string; location?: string };
 /** Tasks an agent handed one person with their briefing, for them to accept into their to-dos. */
 export type TasksCard = { type: 'tasks'; for: string; title: string; items: { title: string; due?: string }[] };

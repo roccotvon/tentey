@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { FollowUp } from '@/components/FollowUp';
 import { ShareToTeam } from '@/components/ShareToTeam';
 import { notePdf } from '@/lib/chatFiles';
+import { pageFromNote } from '@/lib/live/model';
 import type { Snapshot } from '@/lib/teams';
 import { PaneGrip, ReadGrips } from '@/components/PaneGrip';
 import { RecordSwitch } from '@/components/RecordSwitch';
@@ -366,7 +367,15 @@ export function Notes({ reloadKey, asked, active }: { reloadKey: number; asked?:
               </button>
               <FollowUp key={note.id} title={note.title} summary={note.summary} blocks={note.blocks} snapshot={snapshotOf(note)} />
             </div>
-            {sharing && <ShareToTeam what={note.title || 'Untitled'} note={snapshotOf(note)} pdf={() => notePdf(snapshotOf(note))} onClose={() => setSharing(false)} />}
+            {sharing && (
+              <ShareToTeam
+                what={note.title || 'Untitled'}
+                note={snapshotOf(note)}
+                live={{ content: pageFromNote(`note-${note.id}`, note), localId: `note-${note.id}` }}
+                pdf={() => notePdf(snapshotOf(note))}
+                onClose={() => setSharing(false)}
+              />
+            )}
           </div>
         ) : (
           <div className="note-none">
