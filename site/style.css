@@ -1311,3 +1311,11 @@ html::-webkit-scrollbar-thumb:active { background-color: var(--ink); }
 html::-webkit-scrollbar-corner { background: var(--bg); }
 @supports (-moz-appearance: none) { html { scrollbar-width: thin; scrollbar-color: rgba(17, 17, 16, 0.3) transparent; } }
 ::selection { background: var(--ink); color: #fafaf7; }
+
+/* The bottom of the home page: Windows gets its download first, then the iPhone beta form. */
+.get-win, .get-win-or { display: none; }
+[data-device="windows"] .get-win { display: inline-flex; margin-top: 40px; }
+[data-device="windows"] .get-win-or { display: block; margin: 28px 0 0; font-size: 13px; color: var(--ink3); }
+[data-device="windows"] .get-win-or + .join-form { margin-top: 12px; }
+.get-note { display: block; }
+.get-note[hidden] { display: none; }

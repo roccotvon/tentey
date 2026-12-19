@@ -140,6 +140,7 @@ fetch('https://api.github.com/repos/roccotvon/tentey')
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const email = form.querySelector('input').value.trim();
+    window.tenteyTrack?.('Beta requested', { device: window.tenteyDevice ?? 'unknown' });
     const body = encodeURIComponent(`Please add me to the Tentey iPhone beta.\n\nTestFlight email: ${email}`);
     location.href = `mailto:roccos@provarion.ai?subject=${encodeURIComponent('Tentey beta')}&body=${body}`;
   });
